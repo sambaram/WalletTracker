@@ -1,0 +1,670 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  CADELYT_BILLING_ADDRESS,
+  EXPIRY_GRACE_MS,
+  extractNativeSolTransfer,
+  findNativeSolTransferTo,
+  isRetryablePaymentStatus,
+  isValidSolanaSignature,
+  verifySolanaPayment,
+  type InvoiceDetails,
+} from "./solana-payment.server";
+import type { RawTransaction, RpcConfig } from "./solana-rpc.server";
+
+const mockRpcConfig: RpcConfig = {
+  url: "https://solana-mainnet.mock.local",
+  host: "solana-mainnet.mock.local",
+  timeoutMs: 5000,
+};
+
+const SENDER = "SenderAddress1111111111111111111111111111111";
+const ATTACKER = "Attackr1111111111111111111111111111111111111"; // 44 chars = valid base58 address
+
+const sampleInvoice: InvoiceDetails = {
+  id: "inv-123",
+  userId: "user-456",
+  planId: "pro",
+  amountLamports: 100_000_000n, // 0.1 SOL
+  recipientAddress: CADELYT_BILLING_ADDRESS,
+  expiresAt: new Date(1700003600 * 1000), // blockTime 1700003600
+  network: "mainnet-beta",
+  status: "pending",
+  createdAt: new Date(1700000000 * 1000),
+};
+
+const validSig =
+  "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc";
+
+function buildMockRpcFetch(responseObj: unknown): typeof fetch {
+  return vi.fn().mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      jsonrpc: "2.0",
+      id: 1,
+      result: responseObj,
+    }),
+  } as unknown as Response);
+}
+
+/** A parsed `system::transfer` instruction as returned by jsonParsed encoding. */
+function systemTransfer(destination: string, lamports: number, source = SENDER) {
+  return {
+    program: "system",
+    programId: "11111111111111111111111111111111",
+    parsed: { type: "transfer", info: { destination, lamports, source } },
+    stackHeight: null,
+  };
+}
+
+/** A real SPL-token instruction: parses fine but is not a native SOL transfer. */
+function otherInstruction() {
+  return {
+    program: "spl-token",
+    programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    parsed: { type: "transfer", info: { destination: CADELYT_BILLING_ADDRESS, amount: "1" } },
+    stackHeight: null,
+  };
+}
+
+type TxOverrides = {
+  slot?: number;
+  blockTime?: number | null;
+  version?: string | number;
+  accountKeys?: (string | { pubkey: string })[];
+  instructions?: unknown[];
+  loadedAddresses?: { writable?: string[]; readonly?: string[] };
+  preBalances?: number[] | null;
+  postBalances?: number[] | null;
+  err?: unknown;
+  meta?: Record<string, unknown> | null;
+};
+
+/**
+ * Builds a transaction that genuinely contains a qualifying native-SOL transfer
+ * of `amount` lamports from SENDER to `destination`.
+ *
+ * NOTE: the previous fixture for the "valid payment" test contained
+ * `instructions: []`, i.e. no transfer at all — it passed only because the old
+ * verifier trusted a net balance delta. That is exactly the gap this suite now
+ * pins down.
+ */
+function buildTx(
+  overrides: TxOverrides = {},
+  destination = CADELYT_BILLING_ADDRESS,
+  amount = 100_000_000,
+): RawTransaction {
+  const accountKeys = overrides.accountKeys ?? [SENDER, destination];
+  const base: RawTransaction = {
+    slot: overrides.slot ?? 100_000,
+    blockTime: overrides.blockTime === undefined ? 1_700_001_000 : overrides.blockTime,
+    transaction: {
+      message: {
+        accountKeys,
+        instructions: overrides.instructions ?? [systemTransfer(destination, amount)],
+        recentBlockhash: "mockhash",
+        ...(overrides.loadedAddresses ? { loadedAddresses: overrides.loadedAddresses } : {}),
+      },
+      signatures: [validSig],
+    },
+    meta: {
+      err: overrides.err ?? null,
+      preBalances:
+        overrides.preBalances === undefined ? [500_000_000, 10_000_000] : overrides.preBalances,
+      postBalances:
+        overrides.postBalances === undefined
+          ? [500_000_000 - amount - 5_000, 10_000_000 + amount]
+          : overrides.postBalances,
+      preTokenBalances: [],
+      postTokenBalances: [],
+    },
+  };
+  if (overrides.version !== undefined) base.version = overrides.version;
+  if (overrides.meta !== undefined) {
+    base.meta = overrides.meta as RawTransaction["meta"];
+  }
+  return base;
+}
+
+describe("solana-payment.server", () => {
+  describe("isValidSolanaSignature", () => {
+    it("accepts base58 signatures of valid length", () => {
+      expect(isValidSolanaSignature(validSig)).toBe(true);
+    });
+
+    it("rejects non-base58 or malformed strings", () => {
+      expect(isValidSolanaSignature("")).toBe(false);
+      expect(isValidSolanaSignature("not-a-sig")).toBe(false);
+      expect(isValidSolanaSignature("0OIl")).toBe(false); // invalid base58 chars
+    });
+  });
+
+  describe("extractNativeSolTransfer", () => {
+    it("calculates positive balance difference for recipient", () => {
+      const mockTx: RawTransaction = {
+        slot: 12345,
+        transaction: {
+          message: {
+            accountKeys: ["SenderAddress1111111111111111111111111111111", CADELYT_BILLING_ADDRESS],
+            instructions: [],
+            recentBlockhash: "mockhash",
+          },
+          signatures: [validSig],
+        },
+        meta: {
+          preBalances: [500_000_000, 10_000_000],
+          postBalances: [399_995_000, 110_000_000], // net +100,000,000 to recipient
+          err: null,
+        },
+      };
+
+      const result = extractNativeSolTransfer(mockTx, CADELYT_BILLING_ADDRESS);
+      expect(result.amountLamports).toBe(100_000_000n);
+      expect(result.sender).toBe("SenderAddress1111111111111111111111111111111");
+    });
+
+    it("returns 0 if recipient is not in accountKeys", () => {
+      const mockTx: RawTransaction = {
+        slot: 12345,
+        transaction: {
+          message: {
+            accountKeys: ["SenderAddress1111111111111111111111111111111"],
+            instructions: [],
+            recentBlockhash: "mockhash",
+          },
+          signatures: [validSig],
+        },
+        meta: {
+          preBalances: [500_000_000],
+          postBalances: [499_995_000],
+          err: null,
+        },
+      };
+
+      const result = extractNativeSolTransfer(mockTx, CADELYT_BILLING_ADDRESS);
+      expect(result.amountLamports).toBe(0n);
+    });
+  });
+
+  describe("verifySolanaPayment", () => {
+    it("verifies a genuine native-SOL transfer matching the invoice", async () => {
+      const fetchImpl = buildMockRpcFetch(buildTx());
+      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
+
+      expect(res.status).toBe("verified");
+      expect(res.retryable).toBe(false);
+      expect(res.amountPaidLamports).toBe(100_000_000n);
+      expect(res.recipientAddress).toBe(CADELYT_BILLING_ADDRESS);
+      // Sender comes from the parsed instruction, not from accountKeys[0].
+      expect(res.senderAddress).toBe(SENDER);
+    });
+
+    it("rejects a matching balance delta when there is no transfer instruction", async () => {
+      // Regression: this exact shape (the old "valid payment" fixture) was
+      // accepted because the verifier trusted the delta alone.
+      const tx = buildTx({ instructions: [] });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("wrong_recipient");
+    });
+
+    it("rejects an unrelated deposit even though the recipient balance rose by the invoice amount", async () => {
+      const tx = buildTx({ instructions: [systemTransfer(ATTACKER, 100_000_000)] });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("wrong_recipient");
+    });
+
+    it("rejects multiple transfers whose combined amount matches the invoice", async () => {
+      const tx = buildTx({
+        instructions: [
+          systemTransfer(CADELYT_BILLING_ADDRESS, 50_000_000),
+          systemTransfer(CADELYT_BILLING_ADDRESS, 50_000_000),
+        ],
+        postBalances: [400_000_000, 110_000_000],
+      });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("ambiguous_transfer");
+    });
+
+    it("accepts one qualifying transfer when unrelated transfers are also present", async () => {
+      const tx = buildTx({
+        instructions: [
+          systemTransfer(ATTACKER, 1_000),
+          systemTransfer(CADELYT_BILLING_ADDRESS, 100_000_000),
+          otherInstruction(),
+        ],
+      });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("verified");
+      expect(res.amountPaidLamports).toBe(100_000_000n);
+    });
+
+    it("rejects a transfer to an address other than the invoice recipient", async () => {
+      const tx = buildTx({}, ATTACKER);
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("wrong_recipient");
+    });
+
+    it("rejects a transfer that predates the invoice", async () => {
+      const tx = buildTx({ blockTime: 1_600_000_000 });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("invoice_mismatch");
+    });
+
+    it("accepts a transaction inside the documented expiry grace window", async () => {
+      const tx = buildTx({
+        blockTime:
+          Math.floor(sampleInvoice.expiresAt.getTime() / 1000) + EXPIRY_GRACE_MS / 1000 - 1,
+      });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("verified");
+    });
+
+    it("rejects an already used signature (replay protection)", async () => {
+      const checkReplay = vi.fn().mockResolvedValue(true);
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        vi.fn(),
+        checkReplay,
+      );
+
+      expect(res.status).toBe("already_used");
+      expect(checkReplay).toHaveBeenCalledWith(validSig);
+    });
+
+    it("handles transaction not found (unconfirmed / dropped)", async () => {
+      const fetchImpl = buildMockRpcFetch(null);
+      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
+
+      expect(res.status).toBe("not_found");
+    });
+
+    it("rejects failed on-chain transactions", async () => {
+      const mockTx: RawTransaction = {
+        slot: 100000,
+        blockTime: 1700001000,
+        transaction: {
+          message: {
+            accountKeys: ["SenderAddress1111111111111111111111111111111", CADELYT_BILLING_ADDRESS],
+            instructions: [],
+            recentBlockhash: "mockhash",
+          },
+          signatures: [validSig],
+        },
+        meta: {
+          preBalances: [500_000_000, 10_000_000],
+          postBalances: [499_995_000, 10_000_000],
+          err: { InstructionError: [0, "Custom"] },
+        },
+      };
+
+      const fetchImpl = buildMockRpcFetch(mockTx);
+      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
+
+      expect(res.status).toBe("failed_on_chain");
+    });
+
+    it("rejects a transfer that sent less than the required amount", async () => {
+      const tx = buildTx({}, CADELYT_BILLING_ADDRESS, 50_000_000);
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+
+      expect(res.status).toBe("insufficient_amount");
+      expect(res.amountPaidLamports).toBe(50_000_000n);
+    });
+
+    it("accepts a deliberate overpayment", async () => {
+      const tx = buildTx({}, CADELYT_BILLING_ADDRESS, 120_000_000);
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("verified");
+      expect(res.amountPaidLamports).toBe(120_000_000n);
+    });
+
+    it("fails closed on an unsupported transaction version", async () => {
+      const tx = buildTx({ version: 1 });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("unsupported_transaction");
+    });
+
+    it("accepts explicit legacy transactions", async () => {
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(buildTx({ version: "legacy" })),
+      );
+      expect(res.status).toBe("verified");
+    });
+
+    it("accepts a v0 transaction that uses no lookup tables", async () => {
+      // Only the non-privilege-escalating v0 shape (full accountKeys, no
+      // lookup-table accounts) is accepted; see the lookup-table test below.
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(buildTx({ version: 0 })),
+      );
+      expect(res.status).toBe("verified");
+    });
+
+    it("fails closed when accounts come from a lookup table", async () => {
+      const tx = buildTx({ loadedAddresses: { writable: [ATTACKER] } });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("unsupported_transaction");
+    });
+
+    it("fails closed on compiled (non-JSONParsed) instructions", async () => {
+      const tx = buildTx({
+        instructions: [
+          { programId: "11111111111111111111111111111111", accounts: [0, 1], data: "3Bxs4" },
+        ],
+      });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("malformed_transaction");
+    });
+
+    it("fails closed when balance arrays are missing", async () => {
+      const tx = buildTx({ preBalances: null, postBalances: null });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("malformed_transaction");
+    });
+
+    it("fails closed when pre/post balance arrays are inconsistent", async () => {
+      const tx = buildTx({ preBalances: [500_000_000, 10_000_000], postBalances: [399_995_000] });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("malformed_transaction");
+    });
+
+    it("fails closed when the recipient is not an indexed account", async () => {
+      const tx = buildTx({ accountKeys: [SENDER, ATTACKER] });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("malformed_transaction");
+    });
+
+    it("does not accept when the recipient balance did not actually move", async () => {
+      // Instruction claims 100M but the recipient balance is unchanged: the
+      // delta cannot be attributed to that transfer.
+      const tx = buildTx({ postBalances: [399_995_000, 10_000_000] });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("inconclusive");
+      expect(res.retryable).toBe(true);
+    });
+
+    it("fails closed on a non-integer transfer amount", async () => {
+      const tx = buildTx({
+        instructions: [
+          {
+            program: "system",
+            parsed: {
+              type: "transfer",
+              info: {
+                destination: CADELYT_BILLING_ADDRESS,
+                lamports: "100000000.5",
+                source: SENDER,
+              },
+            },
+          },
+        ],
+      });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("malformed_transaction");
+    });
+
+    it("fails closed when the transaction metadata is missing", async () => {
+      const tx = buildTx();
+      delete tx.meta;
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+      expect(res.status).toBe("inconclusive");
+    });
+
+    it("fails closed when blockTime is null (timing cannot be proven)", async () => {
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(buildTx({ blockTime: null })),
+      );
+      expect(res.status).toBe("inconclusive");
+    });
+
+    it("rejects expired transactions", async () => {
+      const mockTx: RawTransaction = {
+        slot: 100000,
+        blockTime: 1700010000, // beyond invoice expiresAt + 5m skew
+        transaction: {
+          message: {
+            accountKeys: ["SenderAddress1111111111111111111111111111111", CADELYT_BILLING_ADDRESS],
+            instructions: [],
+            recentBlockhash: "mockhash",
+          },
+          signatures: [validSig],
+        },
+        meta: {
+          preBalances: [500_000_000, 10_000_000],
+          postBalances: [399_995_000, 110_000_000],
+          err: null,
+        },
+      };
+
+      const fetchImpl = buildMockRpcFetch(mockTx);
+      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
+
+      expect(res.status).toBe("expired");
+    });
+
+    it("returns a retryable inconclusive state when the trusted RPC is unreachable", async () => {
+      const fetchImpl = vi.fn().mockRejectedValue(new TypeError("network down"));
+      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
+      expect(res.status).toBe("inconclusive");
+      expect(res.retryable).toBe(true);
+    });
+
+    it("returns a retryable inconclusive state when the RPC rate limits us", async () => {
+      const fetchImpl = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 429,
+        json: async () => ({}),
+      } as unknown as Response);
+      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
+      expect(res.status).toBe("inconclusive");
+      expect(res.retryable).toBe(true);
+    });
+
+    it("fails closed (not retryable) on a malformed RPC payload", async () => {
+      const fetchImpl = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ jsonrpc: "2.0", id: 1, result: { slot: "not-a-number" } }),
+      } as unknown as Response);
+      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
+      expect(res.status).toBe("malformed_transaction");
+      expect(res.retryable).toBe(false);
+    });
+
+    it("rejects a forged invoice recipient before contacting the RPC", async () => {
+      const fetchImpl = vi.fn();
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        { ...sampleInvoice, recipientAddress: "not-a-real-address" },
+        validSig,
+        fetchImpl as unknown as typeof fetch,
+      );
+      expect(res.status).toBe("invoice_mismatch");
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("rejects a forged non-positive invoice amount", async () => {
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        { ...sampleInvoice, amountLamports: 0n },
+        validSig,
+        vi.fn() as unknown as typeof fetch,
+      );
+      expect(res.status).toBe("invoice_mismatch");
+    });
+
+    it("rejects an invoice issued for another network", async () => {
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        { ...sampleInvoice, network: "devnet" },
+        validSig,
+        vi.fn() as unknown as typeof fetch,
+      );
+      expect(res.status).toBe("unsupported_network");
+    });
+
+    it("rejects an invoice that is not pending (no double entitlement)", async () => {
+      for (const status of ["paid", "expired", "failed"] as const) {
+        const res = await verifySolanaPayment(
+          mockRpcConfig,
+          { ...sampleInvoice, status },
+          validSig,
+          vi.fn() as unknown as typeof fetch,
+        );
+        expect(res.status).toBe("invoice_not_payable");
+      }
+    });
+
+    it("rejects a malformed signature with a distinct status", async () => {
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        "not-a-signature",
+        vi.fn() as unknown as typeof fetch,
+      );
+      expect(res.status).toBe("invalid_signature");
+    });
+
+    it("marks only propagation/infrastructure outcomes as retryable", () => {
+      expect(isRetryablePaymentStatus("not_found")).toBe(true);
+      expect(isRetryablePaymentStatus("inconclusive")).toBe(true);
+      expect(isRetryablePaymentStatus("verified")).toBe(false);
+      expect(isRetryablePaymentStatus("failed_on_chain")).toBe(false);
+      expect(isRetryablePaymentStatus("already_used")).toBe(false);
+      expect(isRetryablePaymentStatus("ambiguous_transfer")).toBe(false);
+      expect(isRetryablePaymentStatus("insufficient_amount")).toBe(false);
+    });
+  });
+
+  describe("findNativeSolTransferTo", () => {
+    it("returns ok with instruction index, source and exact integer amount", () => {
+      const finding = findNativeSolTransferTo(
+        buildTx({
+          instructions: [otherInstruction(), systemTransfer(CADELYT_BILLING_ADDRESS, 7_500)],
+        }),
+        CADELYT_BILLING_ADDRESS,
+      );
+      expect(finding.kind).toBe("ok");
+      if (finding.kind !== "ok") throw new Error("unreachable");
+      expect(finding.instructionIndex).toBe(1);
+      expect(finding.source).toBe(SENDER);
+      expect(finding.destination).toBe(CADELYT_BILLING_ADDRESS);
+      expect(finding.amountLamports).toBe(7_500n);
+    });
+
+    it("reports none when the message has no instructions at all", () => {
+      expect(
+        findNativeSolTransferTo(buildTx({ instructions: [] }), CADELYT_BILLING_ADDRESS).kind,
+      ).toBe("none");
+    });
+
+    it("ignores non-system programs that merely mention the recipient", () => {
+      const finding = findNativeSolTransferTo(
+        buildTx({ instructions: [otherInstruction()] }),
+        CADELYT_BILLING_ADDRESS,
+      );
+      expect(finding.kind).toBe("none");
+    });
+  });
+});

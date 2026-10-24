@@ -1,0 +1,699 @@
+import { createServerFn } from "@tanstack/react-start";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Database } from "@/integrations/supabase/types";
+import {
+  DEFAULT_ACTIVITY_LIMIT,
+  MAX_ACTIVITY_LIMIT,
+  SolanaRpcError,
+  getSignaturesForAddress,
+  getTransaction,
+  readRpcConfig,
+} from "./solana-rpc.server";
+import { normalizeActivity, type NormalizedActivity, type TokenDelta } from "./solana-activity";
+import { nextCheckpoint, sliceNewSignatures } from "./solana-checkpoint";
+import { readTelegramConfig, sendTelegramMessage } from "./telegram.server";
+import { formatTelegramAlert } from "./telegram-alert";
+
+/** Maximum transactions we will fetch details for in a single refresh. */
+const MAX_DETAIL_FETCHES = 25;
+/** Effective bound for both signature fetching and detail processing. */
+const EFFECTIVE_LIMIT = MAX_DETAIL_FETCHES;
+
+export type ActivityRow = {
+  id: string;
+  signature: string;
+  slot: number | null;
+  block_time: string | null;
+  status: string;
+  fee_lamports: number | null;
+  classification: string;
+  token_deltas: TokenDelta[];
+  created_at: string;
+};
+
+export type SyncResult =
+  | {
+      ok: true;
+      /** Rows written in this run. */
+      inserted: number;
+      /** Rows already present, skipped by the unique constraint. */
+      duplicates: number;
+      /** Signatures we could not load details for (pruned/unavailable). */
+      unavailable: number;
+      /** True when some transactions could not be fully resolved. */
+      partial: boolean;
+      /**
+       * False when this run's activity was written but the checkpoint could
+       * NOT be advanced. The activity is kept and the next refresh re-scans
+       * the same range (the unique constraint discards the duplicates), so
+       * nothing is lost — but the stored checkpoint is now behind reality.
+       */
+      checkpoint_saved: boolean;
+      /**
+       * `wallet_activity.id` of every row THIS run newly inserted, in the order
+       * PostgREST returned them. Rows skipped by the unique constraint are
+       * absent, so a retried sync reports none of them. This is the input a
+       * future alert writer needs; consumers must not re-derive it by querying
+       * (that is where a read-then-write duplicate race would appear).
+       *
+       * Nothing is persisted from it yet - see docs/alert-event-persistence.md.
+       */
+      inserted_activity_ids: string[];
+      last_synced_at: string;
+      configured: true;
+    }
+  | { ok: false; error: string; code: SolanaRpcError["kind"] | "not_found" | "unknown" };
+
+
+/**
+ * Maps an RPC error kind to a fixed, client-safe message.
+ *
+ * Messages are chosen from a closed set rather than passing through
+ * `error.message`. This guarantees that no RPC URL, credential, response body,
+ * or arbitrary exception text can ever reach the browser, even if the
+ * underlying error message changes later.
+ */
+function clientMessageForRpcError(kind: SolanaRpcError["kind"]): string {
+  switch (kind) {
+    case "not_configured":
+      return "Solana RPC is not configured. Set SOLANA_RPC_URL in the server environment to enable activity tracking.";
+    case "unauthorized":
+      return "Solana RPC rejected the server's credentials. Contact an administrator.";
+    case "rate_limited":
+      return "Solana RPC rate limit reached. Wait a moment and try again.";
+    case "timeout":
+      return "Solana RPC did not respond in time. Try again.";
+    case "network":
+      return "Could not reach the Solana RPC endpoint. Try again.";
+    case "malformed":
+      return "Solana RPC returned an unexpected response. Try again later.";
+    default:
+      return "Solana RPC request failed. Try again later.";
+  }
+}
+
+const syncSchema = z.object({
+  walletId: z.string().uuid(),
+  // Capped at EFFECTIVE_LIMIT so the accepted input matches the real bound.
+  limit: z.number().int().min(1).max(EFFECTIVE_LIMIT).optional(),
+});
+
+/**
+ * Clamps a requested limit into [1, EFFECTIVE_LIMIT].
+ *
+ * The signature call and the detail loop share one bound, so requesting more
+ * can never fetch signatures that will not be processed.
+ */
+export function clampLimit(requested: number | undefined): number {
+  return Math.max(1, Math.min(requested ?? DEFAULT_ACTIVITY_LIMIT, EFFECTIVE_LIMIT));
+}
+
+/** The effective maximum for a sync: signature fetch and detail processing. */
+export const SYNC_LIMIT_MAX = EFFECTIVE_LIMIT;
+
+/** Client-safe message for a failed checkpoint write (no error text passthrough). */
+export const CHECKPOINT_SAVE_FAILED_MESSAGE =
+  "New activity was saved, but the sync checkpoint could not be updated. Refresh again to retry.";
+
+/**
+ * The checkpoint advance a committed run is allowed to write, if any.
+ * `null` means "do not write the key at all" (leaving the stored value
+ * untouched) - deliberately not an explicit `checkpoint_signature: null`.
+ */
+export type CheckpointWrite = { checkpoint_signature: string } | null;
+
+/**
+ * Decides which `tracked_wallets` fields this run may write.
+ *
+ * Pure, so the safety rules are testable without a database or network:
+ *
+ *  - The checkpoint moves ONLY when the run neither stopped early (rate limit)
+ *    nor failed to resolve some transactions. Advancing over activity we did
+ *    not fully process would skip those signatures forever.
+ *  - When the checkpoint may not move, `checkpoint_signature` is OMITTED
+ *    rather than written as NULL: an absent key leaves the stored value
+ *    untouched, whereas an explicit NULL would erase it.
+ */
+export function planCheckpointWrite(
+  checkpointToStore: string | null,
+  opts: { stoppedEarly: boolean; partial: boolean },
+): CheckpointWrite {
+  if (opts.stoppedEarly || opts.partial) return null;
+  if (checkpointToStore === null) return null;
+  return { checkpoint_signature: checkpointToStore };
+}
+
+/**
+ * The chain `runSync` awaits: `update(patch).eq(...).eq(...).select("id")`.
+ * `select("id")` is what makes a zero-row (RLS-filtered) update visible.
+ */
+type TrackedWalletsWriteBuilder = {
+  eq: (column: string, value: string) => TrackedWalletsWriteBuilder;
+  select: (columns: "id") => PromiseLike<{
+    data: { id: string }[] | null;
+    error: PostgrestError | null;
+  }>;
+};
+
+/** `upsert(rows, { onConflict, ignoreDuplicates }).select("id")`. */
+type ActivityUpsertBuilder = {
+  select: (columns: "id") => PromiseLike<{
+    data: { id: string }[] | null;
+    error: PostgrestError | null;
+  }>;
+};
+
+/**
+ * The RLS-scoped Supabase surface `runSync` needs: a table handle offering the
+ * write methods for that table. The real client satisfies it; tests provide a
+ * fake with the same shape. Call sites are still fully typed by the concrete
+ * `update(...)`/`upsert(...)` signatures below.
+ */
+export type SyncClient = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  from: (table: any) => {
+    /** RLS-scoped wallet lookup: `select(...).eq(...).maybeSingle()`. */
+    select: (columns: string) => {
+      eq: (column: string, value: string) => {
+        maybeSingle: () => PromiseLike<{
+          data: {
+            id: string;
+            address: string;
+            label?: string | null;
+            is_paused: boolean;
+            checkpoint_signature: string | null;
+          } | null;
+          error: PostgrestError | null;
+        }>;
+      };
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    update: any;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    upsert: any;
+  };
+};
+
+/**
+ * Persists the `tracked_wallets` sync state for one wallet.
+ *
+ * Returns the write error instead of throwing, so the caller can decide what a
+ * failure means. PostgREST reports an RLS-filtered update as ZERO ROWS with no
+ * error, so `update(...).select("id")` is used to prove a row was actually
+ * written - an unscoped update is not evidence that the checkpoint moved.
+ */
+async function writeWalletSyncState(
+  supabase: SyncClient,
+  walletId: string,
+  userId: string,
+  patch: Record<string, unknown>,
+): Promise<{ error: PostgrestError | null; rows: number }> {
+  const { data, error } = await supabase
+    .from("tracked_wallets")
+    .update(patch)
+    .eq("id", walletId)
+    .eq("user_id", userId)
+    .select("id");
+  return { error, rows: data?.length ?? 0 };
+}
+
+/**
+ * The sync flow with its I/O supplied explicitly.
+ *
+ * Kept separate from the server function so the checkpoint rules can be tested
+ * without a database or network. `services` are injected only by tests; the
+ * server function below passes the real implementations, so production
+ * behaviour is unchanged by the seam.
+ *
+ * Authorization: the wallet is loaded through the caller's RLS-scoped
+ * Supabase client, so a wallet belonging to another user simply is not found.
+ * The user id is never taken from the client, and every write is scoped by
+ * `user_id = userId`.
+ */
+export type SyncServices = {
+  readRpcConfig: typeof readRpcConfig;
+  getSignaturesForAddress: typeof getSignaturesForAddress;
+  getTransaction: typeof getTransaction;
+  readTelegramConfig?: typeof readTelegramConfig;
+  sendTelegramMessage?: typeof sendTelegramMessage;
+};
+
+const DEFAULT_SYNC_SERVICES: SyncServices = {
+  readRpcConfig,
+  getSignaturesForAddress,
+  getTransaction,
+  readTelegramConfig,
+  sendTelegramMessage,
+};
+
+export type SyncParams = {
+  /** Wallet id from the (schema-validated) request. Never an owner id. */
+  walletId: string;
+  /** Requested page size, clamped inside the flow. */
+  limit: number | undefined;
+  /** Verified identity from the auth middleware; never taken from the client. */
+  userId: string;
+  /** Caller's RLS-scoped client (publishable key + verified JWT). */
+  supabase: SyncClient;
+};
+
+export async function runSync(
+  params: SyncParams,
+  services: SyncServices = DEFAULT_SYNC_SERVICES,
+): Promise<SyncResult> {
+  const { walletId, userId, supabase } = params;
+  const limit = clampLimit(params.limit);
+  const { readRpcConfig: readConfig } = services;
+
+  // RLS-scoped read: returns nothing if this wallet is not the caller's.
+  // checkpoint_signature is fetched here so ingestion can be incremental.
+  const { data: wallet, error: walletError } = await supabase
+    .from("tracked_wallets")
+    .select("id, address, label, is_paused, checkpoint_signature")
+    .eq("id", walletId)
+    .maybeSingle();
+
+  if (walletError) {
+    console.error("syncWalletActivity:wallet", walletError.code);
+    return { ok: false, error: "Could not load that wallet.", code: "unknown" };
+  }
+  if (!wallet) {
+    return { ok: false, error: "Wallet not found.", code: "not_found" };
+  }
+  if (wallet.is_paused) {
+    return {
+      ok: false,
+      error: "This wallet is paused. Resume it to refresh activity.",
+      code: "not_found",
+    };
+  }
+
+  // Configuration must be explicit: never fabricate activity when unset.
+  let config;
+  try {
+    config = readConfig();
+  } catch (error) {
+    if (error instanceof SolanaRpcError) {
+      console.error("syncWalletActivity:config", error.kind);
+      return { ok: false, error: clientMessageForRpcError(error.kind), code: error.kind };
+    }
+    return { ok: false, error: "Solana RPC is misconfigured.", code: "not_configured" };
+  }
+  if (!config) {
+    return {
+      ok: false,
+      error:
+        "Solana RPC is not configured. Set SOLANA_RPC_URL in the server environment to enable activity tracking.",
+      code: "not_configured",
+    };
+  }
+
+  let signatures;
+  try {
+    signatures = await services.getSignaturesForAddress(config, wallet.address, limit);
+  } catch (error) {
+    if (error instanceof SolanaRpcError) {
+      console.error("syncWalletActivity:rpc", error.kind, error.status);
+      return { ok: false, error: clientMessageForRpcError(error.kind), code: error.kind };
+    }
+    console.error("syncWalletActivity:rpc", "unknown");
+    return { ok: false, error: "Solana RPC request failed.", code: "unknown" };
+  }
+
+  // Fetch details, tolerating individual failures.
+  //
+  // Checkpoint semantics: signatures are newest-first, so we walk until we
+  // meet the signature stored at the last successful sync. Everything before
+  // it is new. See solana-checkpoint.ts for the pure stop rules.
+  const normalized: NormalizedActivity[] = [];
+  let unavailable = 0;
+  let detailFailures = 0;
+  let stoppedOnRateLimit = false;
+
+  const checkpoint = wallet.checkpoint_signature;
+  const { pending } = sliceNewSignatures(signatures, checkpoint, limit);
+
+  for (const info of pending) {
+    let tx = null;
+    let detailFailed = false;
+    try {
+      tx = await services.getTransaction(config, info.signature);
+    } catch (error) {
+      // A single bad/slow transaction must not fail the whole refresh.
+      detailFailed = true;
+      detailFailures += 1;
+      if (error instanceof SolanaRpcError && error.kind === "rate_limited") {
+        stoppedOnRateLimit = true;
+        break;
+      }
+    }
+    if (tx === null && !detailFailed) unavailable += 1;
+    const row = normalizeActivity(info, tx);
+    if (row) normalized.push(row);
+  }
+
+  // The checkpoint may only advance over activity that was fully processed.
+  // If we stopped early (rate limit) we must NOT move it, or unprocessed
+  // transactions would be skipped forever on the next sync.
+  const checkpointToStore = nextCheckpoint(normalized, { stoppedEarly: stoppedOnRateLimit });
+  const partial = stoppedOnRateLimit || unavailable > 0 || detailFailures > 0;
+
+  // State this run must persist: always the sync markers, plus the checkpoint
+  // when the run is allowed to move it. Spreading `null` writes no key, so an
+  // explicit NULL can never erase the stored checkpoint.
+  const checkpointWrite = planCheckpointWrite(checkpointToStore, {
+    stoppedEarly: stoppedOnRateLimit,
+    partial,
+  });
+  const patch: Record<string, unknown> = {
+    ...checkpointWrite,
+    last_synced_at: new Date().toISOString(),
+    sync_status: partial ? "partial" : "ok",
+  };
+  const now = patch["last_synced_at"] as string;
+
+  if (normalized.length === 0) {
+    // Nothing to insert, but the sync markers still matter - and a failed
+    // marker write must not be reported as a successful sync.
+    const saved = await writeWalletSyncState(supabase, wallet.id, userId, patch);
+    if (saved.error) console.error("syncWalletActivity:markers", saved.error.code);
+    return {
+      ok: true,
+      inserted: 0,
+      duplicates: 0,
+      unavailable,
+      partial,
+      checkpoint_saved: !saved.error && saved.rows === 1,
+      // Nothing was inserted, so there is nothing new to alert about.
+      inserted_activity_ids: [],
+      last_synced_at: now,
+      configured: true,
+    };
+  }
+
+  const rows = normalized.map((row) => ({
+    wallet_id: wallet.id,
+    address: wallet.address,
+    signature: row.signature,
+    slot: row.slot,
+    block_time: row.block_time,
+    status: row.status,
+    fee_lamports: row.fee_lamports,
+    classification: row.classification,
+    token_deltas: row.token_deltas,
+    source_host: config.host,
+  }));
+
+  // ignoreDuplicates => the unique (wallet_id, signature) constraint makes
+  // re-running a refresh idempotent instead of erroring.
+  const { data: insertedRows, error: insertError } = await supabase
+    .from(ACTIVITY_TABLE)
+    .upsert(rows, { onConflict: "wallet_id,signature", ignoreDuplicates: true })
+    .select("id");
+
+  if (insertError) {
+    console.error("syncWalletActivity:insert", insertError.code);
+    // If local dev mock mode is active and table is missing (PGRST205),
+    // report a safe degraded mock sync result without writing mock data or advancing checkpoints.
+    if (insertError.code === "PGRST205" && isLocalDevMockEnabled()) {
+      return {
+        ok: true,
+        inserted: 0,
+        duplicates: 0,
+        unavailable: 0,
+        partial: false,
+        checkpoint_saved: false,
+        inserted_activity_ids: [],
+        last_synced_at: now,
+        configured: true,
+      };
+    }
+    return { ok: false, error: "Could not save activity. Please try again.", code: "unknown" };
+  }
+
+  const inserted = insertedRows?.length ?? 0;
+  const duplicates = rows.length - inserted;
+
+  // The activity is already committed. A failed checkpoint write here is NOT
+  // rolled back and NOT hidden: the rows stay, the stored checkpoint stays
+  // behind, and the next refresh re-scans the same range (the unique
+  // constraint discards the duplicates). Reporting it is what prevents the UI
+  // from claiming a sync that did not fully happen.
+  const saved = await writeWalletSyncState(supabase, wallet.id, userId, patch);
+  const checkpointSaved = !saved.error && saved.rows === 1;
+  if (!checkpointSaved) {
+    // Log the code only: PostgREST error text is never passed to the client.
+    console.error(
+      "syncWalletActivity:checkpoint",
+      saved.error ? saved.error.code : "no matching row",
+    );
+  }
+
+  // The ids of the rows this run actually created. Duplicates were filtered by
+  // the unique constraint, so this list is exactly "new activity" - and it is
+  // carried in the result rather than re-queried later.
+  const insertedActivityIds = (insertedRows ?? []).map((row: { id: string }) => row.id);
+
+  // Stage A Telegram alert delivery attempt:
+  // Best-effort only. Evaluated strictly for newly inserted activity items.
+  // Delivery failures, configuration errors, or network errors MUST NOT alter SyncResult.
+  if (insertedActivityIds.length > 0) {
+    try {
+      const readTgConfig = services.readTelegramConfig ?? readTelegramConfig;
+      const sendTg = services.sendTelegramMessage ?? sendTelegramMessage;
+      const tgConfig = readTgConfig();
+      if (tgConfig) {
+        // Send alert for newly inserted items (bounded by inserted count)
+        const insertedNormalized = normalized.slice(0, inserted);
+        for (const item of insertedNormalized) {
+          const message = formatTelegramAlert({
+            signature: item.signature,
+            status: item.status,
+            classification: item.classification,
+            wallet_address: wallet.address,
+            wallet_label: wallet.label ?? null,
+            slot: item.slot,
+            block_time: item.block_time,
+          });
+          if (message) {
+            await sendTg(message, tgConfig);
+          }
+        }
+      }
+    } catch (err: unknown) {
+      // Best-effort delivery: log failure without breaking sync
+      console.error("syncWalletActivity:telegram", err instanceof Error ? err.message : "failed");
+    }
+  }
+
+  return {
+    ok: true,
+    inserted,
+    duplicates,
+    unavailable,
+    partial,
+    checkpoint_saved: checkpointSaved,
+    inserted_activity_ids: insertedActivityIds,
+    last_synced_at: now,
+    configured: true,
+  };
+}
+
+/**
+ * Fetches recent on-chain activity for one watched wallet and persists
+ * normalized rows.
+ *
+ * Authorization: the wallet is loaded through the caller's RLS-scoped
+ * Supabase client, so a wallet belonging to another user simply is not found.
+ * The user id is never taken from the client.
+ *
+ * Thin wrapper: the flow lives in `runSync` so it can be tested without a
+ * database or network. The services default to the real implementations.
+ */
+export const syncWalletActivity = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => syncSchema.parse(d))
+  .handler(({ data, context }): Promise<SyncResult> =>
+    runSync({
+      walletId: data.walletId,
+      limit: data.limit,
+      userId: context.userId, // verified identity from the middleware
+      // The real client is the RLS-scoped one from `requireSupabaseAuth`.
+      // The cast only narrows its generic builder to the surface `runSync`
+      // calls (which TS cannot expand structurally without hitting depth
+      // limits); no runtime value or privilege changes.
+      supabase: context.supabase as unknown as SyncClient,
+    }),
+  );
+
+const tokenDeltaSchema = z.object({
+  mint: z.string(),
+  amountDelta: z.string(),
+  decimals: z.number(),
+  uiAmountDelta: z.number().nullable(),
+});
+
+const tokenDeltasSchema = z.array(tokenDeltaSchema);
+
+/**
+ * Stored JSON is untrusted input: validate before handing it to the UI so a
+ * malformed row degrades to "no token data" instead of crashing the render.
+ */
+function parseTokenDeltas(value: unknown): TokenDelta[] {
+  const parsed = tokenDeltasSchema.safeParse(value);
+  return parsed.success ? parsed.data : [];
+}
+
+
+/**
+ * Local development mock mode configuration.
+ *
+ * MUST NEVER activate in production, staging, or deployed environments.
+ * Strictly opt-in via LOCAL_DEV_MOCK_ACTIVITY="true" in development.
+ */
+export function isLocalDevMockEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  // Hard refusal for production environments
+  if (env["NODE_ENV"] === "production" || env["VERCEL_ENV"] === "production" || env["CF_PAGES"] === "1") {
+    return false;
+  }
+  return env["LOCAL_DEV_MOCK_ACTIVITY"] === "true";
+}
+
+export const MOCK_ACTIVITY_NOTICE = "DEMO / MOCK MODE: wallet_activity table is not deployed on this backend. Displaying synthetic local demo data.";
+export const MOCK_SYNC_NOTICE = "DEMO / MOCK MODE: wallet_activity table is not deployed on this backend. Sync simulated without database writes.";
+
+export function getMockActivityRows(walletId: string): ActivityRow[] {
+  return [
+    {
+      id: "mock-activity-demo-1",
+      signature: "5VERv8NMvzbJMEdV8xnrLkEaWR42zErnGpnLzQqBQEdF7n1gW4wY4gCkaXq6BfWjW1x6qJtC8w1y4XvVz1W2a3b",
+      slot: 250000001,
+      block_time: new Date(Date.now() - 3600 * 1000).toISOString(),
+      status: "success",
+      fee_lamports: 5000,
+      classification: "swap",
+      token_deltas: [
+        {
+          mint: "So11111111111111111111111111111111111111112",
+          amountDelta: "-500000000",
+          decimals: 9,
+          uiAmountDelta: -0.5,
+        },
+      ],
+      created_at: new Date().toISOString(),
+    },
+    {
+      id: "mock-activity-demo-2",
+      signature: "4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofMMWmVrzpTxVo3Z37wVopCW3Wj16qJtC8w1y4XvVz1W2a3c",
+      slot: 249999500,
+      block_time: new Date(Date.now() - 7200 * 1000).toISOString(),
+      status: "success",
+      fee_lamports: 5000,
+      classification: "transfer",
+      token_deltas: [],
+      created_at: new Date().toISOString(),
+    },
+  ];
+}
+
+const listSchema = z.object({
+  walletId: z.string().uuid(),
+  limit: z.number().int().min(1).max(MAX_ACTIVITY_LIMIT).optional(),
+});
+
+export type ListResult =
+  | { ok: true; rows: ActivityRow[]; truncated: boolean; is_mock?: boolean; notice?: string }
+  | { ok: false; error: string };
+
+/**
+ * PostgREST relation behind the activity reads.
+ *
+ * Exported so the contract is testable: this table is created by migration
+ * 0001 and is NOT part of the Drizzle-tracked schema. If it is missing from the
+ * deployed database, PostgREST answers 404 `PGRST205`
+ * ("Could not find the table 'public.wallet_activity' in the schema cache") and
+ * "Recent activity" shows "Could not load activity."
+ */
+export const ACTIVITY_TABLE = "wallet_activity" as const;
+
+/**
+ * Columns selected by listWalletActivity. Every one must exist on
+ * public.wallet_activity (migrations 0001 + 0002), otherwise PostgREST returns
+ * PGRST204 / 42703 instead of rows.
+ *
+ * NOTE: the query passes ACTIVITY_LIST_SELECT (a literal) rather than
+ * `ACTIVITY_LIST_COLUMNS.join(", ")`. A computed string widens supabase-js's
+ * select type and silently degrades `rows` to GenericStringError, so the two
+ * must stay in sync - `activity-table-contract.test.ts` asserts they match.
+ */
+export const ACTIVITY_LIST_COLUMNS = [
+  "id",
+  "signature",
+  "slot",
+  "block_time",
+  "status",
+  "fee_lamports",
+  "classification",
+  "token_deltas",
+  "created_at",
+] as const;
+
+/** The literal select list handed to PostgREST (keeps supabase-js type inference). */
+export const ACTIVITY_LIST_SELECT =
+  "id, signature, slot, block_time, status, fee_lamports, classification, token_deltas, created_at";
+
+/**
+ * Pure listing logic extracted for testability and mock-mode handling.
+ */
+export async function executeListWalletActivity(
+  supabase: { from: (table: any) => any },
+  walletId: string,
+  limit: number = DEFAULT_ACTIVITY_LIMIT,
+  env: Record<string, string | undefined> = process.env,
+): Promise<ListResult> {
+  const { data: rows, error } = await supabase
+    .from(ACTIVITY_TABLE)
+    .select(ACTIVITY_LIST_SELECT)
+    .eq("wallet_id", walletId)
+    .order("block_time", { ascending: false, nullsFirst: false })
+    .limit(limit + 1);
+
+  if (error) {
+    console.error("listWalletActivity", error.code);
+    // PGRST205: relation "public.wallet_activity" does not exist in schema cache.
+    // If local dev mock mode is explicitly enabled, return labeled mock data rather than failing.
+    if (error.code === "PGRST205" && isLocalDevMockEnabled(env)) {
+      return {
+        ok: true,
+        rows: getMockActivityRows(walletId),
+        truncated: false,
+        is_mock: true,
+        notice: MOCK_ACTIVITY_NOTICE,
+      };
+    }
+    return { ok: false, error: "Could not load activity." };
+  }
+
+  const list = rows ?? [];
+  const truncated = list.length > limit;
+  const trimmed = truncated ? list.slice(0, limit) : list;
+  return {
+    ok: true,
+    rows: trimmed.map((row: any) => ({ ...row, token_deltas: parseTokenDeltas(row.token_deltas) })),
+    truncated,
+  };
+}
+
+/** Reads stored activity for one watched wallet. RLS scopes rows to the caller. */
+export const listWalletActivity = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => listSchema.parse(d))
+  .handler(async ({ data, context }): Promise<ListResult> => {
+    return executeListWalletActivity(
+      context.supabase as any,
+      data.walletId,
+      data.limit ?? DEFAULT_ACTIVITY_LIMIT,
+    );
+  });

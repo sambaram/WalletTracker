@@ -1,0 +1,41 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { MarketingLayout, PageIntro } from "@/components/site/MarketingLayout";
+
+export const Route = createFileRoute("/docs")({
+  head: () => ({
+    meta: [
+      { title: "Documentation — CADELYT" },
+      { name: "description", content: "How CADELYT tracks Solana wallets, classifies activity and sends alerts." },
+      { property: "og:title", content: "Documentation — CADELYT" },
+      { property: "og:description", content: "Guides and methodology for CADELYT." },
+      { property: "og:type", content: "article" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: Page,
+});
+
+const sections = [
+  ["Adding a wallet", "Open the dashboard, paste a public Solana address, and optionally add a name, tags and notes. CADELYT never asks for private keys or seed phrases."],
+  ["Plan limits", "Each plan has a maximum number of tracked wallets. Limits are enforced on our servers; your current usage is always shown in the dashboard."],
+  ["Monitoring checkpoint", "When you add a wallet, CADELYT records a checkpoint. Only transactions after that point can produce new-activity alerts."],
+  ["Activity classification", "Transactions are classified as Swap, Token transfer, SOL transfer, Other or Unknown using token-flow evidence. A transfer is never assumed to be a trade."],
+  ["Monitoring frequency", "Monitoring runs on our servers on a schedule. Exact timing depends on the data provider and is shown honestly rather than promised as real-time."],
+  ["Data sources and limitations", "Activity is read from Solana data providers. Some transactions may be unclassifiable or delayed. Metrics show their confidence and completeness."],
+];
+
+function Page() {
+  return (
+    <MarketingLayout>
+      <PageIntro eyebrow="Documentation" title="How CADELYT works" />
+      <div className="mx-auto max-w-3xl space-y-12 px-6 pb-28">
+        {sections.map(([t, d]) => (
+          <section key={t} className="border-t pt-6">
+            <h2 className="text-xl font-medium tracking-tight">{t}</h2>
+            <p className="mt-3 text-muted-foreground">{d}</p>
+          </section>
+        ))}
+      </div>
+    </MarketingLayout>
+  );
+}

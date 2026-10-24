@@ -1,0 +1,244 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  BILLING_SQLSTATE,
+  settleVerifiedPayment,
+  type SettlementClient,
+} from "./billing-settlement.server";
+import { CADELYT_BILLING_ADDRESS, type InvoiceDetails } from "./solana-payment.server";
+import type { RawTransaction, RpcConfig } from "./solana-rpc.server";
+
+const config: RpcConfig = {
+  url: "https://solana-mainnet.mock.local",
+  host: "solana-mainnet.mock.local",
+  timeoutMs: 5000,
+};
+
+const SENDER = "SenderAddress1111111111111111111111111111111";
+const validSig =
+  "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc";
+
+const invoice: InvoiceDetails = {
+  id: "inv-1",
+  userId: "user-1",
+  planId: "pro",
+  amountLamports: 100_000_000n,
+  recipientAddress: CADELYT_BILLING_ADDRESS,
+  expiresAt: new Date(1_700_003_600 * 1000),
+  network: "mainnet-beta",
+  status: "pending",
+  createdAt: new Date(1_700_000_000 * 1000),
+};
+
+function rpcFetch(): typeof fetch {
+  const tx: RawTransaction = {
+    slot: 100_000,
+    blockTime: 1_700_001_000,
+    version: "legacy",
+    transaction: {
+      message: {
+        accountKeys: [SENDER, CADELYT_BILLING_ADDRESS],
+        instructions: [
+          {
+            program: "system",
+            parsed: {
+              type: "transfer",
+              info: { source: SENDER, destination: CADELYT_BILLING_ADDRESS, lamports: 100_000_000 },
+            },
+          },
+        ],
+      },
+      signatures: [validSig],
+    },
+    meta: {
+      err: null,
+      preBalances: [500_000_000, 10_000_000],
+      postBalances: [399_995_000, 110_000_000],
+    },
+  };
+  return vi.fn().mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: async () => ({ jsonrpc: "2.0", id: 1, result: tx }),
+  } as unknown as Response);
+}
+
+/**
+ * In-memory stand-in for `billing_apply_invoice_payment`. It models the
+ * invariants the SQL function enforces: PRIMARY KEY(signature), serialised
+ * application, and idempotency for an already-applied invoice.
+ */
+function fakeDatabase(options: { failWith?: { code?: string; message?: string } } = {}) {
+  const applied = new Map<string, string>(); // invoiceId -> signature
+  const ownedSignatures = new Set<string>();
+
+  const client: SettlementClient = {
+    isSignatureReused: async (sig) => ownedSignatures.has(sig),
+    invoiceAlreadySettled: async (params) => applied.get(params.invoiceId) === params.signature,
+    applyInvoicePayment: async (params) => {
+      if (options.failWith) return { data: null, error: options.failWith };
+      // Idempotent: same invoice, already applied.
+      if (applied.get(params.invoiceId) === params.signature) {
+        return { data: "already_applied", error: null };
+      }
+      // PRIMARY KEY(signature): a signature belongs to exactly one invoice.
+      if (ownedSignatures.has(params.signature)) {
+        return { data: null, error: { code: BILLING_SQLSTATE.SIGNATURE_REUSED } };
+      }
+      ownedSignatures.add(params.signature);
+      applied.set(params.invoiceId, params.signature);
+      return { data: "applied", error: null };
+    },
+  };
+
+  return { client, applied, ownedSignatures };
+}
+
+describe("billing-settlement.server", () => {
+  it("settles a verified payment exactly once", async () => {
+    const db = fakeDatabase();
+    const outcome = await settleVerifiedPayment(
+      { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
+      db.client,
+    );
+
+    expect(outcome.status).toBe("settled");
+    expect(db.applied.get("inv-1")).toBe(validSig);
+  });
+
+  it("returns already_settled on a retry and does not extend twice", async () => {
+    const db = fakeDatabase();
+    const params = { config, invoice, userId: "user-1", signature: validSig };
+
+    const first = await settleVerifiedPayment({ ...params, fetchImpl: rpcFetch() }, db.client);
+    const second = await settleVerifiedPayment({ ...params, fetchImpl: rpcFetch() }, db.client);
+
+    expect(first.status).toBe("settled");
+    expect(second.status).toBe("already_settled");
+    expect(db.applied.size).toBe(1);
+  });
+
+  it("refuses an invoice belonging to another user without any work", async () => {
+    const db = fakeDatabase();
+    const apply = vi.spyOn(db.client, "applyInvoicePayment");
+    const fetchImpl = vi.fn();
+
+    const outcome = await settleVerifiedPayment(
+      {
+        config,
+        invoice,
+        userId: "attacker",
+        signature: validSig,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      },
+      db.client,
+    );
+
+    expect(outcome.status).toBe("rejected");
+    expect(outcome.verification.status).toBe("invoice_mismatch");
+    expect(apply).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("refuses the same signature for a second invoice (cross-invoice replay)", async () => {
+    const db = fakeDatabase();
+    const first = await settleVerifiedPayment(
+      { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
+      db.client,
+    );
+    expect(first.status).toBe("settled");
+
+    const otherInvoice: InvoiceDetails = { ...invoice, id: "inv-2", status: "pending" };
+    const second = await settleVerifiedPayment(
+      {
+        config,
+        invoice: otherInvoice,
+        userId: "user-1",
+        signature: validSig,
+        fetchImpl: rpcFetch(),
+      },
+      db.client,
+    );
+
+    // The second invoice never owned the signature, so this is a replay, not an
+    // idempotent retry. It must not be reported as a success for inv-2.
+    expect(second.status).toBe("rejected_replay");
+    expect(second.status).not.toBe("already_settled");
+    expect(db.applied.has("inv-2")).toBe(false);
+  });
+
+  it("reports rejected_replay when the database owns the signature for another invoice", async () => {
+    const db = fakeDatabase();
+    db.ownedSignatures.add(validSig);
+
+    const outcome = await settleVerifiedPayment(
+      { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
+      db.client,
+    );
+
+    expect(outcome.status).toBe("rejected_replay");
+    expect(db.applied.size).toBe(0);
+  });
+
+  it("never writes when verification does not succeed", async () => {
+    const db = fakeDatabase();
+    const apply = vi.spyOn(db.client, "applyInvoicePayment");
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ jsonrpc: "2.0", id: 1, result: null }),
+    } as unknown as Response);
+
+    const outcome = await settleVerifiedPayment(
+      { config, invoice, userId: "user-1", signature: validSig, fetchImpl },
+      db.client,
+    );
+
+    expect(outcome.status).toBe("rejected");
+    expect(outcome.verification.status).toBe("not_found");
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("does not grant entitlement when the database fails mid-settlement", async () => {
+    const db = fakeDatabase({ failWith: { message: "connection reset" } });
+
+    const outcome = await settleVerifiedPayment(
+      { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
+      db.client,
+    );
+
+    expect(outcome.status).toBe("inconclusive");
+    expect(db.applied.size).toBe(0);
+    expect(db.ownedSignatures.size).toBe(0);
+  });
+
+  it("treats database 'not payable' / 'expired' / 'foreign' errors as rejections", async () => {
+    for (const code of [
+      BILLING_SQLSTATE.NOT_PAYABLE,
+      BILLING_SQLSTATE.EXPIRED,
+      BILLING_SQLSTATE.NOT_FOUND_OR_FOREIGN,
+    ]) {
+      const db = fakeDatabase({ failWith: { code } });
+      const outcome = await settleVerifiedPayment(
+        { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
+        db.client,
+      );
+      expect(outcome.status).toBe("rejected");
+    }
+  });
+
+  it("lets only one of several concurrent attempts extend the subscription", async () => {
+    const db = fakeDatabase();
+    const attempts = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        settleVerifiedPayment(
+          { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
+          db.client,
+        ),
+      ),
+    );
+
+    expect(attempts.filter((a) => a.status === "settled")).toHaveLength(1);
+    expect(attempts.filter((a) => a.status === "already_settled")).toHaveLength(5);
+    expect(db.applied.size).toBe(1);
+  });
+});

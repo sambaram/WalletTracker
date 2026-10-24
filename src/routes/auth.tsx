@@ -1,0 +1,88 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { toast } from "sonner";
+import { z } from "zod";
+import { supabase } from "@/integrations/supabase/client";
+import { lovable } from "@/integrations/lovable/index";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+export const Route = createFileRoute("/auth")({
+  validateSearch: z.object({ mode: z.enum(["signin", "signup"]).optional() }),
+  head: () => ({
+    meta: [
+      { title: "Sign in — CADELYT" },
+      { name: "description", content: "Sign in or create your CADELYT account." },
+      { property: "og:title", content: "Sign in — CADELYT" },
+      { property: "og:description", content: "Access your CADELYT watchlist." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: AuthPage,
+});
+
+function AuthPage() {
+  const { mode } = Route.useSearch();
+  const signup = mode === "signup";
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    const res = signup
+      ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + "/dashboard" } })
+      : await supabase.auth.signInWithPassword({ email, password });
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error.message);
+      return;
+    }
+    if (signup && !res.data.session) {
+      toast.success("Check your email to confirm your account.");
+      return;
+    }
+    navigate({ to: "/dashboard" });
+  }
+
+  async function google() {
+    const r = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
+    if (r.error) toast.error("Google sign-in failed");
+    else if (!r.redirected) navigate({ to: "/dashboard" });
+  }
+
+  async function reset() {
+    if (!email) {
+      toast.error("Enter your email first.");
+      return;
+    }
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + "/auth" });
+    if (error) toast.error(error.message);
+    else toast.success("Password reset email sent.");
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-secondary px-6">
+      <div className="surface rise w-full max-w-sm p-8">
+        <Link to="/" className="text-[15px] font-semibold tracking-[0.18em]">CADELYT</Link>
+        <h1 className="mt-6 text-2xl font-semibold">{signup ? "Create your account" : "Welcome back"}</h1>
+        <form onSubmit={submit} className="mt-6 space-y-4">
+          <div><Label htmlFor="email">Email</Label><Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1.5" /></div>
+          <div><Label htmlFor="pw">Password</Label><Input id="pw" type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1.5" /></div>
+          <Button type="submit" disabled={busy} className="press w-full">{signup ? "Create account" : "Sign in"}</Button>
+        </form>
+        <Button variant="outline" onClick={google} className="press mt-3 w-full">Continue with Google</Button>
+        <div className="mt-6 flex justify-between text-sm text-muted-foreground">
+          <Link to="/auth" search={{ mode: signup ? "signin" : "signup" }} className="hover:text-foreground">
+            {signup ? "Have an account? Sign in" : "New here? Create account"}
+          </Link>
+          {!signup && <button onClick={reset} className="hover:text-foreground">Forgot password</button>}
+        </div>
+      </div>
+    </div>
+  );
+}

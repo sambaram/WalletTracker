@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import {
+  formatTelegramAlert,
+  isValidTransactionSignature,
+  type FormattableActivity,
+} from "./telegram-alert";
+
+const VALID_SIG =
+  "5VERv8NMvzbJMEdV8xnrLkEaWR42zErnGpnLzQqBQEdF7n1gW4wY4gCkaXq6BfWjW1x6qJtC8w1y4XvVz1W2a3b";
+
+describe("isValidTransactionSignature", () => {
+  it("accepts a valid base58 signature in the 64-128 char range", () => {
+    expect(isValidTransactionSignature(VALID_SIG)).toBe(true);
+  });
+
+  it("rejects non-base58 characters (0, O, I, l, etc.)", () => {
+    expect(isValidTransactionSignature(VALID_SIG.replace("E", "0"))).toBe(false);
+    expect(isValidTransactionSignature(VALID_SIG.replace("E", "O"))).toBe(false);
+    expect(isValidTransactionSignature(VALID_SIG.replace("E", "I"))).toBe(false);
+    expect(isValidTransactionSignature(VALID_SIG.replace("E", "l"))).toBe(false);
+  });
+
+  it("rejects too short or too long strings", () => {
+    expect(isValidTransactionSignature("abc")).toBe(false);
+    expect(isValidTransactionSignature("a".repeat(150))).toBe(false);
+  });
+
+  it("rejects empty or whitespace inputs", () => {
+    expect(isValidTransactionSignature("")).toBe(false);
+    expect(isValidTransactionSignature("   ")).toBe(false);
+  });
+});
+
+describe("formatTelegramAlert", () => {
+  it("formats valid minimal activity deterministically", () => {
+    const activity: FormattableActivity = {
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+    };
+
+    const out1 = formatTelegramAlert(activity);
+    const out2 = formatTelegramAlert(activity);
+
+    expect(out1).not.toBeNull();
+    expect(out1).toBe(out2);
+    expect(out1).toContain("🔔 CADELYT Alert: New Activity Detected");
+    expect(out1).toContain("Classification: Swap");
+    expect(out1).toContain("Status: Success");
+    expect(out1).toContain(`Signature: ${VALID_SIG}`);
+    expect(out1).toContain(`Explorer: https://solscan.io/tx/${VALID_SIG}`);
+  });
+
+  it("handles absent optional fields gracefully without errors", () => {
+    const activity: FormattableActivity = {
+      signature: VALID_SIG,
+      status: "unknown",
+      classification: "other",
+    };
+
+    const out = formatTelegramAlert(activity);
+    expect(out).not.toBeNull();
+    expect(out).not.toContain("Wallet:");
+    expect(out).not.toContain("Slot:");
+    expect(out).not.toContain("Time:");
+    expect(out).toContain("Classification: Other");
+    expect(out).toContain("Status: Unknown");
+  });
+
+  it("handles wallet address and label when provided", () => {
+    const activity: FormattableActivity = {
+      signature: VALID_SIG,
+      status: "success",
+      classification: "transfer",
+      wallet_address: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+      wallet_label: "Treasury Wallet",
+      slot: 12345678,
+      block_time: "2026-10-22T13:00:00Z",
+    };
+
+    const out = formatTelegramAlert(activity);
+    expect(out).toContain("Wallet: Treasury Wallet (9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM)");
+    expect(out).toContain("Classification: Transfer");
+    expect(out).toContain("Slot: 12345678");
+    expect(out).toContain("Time: 2026-10-22T13:00:00Z");
+  });
+
+  it("returns null for empty or missing signature", () => {
+    expect(
+      formatTelegramAlert({ signature: "", status: "success", classification: "swap" }),
+    ).toBeNull();
+    expect(
+      formatTelegramAlert({
+        signature: "   ",
+        status: "success",
+        classification: "swap",
+      }),
+    ).toBeNull();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(formatTelegramAlert(null as any)).toBeNull();
+  });
+
+  it("does not construct Solscan explorer link when signature is invalid", () => {
+    const activity: FormattableActivity = {
+      signature: "invalid-signature-123",
+      status: "success",
+      classification: "swap",
+    };
+
+    const out = formatTelegramAlert(activity);
+    expect(out).not.toBeNull();
+    expect(out).not.toContain("https://solscan.io/tx/");
+    expect(out).toContain("Signature: [Invalid or unverified signature]");
+  });
+
+  it("bounds excessively long strings and total message length", () => {
+    const longString = "A".repeat(500);
+    const activity: FormattableActivity = {
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+      wallet_address: longString,
+      wallet_label: longString,
+    };
+
+    const out = formatTelegramAlert(activity, { maxMessageLength: 200 });
+    expect(out).not.toBeNull();
+    expect(out!.length).toBeLessThanOrEqual(200);
+    expect(out!.endsWith("…")).toBe(true);
+  });
+
+  it("never fabricates buy/sell/whale/profit claims", () => {
+    const activity: FormattableActivity = {
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+    };
+
+    const out = formatTelegramAlert(activity);
+    expect(out).not.toMatch(/\bbuy\b/i);
+    expect(out).not.toMatch(/\bsell\b/i);
+    expect(out).not.toMatch(/\bwhale\b/i);
+    expect(out).not.toMatch(/\bsmart[- ]money\b/i);
+    expect(out).not.toMatch(/\bprofit\b/i);
+    expect(out).not.toMatch(/\bpnl\b/i);
+    expect(out).not.toMatch(/\$/);
+  });
+
+  it("contains no bot tokens or recipient secrets", () => {
+    const activity: FormattableActivity = {
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+    };
+
+    const out = formatTelegramAlert(activity);
+    expect(out).not.toContain("bot");
+    expect(out).not.toContain("token");
+    expect(out).not.toContain("chat_id");
+  });
+});

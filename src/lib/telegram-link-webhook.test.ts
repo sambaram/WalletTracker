@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { parseTelegramLinkUpdate, verifyWebhookSecret } from "./telegram-link-webhook";
+
+const TOKEN = "a".repeat(64);
+
+function update(overrides: Record<string, unknown> = {}, chat: Record<string, unknown> = {}) {
+  return {
+    update_id: 1,
+    message: {
+      text: `/start ${TOKEN}`,
+      chat: { id: 424242, type: "private", ...chat },
+      from: { id: 424242, is_bot: false },
+      ...overrides,
+    },
+  };
+}
+
+describe("verifyWebhookSecret", () => {
+  it("fails closed when no secret is configured", () => {
+    expect(verifyWebhookSecret("anything", undefined)).toBe(false);
+    expect(verifyWebhookSecret("anything", "")).toBe(false);
+  });
+
+  it("rejects a missing or wrong header", () => {
+    expect(verifyWebhookSecret(null, "s3cret")).toBe(false);
+    expect(verifyWebhookSecret("wrong", "s3cret")).toBe(false);
+    expect(verifyWebhookSecret("s3cret-longer", "s3cret")).toBe(false);
+  });
+
+  it("accepts the matching header", () => {
+    expect(verifyWebhookSecret("s3cret", "s3cret")).toBe(true);
+  });
+});
+
+describe("parseTelegramLinkUpdate", () => {
+  it("extracts chatId + token from /start <token> in a private chat", () => {
+    expect(parseTelegramLinkUpdate(update())).toEqual({
+      kind: "link",
+      chatId: "424242",
+      token: TOKEN,
+    });
+  });
+
+  it("accepts the /start@BotName variant and surrounding whitespace", () => {
+    const res = parseTelegramLinkUpdate(update({ text: `  /start@CadelytBot ${TOKEN}  ` }));
+    expect(res.kind).toBe("link");
+  });
+
+  it("ignores a group or channel chat so it cannot bind an account", () => {
+    for (const type of ["group", "supergroup", "channel"]) {
+      const res = parseTelegramLinkUpdate(update({}, { type }));
+      expect(res.kind).toBe("ignored");
+      if (res.kind === "ignored") expect(res.reason).toBe("not a private chat");
+    }
+  });
+
+  it("ignores messages from bots", () => {
+    const res = parseTelegramLinkUpdate(update({ from: { id: 1, is_bot: true } }));
+    expect(res.kind).toBe("ignored");
+  });
+
+  it("ignores plain chatter and /start without a token", () => {
+    expect(parseTelegramLinkUpdate(update({ text: "hello" })).kind).toBe("ignored");
+    expect(parseTelegramLinkUpdate(update({ text: "/start" })).kind).toBe("ignored");
+    expect(parseTelegramLinkUpdate(update({ text: "/start " + "a".repeat(63) })).kind).toBe(
+      "invalid",
+    );
+  });
+
+  it("rejects a malformed token shape", () => {
+    for (const bad of ["A".repeat(64), "z".repeat(64), "abc", `${TOKEN}extra`]) {
+      const res = parseTelegramLinkUpdate(update({ text: `/start ${bad}` }));
+      expect(res.kind).toBe("invalid");
+    }
+  });
+
+  it("handles malicious or malformed payloads without throwing", () => {
+    const payloads: unknown[] = [
+      null,
+      undefined,
+      42,
+      "string",
+      [],
+      {},
+      { message: null },
+      { message: { chat: null } },
+      { message: { chat: { id: "<script>", type: "private" }, text: `/start ${TOKEN}` } },
+      { message: { chat: { id: 1, type: "private" }, text: { evil: true } } },
+      { message: { chat: { id: 1, type: "private" }, text: `/start ${TOKEN}; DROP TABLE users` } },
+    ];
+    for (const payload of payloads) {
+      expect(() => parseTelegramLinkUpdate(payload)).not.toThrow();
+      const res = parseTelegramLinkUpdate(payload);
+      expect(res.kind).not.toBe("link");
+    }
+  });
+
+  it("never echoes the token in a rejection reason", () => {
+    const res = parseTelegramLinkUpdate(update({ text: `/start ${"b".repeat(65)}` }));
+    expect(JSON.stringify(res)).not.toContain("b".repeat(65));
+  });
+});

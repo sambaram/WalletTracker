@@ -1,0 +1,178 @@
+/**
+ * Server-side billing settlement.
+ *
+ * Turns a *verified* on-chain payment into a subscription entitlement.
+ *
+ * The point of this module is that the database, not application memory, owns
+ * the security invariants:
+ *
+ *   - a signature can be allocated to at most one invoice
+ *     (`billing_payment_signatures.signature` PRIMARY KEY);
+ *   - "invoice paid" + "entitlement extended" happen in one transaction
+ *     (`public.billing_apply_invoice_payment`, migration 0007);
+ *   - the invoice row is locked while settling, so concurrent requests
+ *     serialise and the loser observes `already_applied` or a replay error;
+ *   - ownership, state, network, expiry and amount are re-checked inside the
+ *     transaction, so a stale or forged row cannot be settled.
+ *
+ * SECURITY: server-only. The settlement RPC requires the service-role key; it is
+ * never callable by `anon` or `authenticated` (see 0007 grants).
+ *
+ * NOT ENABLED: no server function wires this up, and real-money collection is
+ * out of scope for this pass. This module is exercised only by unit tests with
+ * an injected fake client and makes no network calls of its own.
+ */
+
+import {
+  verifySolanaPayment,
+  type InvoiceDetails,
+  type VerificationResult,
+} from "./solana-payment.server";
+import type { RpcConfig } from "./solana-rpc.server";
+
+/** SQLSTATEs raised deliberately by `billing_apply_invoice_payment`. */
+export const BILLING_SQLSTATE = {
+  NOT_FOUND_OR_FOREIGN: "P0001",
+  NOT_PAYABLE: "P0002",
+  SIGNATURE_REUSED: "P0003",
+  EXPIRED: "P0004",
+} as const;
+
+export type SettlementOutcome =
+  | { status: "settled"; verification: VerificationResult }
+  | { status: "already_settled"; verification: VerificationResult }
+  | { status: "rejected"; verification: VerificationResult }
+  | { status: "rejected_replay"; verification: VerificationResult }
+  | { status: "inconclusive"; verification: VerificationResult; message: string };
+
+/**
+ * The minimal database surface settlement needs. The real implementation wraps
+ * `supabase.rpc("billing_apply_invoice_payment", ...)` with the service-role
+ * client; tests inject a fake.
+ */
+export interface SettlementClient {
+  /**
+   * Atomically allocate the signature, mark the invoice paid and extend the
+   * subscription. Must be a single transaction (see 0007).
+   */
+  applyInvoicePayment: (params: {
+    invoiceId: string;
+    userId: string;
+    signature: string;
+    amountLamports: bigint;
+    blockTime: Date | null;
+    periodDays: number;
+  }) => Promise<{
+    data: string | null;
+    error: { code?: string | undefined; message?: string } | null;
+  }>;
+  /** Non-authoritative pre-check used to short-circuit obvious replays. */
+  isSignatureReused: (signature: string) => Promise<boolean>;
+  /**
+   * True only when *this* invoice already owns *this* signature. Needed so a
+   * retry can be reported as an idempotent success without ever claiming that a
+   * signature owned by a different invoice belongs to this one.
+   */
+  invoiceAlreadySettled: (params: { invoiceId: string; signature: string }) => Promise<boolean>;
+}
+
+export type SettlePaymentParams = {
+  config: RpcConfig;
+  /** Invoice as read from the database — never from the client. */
+  invoice: InvoiceDetails;
+  /** Verified identity from the auth middleware. */
+  userId: string;
+  signature: string;
+  periodDays?: number | undefined;
+  fetchImpl?: typeof fetch | undefined;
+};
+
+const DEFAULT_PERIOD_DAYS = 30;
+
+export function mismatchResult(signature: string): VerificationResult {
+  return {
+    status: "invoice_mismatch",
+    signature,
+    retryable: false,
+    message: "Invoice does not belong to the requesting user.",
+  };
+}
+
+/**
+ * Verifies and settles one payment.
+ *
+ * Nothing is written until the chain evidence is `verified`, and a non-`verified`
+ * result never mutates the database.
+ */
+export async function settleVerifiedPayment(
+  params: SettlePaymentParams,
+  client: SettlementClient,
+): Promise<SettlementOutcome> {
+  const { config, invoice, userId, signature } = params;
+  const periodDays = params.periodDays ?? DEFAULT_PERIOD_DAYS;
+
+  // Authorization: the invoice must belong to the authenticated user. This is
+  // re-checked inside the transaction; here it avoids any work (including RPC
+  // calls) on a cross-user attempt.
+  if (invoice.userId !== userId) {
+    return { status: "rejected", verification: mismatchResult(signature) };
+  }
+
+  const verification = await verifySolanaPayment(
+    config,
+    invoice,
+    signature,
+    params.fetchImpl ?? fetch,
+    client.isSignatureReused,
+  );
+
+  // `already_used` stays ambiguous at this layer: it may mean this very invoice
+  // already settled (a retry) or that another invoice owns the signature. The
+  // database settles that question idempotently.
+  if (verification.status !== "verified" && verification.status !== "already_used") {
+    return { status: "rejected", verification };
+  }
+
+  const blockTime =
+    typeof verification.blockTime === "number" ? new Date(verification.blockTime * 1000) : null;
+
+  const { data, error } = await client.applyInvoicePayment({
+    invoiceId: invoice.id,
+    userId,
+    signature: verification.signature,
+    amountLamports: verification.amountPaidLamports ?? 0n,
+    blockTime,
+    periodDays,
+  });
+
+  if (error) {
+    switch (error.code) {
+      case BILLING_SQLSTATE.SIGNATURE_REUSED: {
+        // A retry of this same invoice is an idempotent success; a signature
+        // owned by any *other* invoice is a replay and is refused.
+        const ownInvoice = await client.invoiceAlreadySettled({
+          invoiceId: invoice.id,
+          signature: verification.signature,
+        });
+        return ownInvoice
+          ? { status: "already_settled", verification }
+          : { status: "rejected_replay", verification };
+      }
+      case BILLING_SQLSTATE.NOT_FOUND_OR_FOREIGN:
+      case BILLING_SQLSTATE.NOT_PAYABLE:
+      case BILLING_SQLSTATE.EXPIRED:
+        return { status: "rejected", verification };
+      default:
+        // Unknown database failure: the RPC is a single transaction, so nothing
+        // was committed. Retryable, never an acceptance.
+        return {
+          status: "inconclusive",
+          verification,
+          message: "Settlement could not be recorded; retry later.",
+        };
+    }
+  }
+
+  if (data === "already_applied") return { status: "already_settled", verification };
+  return { status: "settled", verification };
+}

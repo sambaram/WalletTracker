@@ -1,0 +1,19 @@
+# CADELYT — line-ending policy (NARROW SCOPE)
+#
+# Why this exists: `scripts/staging/*.sh` are safety guards. bash parses the
+# whole file before executing it, so CRLF in a guard can abort with a parse error
+# BEFORE the guard's own CRLF check runs (verified). A Windows editor that
+# defaults to CRLF would therefore silently break the guards.
+#
+# SCOPE — deliberately limited to executable safety scripts only:
+#   * `.sh` files           -> LF (required for bash)
+#   * `scripts/staging/**`  -> LF
+#
+# NOT covered (intentionally): `.sql`, `.md`, `.ts`, `.tsx`, `package.json`.
+# Those remain whatever the editor produces; changing them is out of scope and
+# would create a large diff unrelated to this fix.
+#
+# If a broader normalisation is ever wanted, do it as its own reviewed change.
+
+*.sh text eol=lf
+scripts/staging/** text eol=lf

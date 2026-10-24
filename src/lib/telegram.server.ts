@@ -1,0 +1,205 @@
+/**
+ * Server-only Telegram Bot API client for CADELYT alert notifications.
+ *
+ * SECURITY:
+ *  - Reads `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` from server environment only.
+ *  - Must NEVER be imported into client components or route files.
+ *  - Never log the request URL (it contains the bot token).
+ *  - Never log headers or payloads containing secrets.
+ *  - Redact all URLs and errors so tokens never escape.
+ *  - Enforce bounded timeouts and validate API-level response (`ok: true`).
+ */
+
+import { z } from "zod";
+
+const DEFAULT_TIMEOUT_MS = 8_000;
+const TELEGRAM_API_BASE = "https://api.telegram.org";
+const MAX_MESSAGE_LENGTH = 4096;
+
+export type TelegramErrorKind =
+  | "not_configured"
+  | "invalid_config"
+  | "timeout"
+  | "network"
+  | "http_error"
+  | "telegram_error"
+  | "malformed_response"
+  | "payload_too_large";
+
+export type TelegramSendResult =
+  | { ok: true; messageId?: number | undefined }
+  | { ok: false; kind: TelegramErrorKind; error: string; status?: number | undefined };
+
+export type TelegramConfig = {
+  botToken: string;
+  chatId: string;
+  timeoutMs: number;
+};
+
+/**
+ * Validates and reads Telegram configuration from the environment.
+ * Fails closed (returns null) if unconfigured.
+ * Throws a sanitized Error if configuration is malformed or invalid.
+ */
+export function readTelegramConfig(
+  env: Record<string, string | undefined> = process.env,
+): TelegramConfig | null {
+  const rawToken = env["TELEGRAM_BOT_TOKEN"]?.trim();
+  const rawChatId = env["TELEGRAM_CHAT_ID"]?.trim();
+
+  // If both missing, treat as safely not configured
+  if (!rawToken && !rawChatId) {
+    return null;
+  }
+
+  if (!rawToken || !rawChatId) {
+    throw new Error(
+      "Telegram configuration is incomplete. Both TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required.",
+    );
+  }
+
+  // Basic sanity check: bot token format is typically <number>:<string>
+  if (!/^\d+:[A-Za-z0-9_-]+$/.test(rawToken)) {
+    throw new Error("TELEGRAM_BOT_TOKEN format is invalid.");
+  }
+
+  // Chat ID is typically numeric (user or group/channel starting with -)
+  if (!/^-?\d+$/.test(rawChatId)) {
+    throw new Error("TELEGRAM_CHAT_ID format is invalid.");
+  }
+
+  const timeoutRaw = Number(env["TELEGRAM_TIMEOUT_MS"]);
+  const timeoutMs =
+    Number.isFinite(timeoutRaw) && timeoutRaw > 0 && timeoutRaw <= 30_000
+      ? timeoutRaw
+      : DEFAULT_TIMEOUT_MS;
+
+  return {
+    botToken: rawToken,
+    chatId: rawChatId,
+    timeoutMs,
+  };
+}
+
+const telegramApiResponseSchema = z.object({
+  ok: z.boolean(),
+  result: z
+    .object({
+      message_id: z.number().optional(),
+    })
+    .optional(),
+  description: z.string().optional(),
+  error_code: z.number().optional(),
+});
+
+export type TelegramFetchFn = typeof fetch;
+
+/**
+ * Sends a message via the Telegram Bot API sendMessage endpoint.
+ *
+ * Uses injected fetch for testing seam. Never logs the bot token or full URL.
+ */
+export async function sendTelegramMessage(
+  text: string,
+  config: TelegramConfig,
+  fetchFn: TelegramFetchFn = fetch,
+): Promise<TelegramSendResult> {
+  if (!text || text.trim().length === 0) {
+    return {
+      ok: false,
+      kind: "telegram_error",
+      error: "Message text cannot be empty.",
+    };
+  }
+
+  if (text.length > MAX_MESSAGE_LENGTH) {
+    return {
+      ok: false,
+      kind: "payload_too_large",
+      error: `Message length exceeds maximum Telegram limit (${MAX_MESSAGE_LENGTH}).`,
+    };
+  }
+
+  const endpoint = `${TELEGRAM_API_BASE}/bot${config.botToken}/sendMessage`;
+  const sanitizedRedactedUrl = `${TELEGRAM_API_BASE}/bot[REDACTED]/sendMessage`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), config.timeoutMs);
+
+  try {
+    const res = await fetchFn(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        chat_id: config.chatId,
+        text: text,
+      }),
+      signal: controller.signal,
+    });
+
+    let rawJson: unknown;
+    try {
+      rawJson = await res.json();
+    } catch {
+      return {
+        ok: false,
+        kind: "malformed_response",
+        error: "Telegram API returned a non-JSON response.",
+        status: res.status,
+      };
+    }
+
+    const parsed = telegramApiResponseSchema.safeParse(rawJson);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        kind: "malformed_response",
+        error: "Telegram API response schema mismatch.",
+        status: res.status,
+      };
+    }
+
+    if (!res.ok || !parsed.data.ok) {
+      const description = parsed.data.description
+        ? parsed.data.description.replace(config.botToken, "[REDACTED]")
+        : "Telegram API error.";
+      return {
+        ok: false,
+        kind: res.ok ? "telegram_error" : "http_error",
+        error: `Telegram error: ${description}`,
+        status: res.status,
+      };
+    }
+
+    return {
+      ok: true,
+      messageId: parsed.data.result?.message_id,
+    };
+  } catch (err: unknown) {
+    if (err instanceof Error) {
+      if (err.name === "AbortError" || controller.signal.aborted) {
+        return {
+          ok: false,
+          kind: "timeout",
+          error: "Telegram request timed out.",
+        };
+      }
+      // Scrub any accidental token leaks if the error message contained the URL
+      const cleanMsg = err.message.replace(config.botToken, "[REDACTED]");
+      return {
+        ok: false,
+        kind: "network",
+        error: `Network error sending Telegram message: ${cleanMsg}`,
+      };
+    }
+    return {
+      ok: false,
+      kind: "network",
+      error: "Unknown network error sending Telegram message.",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}

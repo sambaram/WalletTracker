@@ -1,0 +1,216 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import {
+  CHECKPOINT_SAVE_FAILED_MESSAGE,
+  listWalletActivity,
+  syncWalletActivity,
+  type ActivityRow,
+} from "@/lib/activity.functions";
+import { explorerTxUrl, shortAddress } from "@/lib/solana";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+
+const LAMPORTS_PER_SOL = 1_000_000_000;
+
+function statusLabel(status: string) {
+  if (status === "success") return { text: "Success", variant: "secondary" as const };
+  if (status === "failed") return { text: "Failed", variant: "destructive" as const };
+  return { text: "Unknown", variant: "outline" as const };
+}
+
+function classificationLabel(classification: string) {
+  if (classification === "transfer") return "Transfer";
+  if (classification === "swap") return "Swap";
+  if (classification === "other") return "Other";
+  return "Unclassified";
+}
+
+function formatTime(iso: string | null) {
+  if (!iso) return "Time unavailable";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Time unavailable";
+  return d.toLocaleString();
+}
+
+function formatFee(lamports: number | null) {
+  if (lamports === null) return null;
+  return `${(lamports / LAMPORTS_PER_SOL).toFixed(9)} SOL`;
+}
+
+/**
+ * Real activity for a single watched wallet.
+ *
+ * States: loading, error, empty, partial (some transactions unresolved), and
+ * populated. Nothing here is fabricated — when the RPC is unconfigured or a
+ * transaction cannot be resolved, that is shown explicitly.
+ */
+export function WalletActivityPanel({ walletId, address }: { walletId: string; address: string }) {
+  const qc = useQueryClient();
+  const sync = useServerFn(syncWalletActivity);
+  const list = useServerFn(listWalletActivity);
+  const [syncing, setSyncing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const activity = useQuery({
+    queryKey: ["activity", walletId],
+    queryFn: async () => {
+      const res = await list({ data: { walletId } });
+      if (!res.ok) throw new Error(res.error);
+      return res;
+    },
+  });
+
+  async function onRefresh() {
+    setSyncing(true);
+    setNotice(null);
+    try {
+      const res = await sync({ data: { walletId } });
+      if (!res.ok) {
+        setNotice(res.error);
+        toast.error(res.error);
+        return;
+      }
+      if (!res.checkpoint_saved) {
+        // Activity was saved but the checkpoint did not advance: say so instead
+        // of reporting a clean refresh that did not happen.
+        setNotice(CHECKPOINT_SAVE_FAILED_MESSAGE);
+        toast.error(CHECKPOINT_SAVE_FAILED_MESSAGE);
+      } else if (res.partial) {
+        setNotice(
+          `Partial data: ${res.unavailable} transaction(s) could not be fully loaded from the RPC.`,
+        );
+      } else if (res.inserted === 0 && res.duplicates > 0) {
+        setNotice("Already up to date — no new transactions found.");
+      } else {
+        toast.success(`Activity refreshed. ${res.inserted} new transaction(s).`);
+      }
+      await qc.invalidateQueries({ queryKey: ["activity", walletId] });
+      await qc.invalidateQueries({ queryKey: ["wallets"] });
+    } catch {
+      const message = "Refresh failed. Please try again.";
+      setNotice(message);
+      toast.error(message);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  const rows: ActivityRow[] = activity.data?.ok ? activity.data.rows : [];
+
+  return (
+    <section className="surface mt-6 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-medium">Recent activity</h2>
+          <p className="font-mono text-xs text-subtle">{shortAddress(address, 8)}</p>
+        </div>
+        <Button size="sm" variant="outline" onClick={onRefresh} disabled={syncing} className="press">
+          <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", syncing && "animate-spin")} />
+          {syncing ? "Refreshing…" : "Refresh"}
+        </Button>
+      </div>
+
+      {activity.data?.ok && activity.data.is_mock && (
+        <div className="flex items-center gap-2 border-b bg-amber-500/10 px-5 py-2 text-xs text-amber-500 font-medium">
+          <Badge variant="outline" className="border-amber-500/30 text-amber-500 text-[10px] uppercase tracking-wider">
+            Demo / Mock
+          </Badge>
+          <span>{activity.data.notice ?? "Displaying mock activity. wallet_activity table is not deployed on this backend."}</span>
+        </div>
+      )}
+
+      {notice && (
+        <p className="border-b bg-secondary px-5 py-2.5 text-xs text-muted-foreground">{notice}</p>
+      )}
+
+      {activity.isLoading ? (
+        <div className="space-y-2 p-5">
+          <Skeleton className="h-9" />
+          <Skeleton className="h-9" />
+          <Skeleton className="h-9" />
+        </div>
+      ) : activity.isError ? (
+        <div className="p-6 text-center">
+          <p className="text-sm text-destructive">
+            {activity.error instanceof Error ? activity.error.message : "Could not load activity."}
+          </p>
+          <Button size="sm" variant="outline" className="press mt-3" onClick={() => activity.refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="p-8 text-center text-sm text-muted-foreground">
+          No stored activity yet. Select “Refresh” to fetch recent transactions from Solana.
+        </p>
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs text-subtle">
+                <tr className="border-b">
+                  <th scope="col" className="px-5 py-2.5 text-left font-normal">Signature</th>
+                  <th scope="col" className="px-3 py-2.5 text-left font-normal">Time</th>
+                  <th scope="col" className="px-3 py-2.5 text-left font-normal">Status</th>
+                  <th scope="col" className="hidden px-3 py-2.5 text-left font-normal md:table-cell">Type</th>
+                  <th scope="col" className="hidden px-3 py-2.5 text-left font-normal lg:table-cell">Fee</th>
+                  <th scope="col" className="px-5 py-2.5 text-right font-normal">Explorer</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const status = statusLabel(row.status);
+                  const fee = formatFee(row.fee_lamports);
+                  return (
+                    <tr key={row.id} className="border-b last:border-0 hover:bg-secondary">
+                      <td className="px-5 py-3">
+                        <span className="font-mono text-xs">{shortAddress(row.signature, 8)}</span>
+                        {row.token_deltas.length > 0 && (
+                          <span className="ml-2 text-xs text-subtle">
+                            {row.token_deltas.length} token change
+                            {row.token_deltas.length === 1 ? "" : "s"}
+                          </span>
+                        )}
+                      </td>
+                      <td className="tabular px-3 py-3 text-xs text-muted-foreground">
+                        {formatTime(row.block_time)}
+                      </td>
+                      <td className="px-3 py-3">
+                        <Badge variant={status.variant}>{status.text}</Badge>
+                      </td>
+                      <td className="hidden px-3 py-3 text-xs text-muted-foreground md:table-cell">
+                        {classificationLabel(row.classification)}
+                      </td>
+                      <td className="tabular hidden px-3 py-3 text-xs text-muted-foreground lg:table-cell">
+                        {fee ?? "—"}
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <a
+                          href={explorerTxUrl(row.signature)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                        >
+                          Solscan
+                        </a>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {activity.data?.ok && activity.data.truncated && (
+            <p className="border-t px-5 py-2.5 text-xs text-subtle">
+              Showing the most recent transactions only.
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

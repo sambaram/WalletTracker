@@ -1,0 +1,83 @@
+# CADELYT — Isolated RLS Test Environment
+#
+# Disposable local PostgreSQL for validating wallet_activity security.
+# This is NOT production. It never connects to Supabase or any remote service.
+#
+# ┌───────────────────────────────────────────────────────────────────────────┐
+# │ ISOLATION GUARANTEES                                                      │
+# │  * Binds 127.0.0.1 ONLY, on port 55432.                                   │
+# │    Port 5432 is deliberately AVOIDED: a host PostgreSQL already listens    │
+# │    there, so binding it could reach a non-test database.                   │
+# │  * Password is a literal throwaway placeholder, stored nowhere else.       │
+# │    It is NOT a secret and must never be reused.                           │
+# │  * Fresh named volume, destroyed by `docker compose down -v`.              │
+# │  * Migrations mounted READ-ONLY at /migrations.                           │
+# │  * No .env file, no SUPABASE_* variables, no SOLANA_RPC_URL are passed in. │
+# │  * No production credentials of any kind.                                  │
+# └───────────────────────────────────────────────────────────────────────────┘
+#
+# IMAGE TAG NOTE — READ BEFORE RUNNING
+#   The originally requested tag `supabase/postgres:15.8.1.085` could NOT be
+#   verified as published. Docker Hub shows the current 15.x line as
+#   `15.19.0.004` (and 17.x as `17.11.0.004`).
+#
+#   Pinned below is `15.19.0.004`, which was verified to exist on Docker Hub.
+#   If you specifically require 15.8.1.085, confirm the tag exists first:
+#     docker manifest inspect supabase/postgres:15.8.1.085
+#   Do not assume a tag exists — a failed pull wastes time and can surface as a
+#   confusing "no such manifest" error mid-setup.
+#
+#   PG15 is chosen deliberately to stay on the same major as the PostgREST
+#   14.x-era stack the repo's generated types describe, rather than the newer
+#   PG17/PG18 lines.
+
+services:
+  db:
+    image: supabase/postgres:15.19.0.004
+    container_name: cadelyt-rls-test
+
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: cadelyt_local_disposable_pw
+      # POSTGRES_USER is DELIBERATELY OMITTED.
+      #
+      # VERIFIED from the pinned image (docker inspect + migrate.sh):
+      #   * The image declares its own default: POSTGRES_USER=supabase_admin
+      #   * /docker-entrypoint-initdb.d/migrate.sh connects as supabase_admin
+      #     unconditionally to bootstrap, then creates a `postgres` superuser
+      #     and runs the init scripts as `postgres`.
+      #
+      # Setting POSTGRES_USER=postgres (as an earlier revision did) made the
+      # entrypoint unable to authenticate as supabase_admin, so init aborted:
+      #   FATAL: role "supabase_admin" does not exist   -> container Exited(2)
+      #
+      # Leave this unset so the image uses its own verified bootstrap role.
+
+    ports:
+      # LOOPBACK ONLY. Never "0.0.0.0:55432" and never "5432:5432".
+      - "127.0.0.1:55432:5432"
+
+    volumes:
+      # Read-only so the container can never modify repo migrations.
+      - ../../drizzle/migrations:/migrations:ro
+      # Fresh disposable volume. `down -v` permanently deletes it.
+      - rls_test_data:/var/lib/postgresql/data
+
+    healthcheck:
+      # Uses the image's verified bootstrap role (supabase_admin), NOT postgres.
+      # A plain `pg_isready` without -U can succeed against a still-initializing
+      # cluster, so we name the role explicitly.
+      test: ["CMD-SHELL", "pg_isready -U supabase_admin -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 40
+      start_period: 30s
+
+    # Defensive: the test DB needs no outbound network.
+    # (Kept as a comment because disabling networks entirely can break
+    #  image entrypoint behaviour on some Docker Desktop builds.)
+    # network_mode: none
+
+volumes:
+  rls_test_data:
+    name: cadelyt_rls_test_data
