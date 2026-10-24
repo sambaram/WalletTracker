@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
-import { RefreshCw } from "lucide-react";
+import React, { useState } from "react";
+import { ChevronDown, ChevronRight, ExternalLink, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import {
   CHECKPOINT_SAVE_FAILED_MESSAGE,
@@ -9,6 +9,7 @@ import {
   syncWalletActivity,
   type ActivityRow,
 } from "@/lib/activity.functions";
+import type { TokenDelta } from "@/lib/solana-activity";
 import { explorerTxUrl, shortAddress } from "@/lib/solana";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -55,6 +56,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
   const list = useServerFn(listWalletActivity);
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
 
   const activity = useQuery({
     queryKey: ["activity", walletId],
@@ -109,7 +111,13 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
           <h2 className="text-sm font-medium">Recent activity</h2>
           <p className="font-mono text-xs text-subtle">{shortAddress(address, 8)}</p>
         </div>
-        <Button size="sm" variant="outline" onClick={onRefresh} disabled={syncing} className="press">
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={onRefresh}
+          disabled={syncing}
+          className="press"
+        >
           <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", syncing && "animate-spin")} />
           {syncing ? "Refreshing…" : "Refresh"}
         </Button>
@@ -117,10 +125,16 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
 
       {activity.data?.ok && activity.data.is_mock && (
         <div className="flex items-center gap-2 border-b bg-amber-500/10 px-5 py-2 text-xs text-amber-500 font-medium">
-          <Badge variant="outline" className="border-amber-500/30 text-amber-500 text-[10px] uppercase tracking-wider">
+          <Badge
+            variant="outline"
+            className="border-amber-500/30 text-amber-500 text-[10px] uppercase tracking-wider"
+          >
             Demo / Mock
           </Badge>
-          <span>{activity.data.notice ?? "Displaying mock activity. wallet_activity table is not deployed on this backend."}</span>
+          <span>
+            {activity.data.notice ??
+              "Displaying mock activity. wallet_activity table is not deployed on this backend."}
+          </span>
         </div>
       )}
 
@@ -139,7 +153,12 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
           <p className="text-sm text-destructive">
             {activity.error instanceof Error ? activity.error.message : "Could not load activity."}
           </p>
-          <Button size="sm" variant="outline" className="press mt-3" onClick={() => activity.refetch()}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="press mt-3"
+            onClick={() => activity.refetch()}
+          >
             Try again
           </Button>
         </div>
@@ -153,52 +172,195 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
             <table className="w-full text-sm">
               <thead className="text-xs text-subtle">
                 <tr className="border-b">
-                  <th scope="col" className="px-5 py-2.5 text-left font-normal">Signature</th>
-                  <th scope="col" className="px-3 py-2.5 text-left font-normal">Time</th>
-                  <th scope="col" className="px-3 py-2.5 text-left font-normal">Status</th>
-                  <th scope="col" className="hidden px-3 py-2.5 text-left font-normal md:table-cell">Type</th>
-                  <th scope="col" className="hidden px-3 py-2.5 text-left font-normal lg:table-cell">Fee</th>
-                  <th scope="col" className="px-5 py-2.5 text-right font-normal">Explorer</th>
+                  <th scope="col" className="w-8 px-2 py-2.5"></th>
+                  <th scope="col" className="px-4 py-2.5 text-left font-normal">
+                    Signature
+                  </th>
+                  <th scope="col" className="px-3 py-2.5 text-left font-normal">
+                    Time
+                  </th>
+                  <th scope="col" className="px-3 py-2.5 text-left font-normal">
+                    Status
+                  </th>
+                  <th
+                    scope="col"
+                    className="hidden px-3 py-2.5 text-left font-normal md:table-cell"
+                  >
+                    Type
+                  </th>
+                  <th
+                    scope="col"
+                    className="hidden px-3 py-2.5 text-left font-normal lg:table-cell"
+                  >
+                    Fee
+                  </th>
+                  <th scope="col" className="px-5 py-2.5 text-right font-normal">
+                    Explorer
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => {
                   const status = statusLabel(row.status);
                   const fee = formatFee(row.fee_lamports);
+                  const isExpanded = expandedRowId === row.id;
+                  const hasDetails = row.token_deltas.length > 0 || row.slot !== null;
+
                   return (
-                    <tr key={row.id} className="border-b last:border-0 hover:bg-secondary">
-                      <td className="px-5 py-3">
-                        <span className="font-mono text-xs">{shortAddress(row.signature, 8)}</span>
-                        {row.token_deltas.length > 0 && (
-                          <span className="ml-2 text-xs text-subtle">
-                            {row.token_deltas.length} token change
-                            {row.token_deltas.length === 1 ? "" : "s"}
-                          </span>
+                    <React.Fragment key={row.id}>
+                      <tr
+                        className={cn(
+                          "border-b transition-colors last:border-0 hover:bg-secondary/50",
+                          hasDetails && "cursor-pointer",
+                          isExpanded && "bg-secondary/30",
                         )}
-                      </td>
-                      <td className="tabular px-3 py-3 text-xs text-muted-foreground">
-                        {formatTime(row.block_time)}
-                      </td>
-                      <td className="px-3 py-3">
-                        <Badge variant={status.variant}>{status.text}</Badge>
-                      </td>
-                      <td className="hidden px-3 py-3 text-xs text-muted-foreground md:table-cell">
-                        {classificationLabel(row.classification)}
-                      </td>
-                      <td className="tabular hidden px-3 py-3 text-xs text-muted-foreground lg:table-cell">
-                        {fee ?? "—"}
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        <a
-                          href={explorerTxUrl(row.signature)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                        >
-                          Solscan
-                        </a>
-                      </td>
-                    </tr>
+                        onClick={() => {
+                          if (hasDetails) {
+                            setExpandedRowId((prev) => (prev === row.id ? null : row.id));
+                          }
+                        }}
+                      >
+                        <td className="px-2 py-3 text-center text-muted-foreground">
+                          {hasDetails &&
+                            (isExpanded ? (
+                              <ChevronDown className="h-3.5 w-3.5 mx-auto" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 mx-auto" />
+                            ))}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="font-mono text-xs font-medium">
+                            {shortAddress(row.signature, 8)}
+                          </span>
+                          {row.token_deltas.length > 0 && (
+                            <span className="ml-2 text-xs text-subtle">
+                              ({row.token_deltas.length} token delta
+                              {row.token_deltas.length === 1 ? "" : "s"})
+                            </span>
+                          )}
+                        </td>
+                        <td className="tabular px-3 py-3 text-xs text-muted-foreground">
+                          {formatTime(row.block_time)}
+                        </td>
+                        <td className="px-3 py-3">
+                          <Badge variant={status.variant}>{status.text}</Badge>
+                        </td>
+                        <td className="hidden px-3 py-3 text-xs text-muted-foreground md:table-cell">
+                          {classificationLabel(row.classification)}
+                        </td>
+                        <td className="tabular hidden px-3 py-3 text-xs text-muted-foreground lg:table-cell">
+                          {fee ?? "—"}
+                        </td>
+                        <td className="px-5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                          <a
+                            href={explorerTxUrl(row.signature)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                          >
+                            <span>Solscan</span>
+                            <ExternalLink className="ml-1 h-3 w-3" />
+                          </a>
+                        </td>
+                      </tr>
+                      {isExpanded && (
+                        <tr className="border-b bg-secondary/15 last:border-0">
+                          <td colSpan={7} className="px-6 py-4">
+                            <div className="space-y-3 text-xs">
+                              <div className="grid grid-cols-2 gap-4 border-b border-border/50 pb-3 md:grid-cols-4">
+                                <div>
+                                  <span className="text-subtle font-mono uppercase text-[10px] tracking-wider">
+                                    Slot
+                                  </span>
+                                  <p className="font-mono mt-0.5">
+                                    {row.slot?.toLocaleString() ?? "—"}
+                                  </p>
+                                </div>
+                                <div>
+                                  <span className="text-subtle font-mono uppercase text-[10px] tracking-wider">
+                                    Classification
+                                  </span>
+                                  <p className="mt-0.5 capitalize">
+                                    {row.classification || "unclassified"}
+                                  </p>
+                                </div>
+                                <div>
+                                  <span className="text-subtle font-mono uppercase text-[10px] tracking-wider">
+                                    Transaction Fee
+                                  </span>
+                                  <p className="font-mono mt-0.5">{fee ?? "0 SOL"}</p>
+                                </div>
+                                <div>
+                                  <span className="text-subtle font-mono uppercase text-[10px] tracking-wider">
+                                    Full Signature
+                                  </span>
+                                  <p className="font-mono break-all mt-0.5 text-[11px] select-all">
+                                    {row.signature}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {row.token_deltas.length > 0 && (
+                                <div>
+                                  <h4 className="font-medium text-foreground mb-2">
+                                    Token Balance Deltas
+                                  </h4>
+                                  <div className="rounded border bg-background overflow-hidden">
+                                    <table className="w-full text-xs">
+                                      <thead className="bg-secondary/40 text-subtle text-[11px]">
+                                        <tr>
+                                          <th className="px-3 py-1.5 text-left font-normal">
+                                            Token Mint
+                                          </th>
+                                          <th className="px-3 py-1.5 text-right font-normal">
+                                            Amount Delta
+                                          </th>
+                                          <th className="px-3 py-1.5 text-right font-normal">
+                                            Decimals
+                                          </th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {row.token_deltas.map((delta, idx) => {
+                                          const isPositive =
+                                            delta.uiAmountDelta !== null && delta.uiAmountDelta > 0;
+                                          const isNegative =
+                                            delta.uiAmountDelta !== null && delta.uiAmountDelta < 0;
+                                          return (
+                                            <tr
+                                              key={idx}
+                                              className="border-t border-border/30 last:border-0"
+                                            >
+                                              <td className="px-3 py-2 font-mono text-[11px]">
+                                                {shortAddress(delta.mint, 6)}
+                                              </td>
+                                              <td
+                                                className={cn(
+                                                  "tabular px-3 py-2 text-right font-mono font-medium",
+                                                  isPositive && "text-emerald-500",
+                                                  isNegative && "text-rose-500",
+                                                )}
+                                              >
+                                                {delta.uiAmountDelta !== null
+                                                  ? `${delta.uiAmountDelta > 0 ? "+" : ""}${delta.uiAmountDelta}`
+                                                  : delta.amountDelta}
+                                              </td>
+                                              <td className="tabular px-3 py-2 text-right text-muted-foreground font-mono">
+                                                {delta.decimals}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </tbody>

@@ -193,6 +193,22 @@ export function revokeTelegramLinkTokensForUser(userId: string): number {
   return removed;
 }
 
+/** Looks up any active, unconsumed, unexpired token for a user. */
+export function getActiveTelegramLinkTokenForUser(
+  userId: string,
+  now = Date.now(),
+): TelegramLinkToken | null {
+  const cleanId = userId?.trim();
+  if (!cleanId) return null;
+
+  for (const record of tokenStore.values()) {
+    if (record.userId === cleanId && !record.used && record.expiresAt > now) {
+      return { ...record };
+    }
+  }
+  return null;
+}
+
 /**
  * Purges expired tokens to prevent memory growth.
  */
