@@ -1,0 +1,158 @@
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
+
+export interface MigrationManifestEntry {
+  readonly filename: string;
+  readonly sha256: string;
+  readonly sequence: number;
+}
+
+/**
+ * Normalizes content by converting Windows CRLF (\r\n) to LF (\n).
+ * This ensures deterministic SHA-256 computation regardless of git checkout line endings.
+ */
+export function normalizeMigrationContent(content: string): string {
+  return content.replace(/\r\n/g, "\n");
+}
+
+export function computeNormalizedSha256(content: string): string {
+  return createHash("sha256").update(normalizeMigrationContent(content), "utf8").digest("hex");
+}
+
+/**
+ * Authoritative, immutable manifest of migrations 0000 through 0012.
+ * Hashes are computed over normalized LF content.
+ */
+export const MIGRATION_MANIFEST: readonly MigrationManifestEntry[] = [
+  {
+    sequence: 0,
+    filename: "0000_migration.sql",
+    sha256: "7ec1b80ac7bed15c288cc39ed4f1380256e3fca8c3da2f9344c633b91d5509b9",
+  },
+  {
+    sequence: 1,
+    filename: "0001_wallet_activity.sql",
+    sha256: "a18641de8db174a4a349ba04612232102be89162bc0b2c93967469b2d00e2377",
+  },
+  {
+    sequence: 2,
+    filename: "0002_wallet_activity_repair_attempts.sql",
+    sha256: "92263aca538b07993e67d000799a69d9a3a9f5c3573de5b31ad0a958704d87d2",
+  },
+  {
+    sequence: 3,
+    filename: "0003_harden_wallet_limit_and_owner_guard.sql",
+    sha256: "eafb95cfcc6a5badc0a1b7da50804941fed499399e6e124668755bfd27fd9280",
+  },
+  {
+    sequence: 4,
+    filename: "0004_harden_service_role_trust_boundary.sql",
+    sha256: "9462392015abc7e3b706ebfb0993164f7df31dacc51710e14e7986ff744c94f8",
+  },
+  {
+    sequence: 5,
+    filename: "0005_fix_trigger_helper_execute_and_search_path.sql",
+    sha256: "f741138b869e6b973e7445fe1af538a5adc05954e79e323519dfe8b323946a71",
+  },
+  {
+    sequence: 6,
+    filename: "0006_billing_invoices_and_payments.sql",
+    sha256: "31b582ff83eb6f4b49914e17a79552efe362110533d5f1a66b73e07260cd2acc",
+  },
+  {
+    sequence: 7,
+    filename: "0007_billing_payment_hardening.sql",
+    sha256: "67f9b23f0f45d1dd7e5608897035e0922a6b18a4f6010dd35654072cc39b5e98",
+  },
+  {
+    sequence: 8,
+    filename: "0008_atomic_telegram_linking.sql",
+    sha256: "e400ee6c7b5d828ddbcaf94134aefc62f43b278cc7f9379f7d930bc149a8fbe0",
+  },
+  {
+    sequence: 9,
+    filename: "0009_telegram_alert_deliveries.sql",
+    sha256: "c327164b10ef522435e75503ecd7d12bb55b735999e564ff897741cbb24d0c89",
+  },
+  {
+    sequence: 10,
+    filename: "0010_outbox_reconciliation_and_fencing.sql",
+    sha256: "d663d0d808bcc43e43ae211f69cf392d734557b1778995cb5c70be2785309cc9",
+  },
+  {
+    sequence: 11,
+    filename: "0011_reset_linked_at_on_relink.sql",
+    sha256: "6bc6683978a2c9e9821ca8b96e873613e3976f6eede780dbfb68e148e98ecb7b",
+  },
+  {
+    sequence: 12,
+    filename: "0012_enforce_lease_expiry_on_mutators.sql",
+    sha256: "1d33389d3b5d4ad5cccc9cf3052985f53852f00773d550a24ac47ecfc7a69427",
+  },
+] as const;
+
+export interface ManifestAuditResult {
+  readonly valid: boolean;
+  readonly errors: readonly string[];
+  readonly auditedEntries: readonly MigrationManifestEntry[];
+}
+
+/**
+ * Audits a physical migrations directory against the expected manifest:
+ * 1. Checks that every manifest file exists on disk.
+ * 2. Checks that every file's computed normalized SHA-256 matches the manifest.
+ * 3. Checks that no unexpected or unmanifested .sql files exist in the directory.
+ */
+export function auditMigrationsDirectory(
+  migrationsDir: string = resolve(process.cwd(), "drizzle/migrations"),
+  manifest: readonly MigrationManifestEntry[] = MIGRATION_MANIFEST,
+): ManifestAuditResult {
+  const errors: string[] = [];
+
+  let dirEntries: string[] = [];
+  try {
+    dirEntries = readdirSync(migrationsDir);
+  } catch (err) {
+    return {
+      valid: false,
+      errors: [`Cannot read migrations directory at ${migrationsDir}: ${String(err)}`],
+      auditedEntries: [],
+    };
+  }
+
+  const sqlFilesInDir = dirEntries.filter((f) => f.endsWith(".sql")).sort();
+  const manifestFilenames = new Set(manifest.map((m) => m.filename));
+
+  // Check for unexpected .sql files
+  for (const file of sqlFilesInDir) {
+    if (!manifestFilenames.has(file)) {
+      errors.push(`Unexpected unmanifested SQL file in migrations directory: ${file}`);
+    }
+  }
+
+  // Check each manifest entry
+  for (const entry of manifest) {
+    const filePath = resolve(migrationsDir, entry.filename);
+    let rawContent: string;
+    try {
+      rawContent = readFileSync(filePath, "utf8");
+    } catch {
+      errors.push(`Manifest migration file missing on disk: ${entry.filename}`);
+      continue;
+    }
+
+    const actualHash = computeNormalizedSha256(rawContent);
+    if (actualHash !== entry.sha256) {
+      errors.push(
+        `Manifest hash mismatch for ${entry.filename}: expected ${entry.sha256}, actual ${actualHash}`,
+      );
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    auditedEntries: manifest,
+  };
+}

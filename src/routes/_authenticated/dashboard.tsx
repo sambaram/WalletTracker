@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WalletActivityPanel } from "@/components/site/WalletActivityPanel";
 import { TelegramSettingsCard } from "@/components/site/TelegramSettingsCard";
+import { BillingStatusCard } from "@/components/site/BillingStatusCard";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
@@ -240,6 +241,8 @@ function Dashboard() {
         )}
 
         <TelegramSettingsCard />
+
+        <BillingStatusCard />
       </main>
     </div>
   );

@@ -8,8 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+export const authSearchSchema = z.object({
+  mode: z
+    .enum(["signin", "signup", "login"])
+    .optional()
+    .transform((val) => (val === "login" ? ("signin" as const) : val)),
+});
+
 export const Route = createFileRoute("/auth")({
-  validateSearch: z.object({ mode: z.enum(["signin", "signup"]).optional() }),
+  validateSearch: authSearchSchema,
   head: () => ({
     meta: [
       { title: "Sign in — CADELYT" },

@@ -47,6 +47,17 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/telegram-webhook") {
+        const { handleTelegramWebhookRequest } = await import("./lib/telegram-webhook.server");
+        return await handleTelegramWebhookRequest(request);
+      }
+
+      if (url.pathname === "/api/cron/sync-wallets") {
+        const { handleCronSyncRequest } = await import("./lib/cron-endpoint.server");
+        return await handleCronSyncRequest(request);
+      }
+
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);

@@ -7,6 +7,7 @@ import {
   generateTelegramLinkToken,
   getTelegramLinkStatus,
   revokeTelegramLinkTokens,
+  unlinkTelegram,
 } from "@/lib/telegram-settings.functions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +18,7 @@ export function TelegramSettingsCard() {
   const getStatus = useServerFn(getTelegramLinkStatus);
   const generate = useServerFn(generateTelegramLinkToken);
   const revoke = useServerFn(revokeTelegramLinkTokens);
+  const unlink = useServerFn(unlinkTelegram);
 
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -57,6 +59,24 @@ export function TelegramSettingsCard() {
       }
     } catch {
       toast.error("Could not revoke tokens.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function onUnlink() {
+    if (!window.confirm("Are you sure you want to disconnect Telegram alert notifications?")) {
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await unlink();
+      if (res.ok) {
+        toast.success("Telegram account disconnected successfully.");
+        await qc.invalidateQueries({ queryKey: ["telegram-status"] });
+      }
+    } catch {
+      toast.error("Could not disconnect Telegram account.");
     } finally {
       setLoading(false);
     }
@@ -130,7 +150,7 @@ export function TelegramSettingsCard() {
                   Connected Chat: {status.chatIdMasked ?? "Private Telegram Chat"}
                 </p>
               </div>
-              <Button size="sm" variant="outline" onClick={onRevoke} disabled={loading}>
+              <Button size="sm" variant="outline" onClick={onUnlink} disabled={loading}>
                 Disconnect
               </Button>
             </div>

@@ -1,0 +1,235 @@
+import { describe, expect, it, vi } from "vitest";
+import { handleTelegramWebhookRequest } from "./telegram-webhook.server";
+import type { TelegramLinkingDb } from "./telegram-link.server";
+
+const VALID_TOKEN = "e".repeat(64);
+const SECRET = "super_secure_webhook_secret_123";
+
+function createValidWebhookRequest(body: unknown, secret: string | null = SECRET): Request {
+  const headers = new Headers({
+    "content-type": "application/json",
+  });
+  if (secret) {
+    headers.set("X-Telegram-Bot-Api-Secret-Token", secret);
+  }
+  return new Request("https://cadelyt.local/api/telegram-webhook", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
+describe("Telegram Webhook Route Handler", () => {
+  it("rejects non-POST requests with 405 Method Not Allowed", async () => {
+    const req = new Request("https://cadelyt.local/api/telegram-webhook", {
+      method: "GET",
+    });
+    const res = await handleTelegramWebhookRequest(req);
+    expect(res.status).toBe(405);
+  });
+
+  it("fails closed with 500 when TELEGRAM_WEBHOOK_SECRET is not configured", async () => {
+    const orig = process.env["TELEGRAM_WEBHOOK_SECRET"];
+    delete process.env["TELEGRAM_WEBHOOK_SECRET"];
+    try {
+      const req = createValidWebhookRequest({ update_id: 1 });
+      const res = await handleTelegramWebhookRequest(req);
+      expect(res.status).toBe(500);
+      const data = await res.json();
+      expect(data.error).toBe("Server configuration error");
+    } finally {
+      process.env["TELEGRAM_WEBHOOK_SECRET"] = orig;
+    }
+  });
+
+  it("rejects requests with wrong or missing webhook secret header with 401 Unauthorized", async () => {
+    process.env["TELEGRAM_WEBHOOK_SECRET"] = SECRET;
+
+    // Missing header
+    const req1 = createValidWebhookRequest({ update_id: 1 }, null);
+    const res1 = await handleTelegramWebhookRequest(req1);
+    expect(res1.status).toBe(401);
+
+    // Wrong header
+    const req2 = createValidWebhookRequest({ update_id: 1 }, "wrong-secret");
+    const res2 = await handleTelegramWebhookRequest(req2);
+    expect(res2.status).toBe(401);
+  });
+
+  it("safely ignores non-linking updates with 200 OK (e.g. channel chat or normal message)", async () => {
+    process.env["TELEGRAM_WEBHOOK_SECRET"] = SECRET;
+
+    const req = createValidWebhookRequest({
+      update_id: 123,
+      message: {
+        text: "hello world",
+        chat: { id: 111, type: "private" },
+        from: { id: 111, is_bot: false },
+      },
+    });
+
+    const res = await handleTelegramWebhookRequest(req);
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.ok).toBe(true);
+    expect(data.status).toBe("ignored");
+  });
+
+  it("processes valid /start <token> and durably links account", async () => {
+    process.env["TELEGRAM_WEBHOOK_SECRET"] = SECRET;
+
+    let consumedHash = "";
+    let boundChatId = "";
+
+    const mockDb: TelegramLinkingDb = {
+      async insertTokenHash() {
+        return { error: null };
+      },
+      async consumeAndLink(params) {
+        consumedHash = params.tokenHash;
+        boundChatId = params.chatId;
+        return {
+          data: {
+            ok: true,
+            user_id: "user-target-777",
+            chat_id: params.chatId,
+            already_linked: false,
+          },
+          error: null,
+        };
+      },
+      async getLinkByUserId() {
+        return { data: null, error: null };
+      },
+      async revokeTokensForUser() {
+        return { error: null };
+      },
+    };
+
+    const req = createValidWebhookRequest(
+      {
+        update_id: 999,
+        message: {
+          text: `/start ${VALID_TOKEN}`,
+          chat: { id: 555888, type: "private" },
+          from: { id: 555888, is_bot: false },
+        },
+      },
+      SECRET,
+    );
+
+    const res = await handleTelegramWebhookRequest(req, mockDb);
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.ok).toBe(true);
+    expect(data.linked).toBe(true);
+
+    expect(consumedHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(boundChatId).toBe("555888");
+  });
+
+  it("returns 200 OK with linked: false on consumed or expired token", async () => {
+    process.env["TELEGRAM_WEBHOOK_SECRET"] = SECRET;
+
+    const mockDb: TelegramLinkingDb = {
+      async insertTokenHash() {
+        return { error: null };
+      },
+      async consumeAndLink() {
+        return {
+          data: {
+            ok: false,
+            code: "token_not_found_or_consumed",
+            error: "Token is invalid, expired, or already consumed.",
+          },
+          error: null,
+        };
+      },
+      async getLinkByUserId() {
+        return { data: null, error: null };
+      },
+      async revokeTokensForUser() {
+        return { error: null };
+      },
+    };
+
+    const req = createValidWebhookRequest(
+      {
+        update_id: 1000,
+        message: {
+          text: `/start ${VALID_TOKEN}`,
+          chat: { id: 555888, type: "private" },
+          from: { id: 555888, is_bot: false },
+        },
+      },
+      SECRET,
+    );
+
+    const res = await handleTelegramWebhookRequest(req, mockDb);
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.ok).toBe(true);
+    expect(data.linked).toBe(false);
+    expect(data.code).toBe("token_not_found_or_consumed");
+  });
+
+  it("returns 500 Internal Server Error when database fails during linking, enabling Telegram retry", async () => {
+    process.env["TELEGRAM_WEBHOOK_SECRET"] = SECRET;
+
+    const mockDb: TelegramLinkingDb = {
+      async insertTokenHash() {
+        return { error: null };
+      },
+      async consumeAndLink() {
+        return { data: null, error: { code: "500", message: "Database connection lost" } };
+      },
+      async getLinkByUserId() {
+        return { data: null, error: null };
+      },
+      async revokeTokensForUser() {
+        return { error: null };
+      },
+    };
+
+    const req = createValidWebhookRequest(
+      {
+        update_id: 1001,
+        message: {
+          text: `/start ${VALID_TOKEN}`,
+          chat: { id: 555888, type: "private" },
+          from: { id: 555888, is_bot: false },
+        },
+      },
+      SECRET,
+    );
+
+    const res = await handleTelegramWebhookRequest(req, mockDb);
+    expect(res.status).toBe(500);
+    const data = await res.json();
+    expect(data.ok).toBe(false);
+    expect(data.error).toBe("Internal server error");
+    // Ensure sensitive DB error messages are NOT leaked in response
+    expect(JSON.stringify(data)).not.toContain("Database connection lost");
+  });
+
+  it("routes through server.ts fetch entrypoint to the webhook handler", async () => {
+    process.env["TELEGRAM_WEBHOOK_SECRET"] = SECRET;
+    const serverModule = await import("../server");
+    const serverEntry = serverModule.default;
+
+    const req = createValidWebhookRequest({
+      update_id: 1002,
+      message: {
+        text: "hello chatter",
+        chat: { id: 12345, type: "private" },
+        from: { id: 12345, is_bot: false },
+      },
+    });
+
+    const res = await serverEntry.fetch(req, {}, {});
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.ok).toBe(true);
+    expect(data.status).toBe("ignored");
+  });
+});

@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "test": "vitest run",
+    "test": "vitest run --exclude=\"**/*.integration.test.ts\"",
+    "test:integration": "vitest run src/lib/safe-migration-runner.integration.test.ts --maxWorkers=1",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },

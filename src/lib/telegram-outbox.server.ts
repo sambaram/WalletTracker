@@ -1,0 +1,524 @@
+/**
+ * Per-User Telegram Alert Outbox & Dispatcher.
+ *
+ * Requirements met:
+ * 1. Alerts only for newly inserted activity records.
+ * 2. Recipient is resolved strictly from the authenticated wallet owner's persisted `public.telegram_links`.
+ * 3. Never trust client-supplied user_id or chat_id.
+ * 4. Never send alerts to operator TELEGRAM_CHAT_ID.
+ * 5. Persistent outbox (`telegram_alert_deliveries`) with `activity_id UNIQUE` constraint prevents duplicate queuing.
+ * 6. Bounded retries (MAX_ATTEMPTS = 3).
+ * 7. External Telegram send errors do not fail wallet synchronization.
+ */
+
+import { formatTelegramAlert, type FormattableActivity } from "./telegram-alert";
+import {
+  readTelegramConfig,
+  sendTelegramMessage,
+  type TelegramConfig,
+  type TelegramSendResult,
+} from "./telegram.server";
+
+export const MAX_ALERT_ATTEMPTS = 3;
+export const DEFAULT_LEASE_SECONDS = 120;
+export const DEFAULT_CLAIM_BATCH_LIMIT = 5;
+
+export interface AlertDeliveryRecord {
+  id?: string;
+  user_id: string;
+  wallet_id: string;
+  activity_id: string;
+  chat_id: string;
+  status: "pending" | "processing" | "delivered" | "failed";
+  attempts: number;
+  claim_version?: number;
+  leased_until?: string | null;
+  last_attempt_at?: string | null;
+  delivered_at?: string | null;
+  last_error?: string | null;
+}
+
+export interface TelegramOutboxDb {
+  getUserLinkedChat: (userId: string) => Promise<{ chatId: string | null; error: unknown }>;
+  enqueuePendingAlerts: (
+    records: AlertDeliveryRecord[],
+  ) => Promise<{ count: number; error: unknown }>;
+  reconcileOrphanActivities?: (
+    userId: string,
+    walletId: string,
+    chatId: string,
+    limit?: number,
+  ) => Promise<{ reconciledCount: number; error: unknown }>;
+  claimPendingAlerts: (
+    userId: string,
+    walletId: string,
+    limit?: number,
+    leaseSeconds?: number,
+  ) => Promise<{ records: AlertDeliveryRecord[]; error: unknown }>;
+  releaseClaimedAlert: (
+    activityId: string,
+    claimVersion: number,
+  ) => Promise<{ success: boolean; error: unknown }>;
+  markAlertDelivered: (
+    activityId: string,
+    claimVersion: number,
+  ) => Promise<{ success: boolean; error: unknown }>;
+  markAlertFailed: (
+    activityId: string,
+    claimVersion: number,
+    errorReason: string,
+    attempts: number,
+  ) => Promise<{ success: boolean; error: unknown }>;
+  getActivityDetailsForAlerts?: (
+    activityIds: string[],
+  ) => Promise<{ activities: AlertActivityItem[]; error: unknown }>;
+}
+
+export type AlertActivityItem = FormattableActivity & {
+  id: string;
+  wallet_id: string;
+};
+
+type OutboxTableClient = {
+  from: (table: string) => {
+    select: (columns: string) => {
+      eq: (
+        column: string,
+        value: unknown,
+      ) => {
+        maybeSingle: () => Promise<{
+          data: { chat_id?: string } | null;
+          error: unknown;
+        }>;
+        in?: (
+          col2: string,
+          valArray: unknown[],
+        ) => Promise<{
+          data: Record<string, unknown>[] | null;
+          error: unknown;
+        }>;
+      };
+      in?: (
+        column: string,
+        valArray: unknown[],
+      ) => Promise<{
+        data: Record<string, unknown>[] | null;
+        error: unknown;
+      }>;
+    };
+    upsert: (
+      records: AlertDeliveryRecord[],
+      opts: { onConflict: string; ignoreDuplicates: boolean },
+    ) => {
+      select: (col: string) => Promise<{
+        data: { id: string }[] | null;
+        error: unknown;
+      }>;
+    };
+    update: (patch: Record<string, unknown>) => {
+      eq: (column: string, value: unknown) => Promise<{ error: unknown }>;
+      in?: (column: string, values: unknown[]) => Promise<{ error: unknown }>;
+    };
+  };
+  rpc?: (
+    fn: string,
+    params: Record<string, unknown>,
+  ) => Promise<{
+    data: AlertDeliveryRecord[] | null;
+    error: unknown;
+  }>;
+};
+
+/**
+ * Creates an implementation of TelegramOutboxDb using a Supabase client.
+ */
+export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
+  const client = supabase as OutboxTableClient;
+  return {
+    async getUserLinkedChat(userId: string) {
+      try {
+        const { data, error } = await client
+          .from("telegram_links")
+          .select("chat_id")
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (error) return { chatId: null, error };
+        return { chatId: data?.chat_id ?? null, error: null };
+      } catch (err) {
+        return { chatId: null, error: err };
+      }
+    },
+
+    async enqueuePendingAlerts(records: AlertDeliveryRecord[]) {
+      if (!records || records.length === 0) return { count: 0, error: null };
+      try {
+        // Upsert with ignoreDuplicates on activity_id unique constraint
+        const { data, error } = await client
+          .from("telegram_alert_deliveries")
+          .upsert(records, { onConflict: "activity_id", ignoreDuplicates: true })
+          .select("id");
+        return { count: data?.length ?? 0, error };
+      } catch (err) {
+        return { count: 0, error: err };
+      }
+    },
+
+    async reconcileOrphanActivities(userId: string, walletId: string, chatId: string, limit = 25) {
+      try {
+        if (typeof client.rpc === "function") {
+          const { data, error } = await client.rpc("telegram_reconcile_outbox_alerts", {
+            _user_id: userId,
+            _wallet_id: walletId,
+            _chat_id: chatId,
+            _limit: limit,
+          });
+          return { reconciledCount: (data as unknown as number) ?? 0, error };
+        }
+        return { reconciledCount: 0, error: "rpc_unavailable" };
+      } catch (err) {
+        return { reconciledCount: 0, error: err };
+      }
+    },
+
+    async claimPendingAlerts(
+      userId: string,
+      walletId: string,
+      limit = DEFAULT_CLAIM_BATCH_LIMIT,
+      leaseSeconds = 120,
+    ) {
+      try {
+        if (typeof client.rpc === "function") {
+          // Strictly invoke fenced claim RPC; do NOT fall back to legacy unfenced claim RPC
+          const { data, error } = await client.rpc("telegram_claim_fenced_alerts", {
+            _user_id: userId,
+            _wallet_id: walletId,
+            _limit: limit,
+            _lease_seconds: leaseSeconds,
+          });
+          if (error) {
+            console.error("claimPendingAlerts: fenced claim RPC failed:", error);
+            return { records: [], error };
+          }
+          return { records: (data as AlertDeliveryRecord[]) ?? [], error: null };
+        }
+        return { records: [], error: "rpc_unavailable" };
+      } catch (err) {
+        console.error("claimPendingAlerts: exception during claim:", err);
+        return { records: [], error: err };
+      }
+    },
+
+    async releaseClaimedAlert(activityId: string, claimVersion: number) {
+      try {
+        if (typeof client.rpc === "function") {
+          const { data, error } = await client.rpc("telegram_release_claimed_alert", {
+            _activity_id: activityId,
+            _expected_claim_version: claimVersion,
+          });
+          if (!error) return { success: Boolean(data), error: null };
+        }
+        // Fallback for direct update
+        const { error } = await client
+          .from("telegram_alert_deliveries")
+          .update({
+            status: "pending",
+            leased_until: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("activity_id", activityId);
+        return { success: !error, error };
+      } catch (err) {
+        return { success: false, error: err };
+      }
+    },
+
+    async markAlertDelivered(activityId: string, claimVersion: number) {
+      try {
+        if (typeof client.rpc === "function") {
+          const { data, error } = await client.rpc("telegram_mark_alert_delivered", {
+            _activity_id: activityId,
+            _expected_claim_version: claimVersion,
+          });
+          if (!error) return { success: Boolean(data), error: null };
+        }
+        // Fallback for direct update
+        const { error } = await client
+          .from("telegram_alert_deliveries")
+          .update({
+            status: "delivered",
+            leased_until: null,
+            delivered_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("activity_id", activityId);
+        return { success: !error, error };
+      } catch (err) {
+        return { success: false, error: err };
+      }
+    },
+
+    async markAlertFailed(
+      activityId: string,
+      claimVersion: number,
+      errorReason: string,
+      attempts: number,
+    ) {
+      try {
+        if (typeof client.rpc === "function") {
+          const { data, error } = await client.rpc("telegram_mark_alert_failed", {
+            _activity_id: activityId,
+            _expected_claim_version: claimVersion,
+            _error_reason: errorReason,
+            _attempts: attempts,
+          });
+          if (!error) return { success: Boolean(data), error: null };
+        }
+        // Fallback for direct update
+        const isPermanentlyFailed = attempts >= MAX_ALERT_ATTEMPTS;
+        const { error } = await client
+          .from("telegram_alert_deliveries")
+          .update({
+            status: isPermanentlyFailed ? "failed" : "pending",
+            attempts,
+            leased_until: null,
+            last_attempt_at: new Date().toISOString(),
+            last_error: errorReason.slice(0, 200),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("activity_id", activityId);
+        return { success: !error, error };
+      } catch (err) {
+        return { success: false, error: err };
+      }
+    },
+
+    async getActivityDetailsForAlerts(activityIds: string[]) {
+      if (!activityIds || activityIds.length === 0) return { activities: [], error: null };
+      try {
+        const sel = client
+          .from("wallet_activity")
+          .select("id, wallet_id, signature, status, classification, address, slot, block_time");
+        const { data, error } = sel.in
+          ? await sel.in("id", activityIds)
+          : { data: [], error: null };
+        if (error || !data) return { activities: [], error };
+        const activities: AlertActivityItem[] = data.map((d: Record<string, unknown>) => ({
+          id: String(d["id"] ?? ""),
+          wallet_id: String(d["wallet_id"] ?? ""),
+          signature: String(d["signature"] ?? ""),
+          status: String(d["status"] ?? "unknown"),
+          classification: String(d["classification"] ?? "unclassified"),
+          wallet_address: String(d["address"] ?? ""),
+          wallet_label: null,
+          slot: typeof d["slot"] === "number" ? d["slot"] : null,
+          block_time: typeof d["block_time"] === "string" ? d["block_time"] : null,
+        }));
+        return { activities, error: null };
+      } catch (err) {
+        return { activities: [], error: err };
+      }
+    },
+  };
+}
+
+export type OutboxDispatchServices = {
+  db: TelegramOutboxDb;
+  readBotToken?: () => string | null;
+  sendTelegramMessage?: (text: string, config: TelegramConfig) => Promise<TelegramSendResult>;
+};
+
+export function readBotTokenFromEnv(): string | null {
+  const token = process.env["TELEGRAM_BOT_TOKEN"]?.trim();
+  if (!token || !/^\d+:[A-Za-z0-9_-]+$/.test(token)) {
+    return null;
+  }
+  return token;
+}
+
+/**
+ * Handles enqueuing and dispatching alerts for a watched wallet.
+ * Guaranteed:
+ * - Scoped strictly to authenticated `userId` and `walletId`.
+ * - Resolves current `chat_id` from `public.telegram_links`.
+ * - Skips cleanly if user has no linked Telegram chat, or defers if unlinked during processing.
+ * - Outbox atomic claim prevents duplicate concurrent sends.
+ * - Supports fetching activity details on-demand so pending retries work even when newActivities is empty.
+ */
+export async function processOutboxAlerts(
+  params: {
+    userId: string;
+    walletId: string;
+    walletAddress: string;
+    walletLabel?: string | null;
+    newActivities?: AlertActivityItem[];
+  },
+  services: OutboxDispatchServices,
+): Promise<{ enqueued: number; sent: number; skipped: boolean; reason?: string; error?: string }> {
+  const { userId, walletId, walletAddress, walletLabel, newActivities = [] } = params;
+  const { db } = services;
+
+  // 1. Resolve recipient from authenticated user's linked Telegram chat
+  const { chatId, error: linkErr } = await db.getUserLinkedChat(userId);
+  if (linkErr || !chatId) {
+    // User does not have a linked Telegram account; skip safely without sending
+    return { enqueued: 0, sent: 0, skipped: true, reason: "user_not_linked" };
+  }
+
+  // 2. Enqueue pending delivery records for newly inserted activity items (if any)
+  let enqueuedCount = 0;
+  if (newActivities.length > 0) {
+    const outboxRecords: AlertDeliveryRecord[] = newActivities.map((act) => ({
+      user_id: userId,
+      wallet_id: walletId,
+      activity_id: act.id,
+      chat_id: chatId,
+      status: "pending",
+      attempts: 0,
+    }));
+
+    const { count, error: enqueueErr } = await db.enqueuePendingAlerts(outboxRecords);
+    if (enqueueErr) {
+      console.error(
+        "Outbox enqueue failure:",
+        enqueueErr instanceof Error ? enqueueErr.message : "database_error",
+      );
+      return {
+        enqueued: 0,
+        sent: 0,
+        skipped: true,
+        reason: "enqueue_failed",
+        error: "Failed to persist alert outbox records.",
+      };
+    }
+    enqueuedCount = count;
+  }
+
+  // 3. Resolve bot token for dispatch
+  const botToken = (services.readBotToken ?? readBotTokenFromEnv)();
+  if (!botToken) {
+    // Bot token is not configured in server environment; alerts remain pending in outbox
+    return { enqueued: enqueuedCount, sent: 0, skipped: true, reason: "bot_not_configured" };
+  }
+
+  // 4. Reconcile orphan activities (e.g. from previous enqueue failures)
+  if (typeof db.reconcileOrphanActivities === "function") {
+    try {
+      const { reconciledCount } = await db.reconcileOrphanActivities(userId, walletId, chatId);
+      if (reconciledCount > 0) {
+        enqueuedCount += reconciledCount;
+      }
+    } catch (recErr) {
+      console.error("Outbox reconciliation non-blocking error:", recErr);
+    }
+  }
+
+  const sendFn = services.sendTelegramMessage ?? sendTelegramMessage;
+
+  // 5. Atomically claim pending alerts for this wallet using conservative batch limit (default 5)
+  const { records: claimedAlerts, error: claimErr } = await db.claimPendingAlerts(
+    userId,
+    walletId,
+    DEFAULT_CLAIM_BATCH_LIMIT,
+  );
+  if (claimErr || !claimedAlerts || claimedAlerts.length === 0) {
+    return { enqueued: enqueuedCount, sent: 0, skipped: false };
+  }
+
+  // 6. Build activity details map
+  const activityMap = new Map<string, AlertActivityItem>();
+  for (const act of newActivities) {
+    activityMap.set(act.id, act);
+  }
+
+  // If any claimed alerts are not in newActivities, retrieve them from database
+  const missingActivityIds = claimedAlerts
+    .map((c) => c.activity_id)
+    .filter((id) => !activityMap.has(id));
+
+  if (missingActivityIds.length > 0 && typeof db.getActivityDetailsForAlerts === "function") {
+    const { activities } = await db.getActivityDetailsForAlerts(missingActivityIds);
+    for (const act of activities) {
+      activityMap.set(act.id, act);
+    }
+  }
+
+  // Re-verify that user is still linked to prevent relink/unlink races during claiming
+  const { chatId: latestChatId } = await db.getUserLinkedChat(userId);
+  if (!latestChatId) {
+    // User unlinked while processing; release claimed alerts back to pending with claim fencing
+    for (const item of claimedAlerts) {
+      await db.releaseClaimedAlert(item.activity_id, item.claim_version ?? 0);
+    }
+    return {
+      enqueued: enqueuedCount,
+      sent: 0,
+      skipped: true,
+      reason: "user_unlinked_during_processing",
+    };
+  }
+
+  let sentCount = 0;
+
+  for (const item of claimedAlerts) {
+    const claimVersion = item.claim_version ?? 0;
+    const act = activityMap.get(item.activity_id);
+    if (!act) {
+      // Activity details could not be found; mark failed to prevent infinite claim
+      await db.markAlertFailed(
+        item.activity_id,
+        claimVersion,
+        "activity_not_found",
+        item.attempts + 1,
+      );
+      continue;
+    }
+
+    const message = formatTelegramAlert({
+      signature: act.signature,
+      status: act.status,
+      classification: act.classification,
+      wallet_address: walletAddress,
+      wallet_label: walletLabel ?? null,
+      slot: act.slot ?? null,
+      block_time: act.block_time ?? null,
+    });
+
+    if (!message) {
+      await db.markAlertFailed(
+        item.activity_id,
+        claimVersion,
+        "formatting_failed",
+        item.attempts + 1,
+      );
+      continue;
+    }
+
+    // Always use the latest active chatId for this user, never a stale snapshot
+    const targetConfig: TelegramConfig = {
+      botToken,
+      chatId: latestChatId,
+      timeoutMs: 8000,
+    };
+
+    try {
+      const res = await sendFn(message, targetConfig);
+      if (res.ok) {
+        const { success } = await db.markAlertDelivered(item.activity_id, claimVersion);
+        if (success) {
+          sentCount++;
+        }
+      } else {
+        await db.markAlertFailed(item.activity_id, claimVersion, res.error, item.attempts + 1);
+      }
+    } catch (err: unknown) {
+      const reason = err instanceof Error ? err.message : "network_error";
+      await db.markAlertFailed(item.activity_id, claimVersion, reason, item.attempts + 1);
+    }
+  }
+
+  return {
+    enqueued: enqueuedCount,
+    sent: sentCount,
+    skipped: false,
+  };
+}

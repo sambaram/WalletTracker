@@ -1,0 +1,578 @@
+import { describe, it, expect, vi } from "vitest";
+import {
+  executeCreateInvoice,
+  executeSubmitPaymentSignature,
+  computePlanLamports,
+  getValidatedBillingAddress,
+  evaluateUserEntitlement,
+  type BillingActionDb,
+} from "./billing.functions";
+import { BILLING_SQLSTATE, type SettlementClient } from "./billing-settlement.server";
+import { CADELYT_BILLING_ADDRESS, type InvoiceDetails } from "./solana-payment.server";
+import type { RawTransaction, RpcConfig } from "./solana-rpc.server";
+
+const VALID_TREASURY = CADELYT_BILLING_ADDRESS;
+const MOCK_RPC_CONFIG: RpcConfig = {
+  url: "https://solana-mainnet.mock.local",
+  host: "solana-mainnet.mock.local",
+  timeoutMs: 5000,
+};
+
+const SENDER = "SenderAddress1111111111111111111111111111111";
+const VALID_SIG =
+  "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc";
+
+function systemTransfer(destination: string, lamports: number, source = SENDER) {
+  return {
+    program: "system",
+    programId: "11111111111111111111111111111111",
+    parsed: { type: "transfer", info: { destination, lamports, source } },
+    stackHeight: null,
+  };
+}
+
+function buildMockRpcFetch(
+  overrides: {
+    err?: any;
+    recipient?: string;
+    amount?: number;
+    sig?: string;
+    blockTime?: number;
+    preBalances?: number[];
+    postBalances?: number[];
+  } = {},
+): typeof fetch {
+  const recipient = overrides.recipient ?? VALID_TREASURY;
+  const amount = overrides.amount ?? 50_000_000;
+  const sig = overrides.sig ?? VALID_SIG;
+  const preBalances = overrides.preBalances ?? [500_000_000, 10_000_000];
+  const postBalances = overrides.postBalances ?? [500_000_000 - amount - 5000, 10_000_000 + amount];
+
+  const tx: RawTransaction = {
+    slot: 100_000,
+    blockTime: overrides.blockTime ?? 1_700_001_000,
+    version: "legacy",
+    transaction: {
+      message: {
+        accountKeys: [SENDER, recipient],
+        instructions: [systemTransfer(recipient, amount)],
+        recentBlockhash: "mockhash",
+      },
+      signatures: [sig],
+    },
+    meta: {
+      err: overrides.err ?? null,
+      preBalances,
+      postBalances,
+      preTokenBalances: [],
+      postTokenBalances: [],
+    },
+  };
+
+  return vi.fn().mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      jsonrpc: "2.0",
+      id: 1,
+      result: tx,
+    }),
+  } as unknown as Response) as unknown as typeof fetch;
+}
+
+function fakeDbClient() {
+  const applied = new Map<string, string>();
+  const ownedSignatures = new Set<string>();
+
+  const client: SettlementClient = {
+    isSignatureReused: async (sig) => ownedSignatures.has(sig),
+    invoiceAlreadySettled: async (params) => applied.get(params.invoiceId) === params.signature,
+    applyInvoicePayment: async (params) => {
+      if (applied.get(params.invoiceId) === params.signature) {
+        return { data: "already_applied", error: null };
+      }
+      if (ownedSignatures.has(params.signature)) {
+        return { data: null, error: { code: BILLING_SQLSTATE.SIGNATURE_REUSED } };
+      }
+      ownedSignatures.add(params.signature);
+      applied.set(params.invoiceId, params.signature);
+      return { data: "applied", error: null };
+    },
+  };
+
+  return { client, applied, ownedSignatures };
+}
+
+describe("billing.functions server operations", () => {
+  const mockPlan = {
+    id: "pro",
+    name: "Pro",
+    price_cents: 999,
+    wallet_limit: 25,
+  };
+
+  describe("Treasury and Lamport Computation", () => {
+    it("fails closed when treasury environment variable is missing", async () => {
+      const res = getValidatedBillingAddress({});
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toMatch(/treasury address is not configured/i);
+      }
+    });
+
+    it("fails closed when treasury address is malformed", async () => {
+      const res = getValidatedBillingAddress({ CADELYT_BILLING_ADDRESS: "invalid-not-base58" });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toMatch(/treasury address configuration is invalid/i);
+      }
+    });
+
+    it("computes explicit plan lamports and rejects non-positive overrides", () => {
+      const def = computePlanLamports("pro", {});
+      expect(def.ok).toBe(true);
+      if (def.ok) expect(def.lamports).toBe(50_000_000n);
+
+      const custom = computePlanLamports("pro", { PILOT_PRO_LAMPORTS: "60000000" });
+      expect(custom.ok).toBe(true);
+      if (custom.ok) expect(custom.lamports).toBe(60_000_000n);
+
+      const negative = computePlanLamports("pro", { PILOT_PRO_LAMPORTS: "-100" });
+      expect(negative.ok).toBe(false);
+
+      const free = computePlanLamports("free", {});
+      expect(free.ok).toBe(false);
+    });
+  });
+
+  describe("Invoice Creation Authority and Validation", () => {
+    it("executeCreateInvoice fails closed if plan does not exist", async () => {
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn().mockResolvedValue(null),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn(),
+        settlementClient: {} as any,
+      };
+
+      const res = await executeCreateInvoice(mockDb, "user-123", "nonexistent-plan", {
+        CADELYT_BILLING_ADDRESS: VALID_TREASURY,
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toBe("Plan not found");
+      }
+      expect(mockDb.createInvoice).not.toHaveBeenCalled();
+    });
+
+    it("executeCreateInvoice refuses if treasury address is unconfigured", async () => {
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn().mockResolvedValue(mockPlan),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn(),
+        settlementClient: {} as any,
+      };
+
+      const res = await executeCreateInvoice(mockDb, "user-123", "pro", {});
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toMatch(/treasury address is not configured/i);
+      }
+      expect(mockDb.createInvoice).not.toHaveBeenCalled();
+    });
+
+    it("executeCreateInvoice successfully creates an invoice with computed lamports and expiry", async () => {
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn().mockResolvedValue(mockPlan),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn().mockResolvedValue({
+          id: "inv-abc-123",
+          user_id: "user-123",
+          plan_id: "pro",
+          amount_lamports: 50_000_000n,
+          recipient_address: VALID_TREASURY,
+          network: "mainnet-beta",
+          status: "pending",
+          expires_at: new Date(Date.now() + 3600 * 1000).toISOString(),
+        }),
+        getInvoice: vi.fn(),
+        settlementClient: {} as any,
+      };
+
+      const res = await executeCreateInvoice(mockDb, "user-123", "pro", {
+        CADELYT_BILLING_ADDRESS: VALID_TREASURY,
+      });
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.invoice.id).toBe("inv-abc-123");
+        expect(res.invoice.recipient_address).toBe(VALID_TREASURY);
+        expect(res.invoice.amount_lamports).toBe("50000000");
+      }
+    });
+  });
+
+  describe("Failure Paths in Payment Settlement", () => {
+    it("1. Rejects unowned invoice without touching RPC (ownership isolation)", async () => {
+      const db = fakeDbClient();
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue({
+          id: "inv-1",
+          userId: "other-user",
+          planId: "pro",
+          amountLamports: 50_000_000n,
+          recipientAddress: VALID_TREASURY,
+          network: "mainnet-beta",
+          status: "pending",
+          expiresAt: new Date(1_700_003_600 * 1000),
+          createdAt: new Date(1_700_000_000 * 1000),
+        }),
+        settlementClient: db.client,
+      };
+
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        "inv-1",
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toMatch(/Invoice does not belong to the requesting user/i);
+      }
+    });
+
+    it("2. Rejects expired invoice", async () => {
+      const db = fakeDbClient();
+      const expiredInvoice = {
+        id: "inv-expired",
+        userId: "user-123",
+        planId: "pro",
+        amountLamports: 50_000_000n,
+        recipientAddress: VALID_TREASURY,
+        network: "mainnet-beta" as const,
+        status: "pending" as const,
+        expiresAt: new Date(1_700_000_500 * 1000), // expired before tx blockTime 1_700_001_000
+        createdAt: new Date(1_700_000_000 * 1000),
+      };
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(expiredInvoice),
+        settlementClient: db.client,
+      };
+
+      const rpcFetch = buildMockRpcFetch({ blockTime: 1_700_001_000 });
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        "inv-expired",
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        rpcFetch,
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toMatch(/expiration/i);
+      }
+    });
+
+    it("3. Rejects on-chain transaction that failed (meta.err != null)", async () => {
+      const db = fakeDbClient();
+      const invoice = {
+        id: "inv-1",
+        userId: "user-123",
+        planId: "pro",
+        amountLamports: 50_000_000n,
+        recipientAddress: VALID_TREASURY,
+        network: "mainnet-beta" as const,
+        status: "pending" as const,
+        expiresAt: new Date(1_700_003_600 * 1000),
+        createdAt: new Date(1_700_000_000 * 1000),
+      };
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(invoice),
+        settlementClient: db.client,
+      };
+
+      const rpcFetch = buildMockRpcFetch({ err: { InstructionError: [0, "Custom"] } });
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        "inv-1",
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        rpcFetch,
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toMatch(/failed during on-chain execution/i);
+      }
+    });
+
+    it("4. Rejects wrong recipient", async () => {
+      const db = fakeDbClient();
+      const invoice = {
+        id: "inv-1",
+        userId: "user-123",
+        planId: "pro",
+        amountLamports: 50_000_000n,
+        recipientAddress: VALID_TREASURY,
+        network: "mainnet-beta" as const,
+        status: "pending" as const,
+        expiresAt: new Date(1_700_003_600 * 1000),
+        createdAt: new Date(1_700_000_000 * 1000),
+      };
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(invoice),
+        settlementClient: db.client,
+      };
+
+      const WRONG_RECIPIENT = "DifferentRecipient11111111111111111111111111";
+      const rpcFetch = buildMockRpcFetch({ recipient: WRONG_RECIPIENT });
+
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        "inv-1",
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        rpcFetch,
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toMatch(/wrong_recipient|recipient/i);
+      }
+    });
+
+    it("5. Rejects insufficient amount paid", async () => {
+      const db = fakeDbClient();
+      const invoice = {
+        id: "inv-1",
+        userId: "user-123",
+        planId: "pro",
+        amountLamports: 50_000_000n, // requires 50M
+        recipientAddress: VALID_TREASURY,
+        network: "mainnet-beta" as const,
+        status: "pending" as const,
+        expiresAt: new Date(1_700_003_600 * 1000),
+        createdAt: new Date(1_700_000_000 * 1000),
+      };
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(invoice),
+        settlementClient: db.client,
+      };
+
+      // Transfer only 25M lamports
+      const rpcFetch = buildMockRpcFetch({
+        amount: 25_000_000,
+        postBalances: [500_000_000 - 25_000_000 - 5000, 10_000_000 + 25_000_000],
+      });
+
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        "inv-1",
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        rpcFetch,
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toMatch(/insufficient_amount|less than required/i);
+      }
+    });
+
+    it("6. Rejects replayed signature already assigned to another invoice", async () => {
+      const db = fakeDbClient();
+      // Record signature as already used by another invoice
+      db.ownedSignatures.add(VALID_SIG);
+      db.applied.set("other-invoice", VALID_SIG);
+
+      const invoice = {
+        id: "inv-2",
+        userId: "user-123",
+        planId: "pro",
+        amountLamports: 50_000_000n,
+        recipientAddress: VALID_TREASURY,
+        network: "mainnet-beta" as const,
+        status: "pending" as const,
+        expiresAt: new Date(1_700_003_600 * 1000),
+        createdAt: new Date(1_700_000_000 * 1000),
+      };
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(invoice),
+        settlementClient: db.client,
+      };
+
+      const rpcFetch = buildMockRpcFetch();
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        "inv-2",
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        rpcFetch,
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toMatch(/already been used/i);
+      }
+    });
+
+    it("7. Handles duplicate submission idempotently when invoice already settled", async () => {
+      const db = fakeDbClient();
+      db.ownedSignatures.add(VALID_SIG);
+      db.applied.set("inv-1", VALID_SIG); // already applied to inv-1
+
+      const invoice = {
+        id: "inv-1",
+        userId: "user-123",
+        planId: "pro",
+        amountLamports: 50_000_000n,
+        recipientAddress: VALID_TREASURY,
+        network: "mainnet-beta" as const,
+        // When settled, status is paid and it owns the signature
+        status: "pending" as const,
+        expiresAt: new Date(1_700_003_600 * 1000),
+        createdAt: new Date(1_700_000_000 * 1000),
+      };
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(invoice),
+        settlementClient: db.client,
+      };
+
+      const rpcFetch = buildMockRpcFetch();
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        "inv-1",
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        rpcFetch,
+      );
+
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.status).toBe("already_settled");
+      }
+    });
+
+    it("8. Successfully settles valid payment and calls applyInvoicePayment", async () => {
+      const db = fakeDbClient();
+      const invoice = {
+        id: "inv-1",
+        userId: "user-123",
+        planId: "pro",
+        amountLamports: 50_000_000n,
+        recipientAddress: VALID_TREASURY,
+        network: "mainnet-beta" as const,
+        status: "pending" as const,
+        expiresAt: new Date(1_700_003_600 * 1000),
+        createdAt: new Date(1_700_000_000 * 1000),
+      };
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(invoice),
+        settlementClient: db.client,
+      };
+
+      const rpcFetch = buildMockRpcFetch();
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        "inv-1",
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        rpcFetch,
+      );
+
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.status).toBe("settled");
+      }
+      expect(db.applied.get("inv-1")).toBe(VALID_SIG);
+    });
+  });
+
+  describe("Entitlement Evaluation & Expiry Enforcement", () => {
+    it("assigns Free entitlement (3 wallets) when user has no subscription record", () => {
+      const ent = evaluateUserEntitlement(null);
+      expect(ent.planId).toBe("free");
+      expect(ent.walletLimit).toBe(3);
+      expect(ent.isActivePro).toBe(false);
+    });
+
+    it("assigns Active Pro entitlement (25 wallets) when subscription is active and unexpired", () => {
+      const future = new Date(Date.now() + 15 * 86400 * 1000).toISOString();
+      const ent = evaluateUserEntitlement({
+        plan_id: "pro",
+        status: "active",
+        current_period_end: future,
+      });
+      expect(ent.planId).toBe("pro");
+      expect(ent.walletLimit).toBe(25);
+      expect(ent.isActivePro).toBe(true);
+      expect(ent.currentPeriodEnd).toBe(future);
+    });
+
+    it("drops back to Free entitlement (3 wallets) when subscription current_period_end has elapsed", () => {
+      const past = new Date(Date.now() - 2 * 86400 * 1000).toISOString();
+      const ent = evaluateUserEntitlement({
+        plan_id: "pro",
+        status: "active", // Status might still say active in DB before cron sweep
+        current_period_end: past,
+      });
+      expect(ent.planId).toBe("free");
+      expect(ent.walletLimit).toBe(3);
+      expect(ent.isActivePro).toBe(false);
+    });
+
+    it("assigns Free entitlement when status is canceled or past_due", () => {
+      const future = new Date(Date.now() + 15 * 86400 * 1000).toISOString();
+      const ent = evaluateUserEntitlement({
+        plan_id: "pro",
+        status: "canceled",
+        current_period_end: future,
+      });
+      expect(ent.planId).toBe("free");
+      expect(ent.walletLimit).toBe(3);
+      expect(ent.isActivePro).toBe(false);
+    });
+  });
+});

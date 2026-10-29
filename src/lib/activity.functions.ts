@@ -66,7 +66,6 @@ export type SyncResult =
     }
   | { ok: false; error: string; code: SolanaRpcError["kind"] | "not_found" | "unknown" };
 
-
 /**
  * Maps an RPC error kind to a fixed, client-safe message.
  *
@@ -176,7 +175,10 @@ export type SyncClient = {
   from: (table: any) => {
     /** RLS-scoped wallet lookup: `select(...).eq(...).maybeSingle()`. */
     select: (columns: string) => {
-      eq: (column: string, value: string) => {
+      eq: (
+        column: string,
+        value: string,
+      ) => {
         maybeSingle: () => PromiseLike<{
           data: {
             id: string;
@@ -238,6 +240,8 @@ export type SyncServices = {
   getTransaction: typeof getTransaction;
   readTelegramConfig?: typeof readTelegramConfig;
   sendTelegramMessage?: typeof sendTelegramMessage;
+  processOutboxAlerts?: typeof import("./telegram-outbox.server").processOutboxAlerts;
+  outboxDb?: import("./telegram-outbox.server").TelegramOutboxDb;
 };
 
 const DEFAULT_SYNC_SERVICES: SyncServices = {
@@ -456,36 +460,92 @@ export async function runSync(
   // carried in the result rather than re-queried later.
   const insertedActivityIds = (insertedRows ?? []).map((row: { id: string }) => row.id);
 
-  // Stage A Telegram alert delivery attempt:
-  // Best-effort only. Evaluated strictly for newly inserted activity items.
+  // Stage B Per-User Telegram alert delivery & retry processing:
+  // Evaluated for newly inserted activity items and any pending/retriable outbox deliveries for this wallet.
+  // When an explicit user chat is linked, delivers per-user via outbox.
+  // Preserves fallback operator alert delivery if services.readTelegramConfig provides a chatId (e.g. in legacy/test harness).
   // Delivery failures, configuration errors, or network errors MUST NOT alter SyncResult.
-  if (insertedActivityIds.length > 0) {
+  try {
+    const readTgConfig = services.readTelegramConfig ?? readTelegramConfig;
+    const sendTg = services.sendTelegramMessage ?? sendTelegramMessage;
+    let operatorConfig: ReturnType<typeof readTgConfig> = null;
     try {
-      const readTgConfig = services.readTelegramConfig ?? readTelegramConfig;
-      const sendTg = services.sendTelegramMessage ?? sendTelegramMessage;
-      const tgConfig = readTgConfig();
-      if (tgConfig) {
-        // Send alert for newly inserted items (bounded by inserted count)
-        const insertedNormalized = normalized.slice(0, inserted);
-        for (const item of insertedNormalized) {
-          const message = formatTelegramAlert({
-            signature: item.signature,
-            status: item.status,
-            classification: item.classification,
-            wallet_address: wallet.address,
-            wallet_label: wallet.label ?? null,
-            slot: item.slot,
-            block_time: item.block_time,
-          });
-          if (message) {
-            await sendTg(message, tgConfig);
-          }
+      operatorConfig = readTgConfig();
+    } catch {
+      operatorConfig = null;
+    }
+
+    const processOutbox =
+      services.processOutboxAlerts ??
+      (await import("./telegram-outbox.server")).processOutboxAlerts;
+    let outboxDb = services.outboxDb;
+    if (!outboxDb) {
+      const { createSupabaseOutboxDb } = await import("./telegram-outbox.server");
+      outboxDb = createSupabaseOutboxDb(supabase);
+    }
+
+    // Map newly inserted rows with their assigned IDs
+    const insertedActivityItems = (insertedRows ?? []).map((row: { id: string }, idx: number) => {
+      const norm = normalized[idx];
+      return {
+        id: row.id,
+        wallet_id: wallet.id,
+        signature: norm?.signature ?? "",
+        status: norm?.status ?? "unknown",
+        classification: norm?.classification ?? "unclassified",
+        wallet_address: wallet.address,
+        wallet_label: wallet.label ?? null,
+        slot: norm?.slot ?? null,
+        block_time: norm?.block_time ?? null,
+      };
+    });
+
+    const outboxDispatchOptions: import("./telegram-outbox.server").OutboxDispatchServices = {
+      db: outboxDb,
+      ...(operatorConfig ? { readBotToken: () => operatorConfig?.botToken ?? null } : {}),
+      ...(services.sendTelegramMessage
+        ? { sendTelegramMessage: services.sendTelegramMessage }
+        : {}),
+    };
+
+    const outboxRes = await processOutbox(
+      {
+        userId,
+        walletId: wallet.id,
+        walletAddress: wallet.address,
+        walletLabel: wallet.label ?? null,
+        newActivities: insertedActivityItems,
+      },
+      outboxDispatchOptions,
+    );
+
+    // If user was not linked, but operator config is explicitly provided (e.g. Operator test harness),
+    // preserve legacy operator delivery behavior for newly inserted items.
+    if (
+      insertedActivityIds.length > 0 &&
+      outboxRes.skipped &&
+      outboxRes.reason === "user_not_linked" &&
+      operatorConfig?.chatId
+    ) {
+      const insertedNormalized = normalized.slice(0, inserted);
+      for (const item of insertedNormalized) {
+        const message = formatTelegramAlert({
+          signature: item.signature,
+          status: item.status,
+          classification: item.classification,
+          wallet_address: wallet.address,
+          wallet_label: wallet.label ?? null,
+          slot: item.slot,
+          block_time: item.block_time,
+        });
+        if (message) {
+          await sendTg(message, operatorConfig);
         }
       }
-    } catch (err: unknown) {
-      // Best-effort delivery: log failure without breaking sync
-      console.error("syncWalletActivity:telegram", err instanceof Error ? err.message : "failed");
     }
+  } catch (err: unknown) {
+    // Best-effort delivery: log failure without breaking sync
+    console.error("syncWalletActivity:telegram", err instanceof Error ? err.message : "failed");
   }
 
   return {
@@ -546,29 +606,37 @@ function parseTokenDeltas(value: unknown): TokenDelta[] {
   return parsed.success ? parsed.data : [];
 }
 
-
 /**
  * Local development mock mode configuration.
  *
  * MUST NEVER activate in production, staging, or deployed environments.
  * Strictly opt-in via LOCAL_DEV_MOCK_ACTIVITY="true" in development.
  */
-export function isLocalDevMockEnabled(env: Record<string, string | undefined> = process.env): boolean {
+export function isLocalDevMockEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
   // Hard refusal for production environments
-  if (env["NODE_ENV"] === "production" || env["VERCEL_ENV"] === "production" || env["CF_PAGES"] === "1") {
+  if (
+    env["NODE_ENV"] === "production" ||
+    env["VERCEL_ENV"] === "production" ||
+    env["CF_PAGES"] === "1"
+  ) {
     return false;
   }
   return env["LOCAL_DEV_MOCK_ACTIVITY"] === "true";
 }
 
-export const MOCK_ACTIVITY_NOTICE = "DEMO / MOCK MODE: wallet_activity table is not deployed on this backend. Displaying synthetic local demo data.";
-export const MOCK_SYNC_NOTICE = "DEMO / MOCK MODE: wallet_activity table is not deployed on this backend. Sync simulated without database writes.";
+export const MOCK_ACTIVITY_NOTICE =
+  "DEMO / MOCK MODE: wallet_activity table is not deployed on this backend. Displaying synthetic local demo data.";
+export const MOCK_SYNC_NOTICE =
+  "DEMO / MOCK MODE: wallet_activity table is not deployed on this backend. Sync simulated without database writes.";
 
 export function getMockActivityRows(walletId: string): ActivityRow[] {
   return [
     {
       id: "mock-activity-demo-1",
-      signature: "5VERv8NMvzbJMEdV8xnrLkEaWR42zErnGpnLzQqBQEdF7n1gW4wY4gCkaXq6BfWjW1x6qJtC8w1y4XvVz1W2a3b",
+      signature:
+        "5VERv8NMvzbJMEdV8xnrLkEaWR42zErnGpnLzQqBQEdF7n1gW4wY4gCkaXq6BfWjW1x6qJtC8w1y4XvVz1W2a3b",
       slot: 250000001,
       block_time: new Date(Date.now() - 3600 * 1000).toISOString(),
       status: "success",
@@ -586,7 +654,8 @@ export function getMockActivityRows(walletId: string): ActivityRow[] {
     },
     {
       id: "mock-activity-demo-2",
-      signature: "4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofMMWmVrzpTxVo3Z37wVopCW3Wj16qJtC8w1y4XvVz1W2a3c",
+      signature:
+        "4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofMMWmVrzpTxVo3Z37wVopCW3Wj16qJtC8w1y4XvVz1W2a3c",
       slot: 249999500,
       block_time: new Date(Date.now() - 7200 * 1000).toISOString(),
       status: "success",

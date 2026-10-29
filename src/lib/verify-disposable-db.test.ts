@@ -96,7 +96,7 @@ describe("verify-disposable-db safety guards", () => {
   });
 
   describe("migration list ordering", () => {
-    it("lists migrations 0000 through 0007 in exact sequential order", () => {
+    it("lists migrations 0000 through 0012 in exact sequential order", () => {
       expect(MIGRATIONS).toEqual([
         "0000_migration.sql",
         "0001_wallet_activity.sql",
@@ -106,6 +106,11 @@ describe("verify-disposable-db safety guards", () => {
         "0005_fix_trigger_helper_execute_and_search_path.sql",
         "0006_billing_invoices_and_payments.sql",
         "0007_billing_payment_hardening.sql",
+        "0008_atomic_telegram_linking.sql",
+        "0009_telegram_alert_deliveries.sql",
+        "0010_outbox_reconciliation_and_fencing.sql",
+        "0011_reset_linked_at_on_relink.sql",
+        "0012_enforce_lease_expiry_on_mutators.sql",
       ]);
     });
   });
