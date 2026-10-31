@@ -89,7 +89,7 @@ function Home() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-5xl px-6 py-24">
+      <section className="mx-auto max-w-7xl px-6 py-24">
         <Reveal className="text-center">
           <h2 className="text-4xl font-semibold md:text-5xl">Simple pricing</h2>
           <p className="mt-4 text-muted-foreground">Start free. Upgrade when your watchlist grows.</p>
@@ -117,3 +117,4 @@ function Home() {
     </MarketingLayout>
   );
 }
+
