@@ -54,7 +54,7 @@ function createSupabaseClient() {
 
   const effectiveUrl =
     SUPABASE_URL ||
-    'https://c--a36ca7e6-582d-40cf-b78f-cc30216a52a1-prod.lovable.cloud';
+    'https://zafbemoqtnhtbccubfgu.supabase.co';
   const effectiveKey =
     SUPABASE_PUBLISHABLE_KEY ||
     'sb_publishable_U6YCQbCgfITK_ZrvmdEsKQ_Oe8qF6Pa';
