@@ -6,9 +6,9 @@ export const Route = createFileRoute("/pricing")({
   head: () => ({
     meta: [
       { title: "Pricing — CADELYT" },
-      { name: "description", content: "CADELYT Free and Pro plans for Solana wallet tracking and alerts." },
+      { name: "description", content: "CADELYT pricing plans for Solana wallet tracking and intelligence." },
       { property: "og:title", content: "Pricing — CADELYT" },
-      { property: "og:description", content: "Free and Pro plans for Solana wallet intelligence." },
+      { property: "og:description", content: "Flexible pricing plans for Solana wallet tracking and alerts." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -16,9 +16,11 @@ export const Route = createFileRoute("/pricing")({
   component: () => (
     <MarketingLayout>
       <PageIntro eyebrow="Pricing" title="Pay for scale, not for basics.">
-        Billing is currently in test mode. No real payments are taken yet.
+        Start free. Upgrade as your watchlist and monitoring requirements grow.
       </PageIntro>
-      <div className="mx-auto max-w-5xl px-6 pb-28"><PricingTable /></div>
+      <div className="mx-auto max-w-7xl px-6 pb-28">
+        <PricingTable />
+      </div>
     </MarketingLayout>
   ),
 });

@@ -1,47 +1,150 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
-export const plansQuery = {
-  queryKey: ["plans"],
-  queryFn: async () => {
-    const { data, error } = await supabase.from("plans").select("*").order("sort_order");
-    if (error) throw error;
-    return data;
+export interface PlanItem {
+  id: string;
+  name: string;
+  price: string;
+  period: string;
+  badge?: string;
+  popular?: boolean;
+  features: string[];
+  cta: string;
+  ctaLink: string;
+  ctaVariant?: "default" | "secondary" | "outline";
+}
+
+export const PRICING_PLANS: PlanItem[] = [
+  {
+    id: "free",
+    name: "Free",
+    price: "$0",
+    period: "/ month",
+    features: [
+      "3 tracked wallets",
+      "Basic wallet activity",
+      "Limited history",
+      "No Telegram alerts",
+    ],
+    cta: "Start free",
+    ctaLink: "/auth?mode=signup",
+    ctaVariant: "outline",
   },
-};
+  {
+    id: "pro",
+    name: "Pro",
+    price: "$29",
+    period: "/ month",
+    badge: "Recommended",
+    popular: true,
+    features: [
+      "50 tracked wallets",
+      "Smart-money monitoring",
+      "Real-time or near-real-time alerts*",
+      "Telegram notifications",
+      "30-day activity history",
+    ],
+    cta: "Get Pro",
+    ctaLink: "/auth?mode=signup",
+    ctaVariant: "default",
+  },
+  {
+    id: "advanced",
+    name: "Advanced",
+    price: "$99",
+    period: "/ month",
+    features: [
+      "250 tracked wallets",
+      "Advanced wallet analytics",
+      "Custom alert filters",
+      "Priority monitoring",
+      "90-day activity history",
+      "API access*",
+    ],
+    cta: "Get Advanced",
+    ctaLink: "/auth?mode=signup",
+    ctaVariant: "outline",
+  },
+  {
+    id: "enterprise",
+    name: "Enterprise",
+    price: "Custom",
+    period: "",
+    features: [
+      "Custom wallet limits",
+      "API integrations",
+      "Team access",
+      "Custom monitoring infrastructure",
+      "Dedicated support",
+      "Custom SLA",
+    ],
+    cta: "Contact us",
+    ctaLink: "mailto:support@cadelyt.com",
+    ctaVariant: "outline",
+  },
+];
 
 export function PricingTable() {
-  const { data, isLoading } = useQuery(plansQuery);
-  if (isLoading || !data)
-    return <div className="grid gap-6 md:grid-cols-2"><Skeleton className="h-96" /><Skeleton className="h-96" /></div>;
   return (
-    <div className="grid gap-6 md:grid-cols-2">
-      {data.map((p) => {
-        const pro = p.id === "pro";
-        const features = (p.features as string[]) ?? [];
+    <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+      {PRICING_PLANS.map((plan) => {
+        const isFeatured = plan.popular;
         return (
-          <div key={p.id} className={cn("lift rounded-xl border p-8", pro ? "border-ink bg-ink text-ink-foreground" : "bg-background")}>
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-medium">{p.name}</h3>
-              {pro && <span className="rounded-full border border-ink-border px-2.5 py-0.5 text-xs text-ink-muted">Test mode</span>}
+          <div
+            key={plan.id}
+            className={cn(
+              "lift flex flex-col justify-between rounded-xl border p-6 transition-all duration-200",
+              isFeatured
+                ? "border-primary bg-card text-card-foreground shadow-md ring-1 ring-primary"
+                : "bg-background text-foreground hover:border-border",
+            )}
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <h3 className="text-xl font-semibold tracking-tight">{plan.name}</h3>
+                {plan.badge && (
+                  <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+                    {plan.badge}
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-5 flex items-baseline gap-1">
+                <span className="tabular text-4xl font-bold tracking-tight">{plan.price}</span>
+                {plan.period && (
+                  <span className="text-sm text-muted-foreground">{plan.period}</span>
+                )}
+              </div>
+
+              <ul className="mt-6 space-y-3 text-sm text-muted-foreground">
+                {plan.features.map((f) => (
+                  <li key={f} className="flex items-start gap-2.5">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <span className="text-foreground/90">{f}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <div className="mt-6 flex items-baseline gap-1">
-              <span className="tabular text-5xl font-semibold tracking-tight">${(p.price_cents / 100).toFixed(p.price_cents ? 2 : 0)}</span>
-              <span className={pro ? "text-ink-muted" : "text-muted-foreground"}>/month</span>
+
+            <div className="mt-8">
+              {plan.ctaLink.startsWith("mailto:") ? (
+                <Button asChild variant={plan.ctaVariant || "outline"} className="w-full">
+                  <a href={plan.ctaLink}>{plan.cta}</a>
+                </Button>
+              ) : (
+                <Button
+                  asChild
+                  variant={isFeatured ? "default" : (plan.ctaVariant || "outline")}
+                  className={cn("w-full", isFeatured && "shadow-sm")}
+                >
+                  <Link to="/auth" search={{ mode: "signup" }}>
+                    {plan.cta}
+                  </Link>
+                </Button>
+              )}
             </div>
-            <ul className="mt-8 space-y-3 text-sm">
-              {features.map((f) => (
-                <li key={f} className="flex gap-3"><Check className="mt-0.5 h-4 w-4 shrink-0" />{f}</li>
-              ))}
-            </ul>
-            <Button asChild variant={pro ? "secondary" : "default"} className="press mt-10 w-full">
-              <Link to="/auth" search={{ mode: "signup" }}>{pro ? "Start with Pro" : "Start free"}</Link>
-            </Button>
           </div>
         );
       })}
