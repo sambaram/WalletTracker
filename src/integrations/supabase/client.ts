@@ -52,12 +52,30 @@ function createSupabaseClient() {
   const SUPABASE_URL = import.meta.env['VITE_SUPABASE_URL'] || process.env['SUPABASE_URL'];
   const SUPABASE_PUBLISHABLE_KEY = import.meta.env['VITE_SUPABASE_PUBLISHABLE_KEY'] || process.env['SUPABASE_PUBLISHABLE_KEY'];
 
-  const effectiveUrl =
-    SUPABASE_URL ||
-    'https://zafbemoqtnhtbccubfgu.supabase.co';
-  const effectiveKey =
-    SUPABASE_PUBLISHABLE_KEY ||
-    'sb_publishable_U6YCQbCgfITK_ZrvmdEsKQ_Oe8qF6Pa';
+  const effectiveUrl = (SUPABASE_URL || '').trim();
+  const effectiveKey = (SUPABASE_PUBLISHABLE_KEY || '').trim();
+
+  if (!effectiveUrl || !effectiveKey) {
+    const missing = [
+      ...(!effectiveUrl ? ['VITE_SUPABASE_URL (or SUPABASE_URL)'] : []),
+      ...(!effectiveKey ? ['VITE_SUPABASE_PUBLISHABLE_KEY (or SUPABASE_PUBLISHABLE_KEY)'] : []),
+    ];
+    const message = `Missing required Supabase client configuration: ${missing.join(', ')}. Please configure environment variables for the target Supabase project.`;
+    console.error(`[Supabase] ${message}`);
+    throw new Error(message);
+  }
+
+  // Validate URL protocol and structure
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(effectiveUrl);
+  } catch {
+    throw new Error(`Invalid Supabase URL: '${effectiveUrl}'. Must be a valid absolute URL.`);
+  }
+
+  if (typeof window !== 'undefined' && parsedUrl.protocol !== 'https:' && parsedUrl.hostname !== 'localhost' && parsedUrl.hostname !== '127.0.0.1') {
+    throw new Error(`Insecure Supabase URL: '${effectiveUrl}'. Deployed environments must use HTTPS.`);
+  }
 
   return createClient<Database>(effectiveUrl, effectiveKey, {
     global: {
