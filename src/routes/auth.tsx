@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getAuthCallbackUrl } from "@/lib/auth-origin";
 
 export const authSearchSchema = z.object({
   mode: z
@@ -41,7 +42,7 @@ function AuthPage() {
     e.preventDefault();
     setBusy(true);
     const res = signup
-      ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + "/dashboard" } })
+      ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: getAuthCallbackUrl() } })
       : await supabase.auth.signInWithPassword({ email, password });
     setBusy(false);
     if (res.error) {
