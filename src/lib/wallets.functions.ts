@@ -12,7 +12,7 @@ const addSchema = z.object({
 
 export const addWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => addSchema.parse(d))
+  .validator((d: unknown) => addSchema.parse(d))
   .handler(async ({ data, context }) => {
     const { data: row, error } = await context.supabase
       .from("tracked_wallets")
@@ -46,7 +46,7 @@ const updateSchema = z.object({
 
 export const updateWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => updateSchema.parse(d))
+  .validator((d: unknown) => updateSchema.parse(d))
   .handler(async ({ data, context }) => {
     const { id, ...rest } = data;
     const patch = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) as {
@@ -63,7 +63,7 @@ export const updateWallet = createServerFn({ method: "POST" })
 
 export const removeWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { error } = await context.supabase
       .from("tracked_wallets")

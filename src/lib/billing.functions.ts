@@ -458,7 +458,7 @@ const createInvoiceSchema = z.object({
 
 export const createBillingInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => createInvoiceSchema.parse(d))
+  .validator((d: unknown) => createInvoiceSchema.parse(d))
   .handler(async ({ data, context }) => {
     let supabaseAdmin;
     try {
@@ -479,7 +479,7 @@ const submitPaymentSchema = z.object({
 
 export const submitPaymentSignature = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => submitPaymentSchema.parse(d))
+  .validator((d: unknown) => submitPaymentSchema.parse(d))
   .handler(async ({ data, context }) => {
     let supabaseAdmin;
     try {

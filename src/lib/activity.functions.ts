@@ -480,8 +480,14 @@ export async function runSync(
       (await import("./telegram-outbox.server")).processOutboxAlerts;
     let outboxDb = services.outboxDb;
     if (!outboxDb) {
-      const { createSupabaseOutboxDb } = await import("./telegram-outbox.server");
-      outboxDb = createSupabaseOutboxDb(supabase);
+      try {
+        const { supabaseAdmin } = await import("../integrations/supabase/client.server");
+        const { createSupabaseOutboxDb } = await import("./telegram-outbox.server");
+        outboxDb = createSupabaseOutboxDb(supabaseAdmin);
+      } catch {
+        const { createSupabaseOutboxDb } = await import("./telegram-outbox.server");
+        outboxDb = createSupabaseOutboxDb(supabase);
+      }
     }
 
     // Map newly inserted rows with their assigned IDs
@@ -574,7 +580,7 @@ export async function runSync(
  */
 export const syncWalletActivity = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => syncSchema.parse(d))
+  .validator((d: unknown) => syncSchema.parse(d))
   .handler(({ data, context }): Promise<SyncResult> =>
     runSync({
       walletId: data.walletId,
@@ -758,7 +764,7 @@ export async function executeListWalletActivity(
 /** Reads stored activity for one watched wallet. RLS scopes rows to the caller. */
 export const listWalletActivity = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => listSchema.parse(d))
+  .validator((d: unknown) => listSchema.parse(d))
   .handler(async ({ data, context }): Promise<ListResult> => {
     return executeListWalletActivity(
       context.supabase as any,

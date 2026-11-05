@@ -303,7 +303,7 @@ export async function getTransaction(
     "getTransaction",
     [
       signature,
-      { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" },
+      { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "confirmed" },
     ],
     fetchImpl,
   );
