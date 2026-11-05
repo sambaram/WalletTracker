@@ -251,6 +251,7 @@ describe("P0 Multi-Tenant Security & Isolation Matrix", () => {
           expect(content).not.toMatch(/client\.server/i);
           expect(content).not.toMatch(/supabaseAdmin/);
           expect(content).not.toMatch(/SUPABASE_SERVICE_ROLE_KEY/);
+          expect(content).not.toMatch(/SUPABASE_SECRET_KEY/);
         }
       }
     });
@@ -260,11 +261,13 @@ describe("P0 Multi-Tenant Security & Isolation Matrix", () => {
       expect(routerFile).not.toContain("client.server");
       expect(routerFile).not.toContain("supabaseAdmin");
       expect(routerFile).not.toContain("SERVICE_ROLE");
+      expect(routerFile).not.toContain("SECRET_KEY");
 
       const startFile = readFileSync(join(process.cwd(), "src/start.ts"), "utf8");
       expect(startFile).not.toContain("client.server");
       expect(startFile).not.toContain("supabaseAdmin");
       expect(startFile).not.toContain("SERVICE_ROLE");
+      expect(startFile).not.toContain("SECRET_KEY");
     });
   });
 });
