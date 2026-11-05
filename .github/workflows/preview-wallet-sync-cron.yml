@@ -1,0 +1,60 @@
+name: Preview Automated Wallet Synchronization Cron
+
+on:
+  # Scheduled trigger every 5 minutes (subject to GitHub Actions runner availability and queuing jitter)
+  schedule:
+    - cron: '*/5 * * * *'
+  # Manual on-demand trigger from GitHub Actions UI
+  workflow_dispatch:
+    inputs:
+      wallet_limit:
+        description: 'Maximum number of wallets to process'
+        required: false
+        default: '10'
+
+jobs:
+  sync-wallets:
+    name: Sync Tracked Wallets (Preview)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Trigger Authenticated Wallet Sync Endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          PREVIEW_URL: ${{ secrets.CADELYT_PREVIEW_URL || 'https://entire-page-pixel-catcher-pu7ajx4r5-sambaram-s-projects.vercel.app' }}
+          VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          WALLET_LIMIT: ${{ github.event.inputs.wallet_limit || '10' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::CRON_SECRET is not configured in GitHub repository secrets. Halting execution safely."
+            exit 1
+          fi
+
+          # Construct optional Vercel deployment protection bypass header without printing secrets
+          EXTRA_HEADERS=()
+          if [ -n "$VERCEL_BYPASS_SECRET" ]; then
+            EXTRA_HEADERS+=(-H "x-vercel-protection-bypass: $VERCEL_BYPASS_SECRET")
+          fi
+
+          echo "Invoking CADELYT Preview cron endpoint..."
+          RESPONSE=$(curl -s -S -w "\nHTTP_STATUS:%{http_code}" -X POST \
+            "${PREVIEW_URL}/api/cron/sync-wallets?limit=${WALLET_LIMIT}" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${EXTRA_HEADERS[@]}")
+
+          HTTP_BODY=$(echo "$RESPONSE" | sed -e '$d')
+          HTTP_STATUS=$(echo "$RESPONSE" | tail -n1 | cut -d':' -f2)
+
+          echo "Response HTTP Status: ${HTTP_STATUS}"
+          echo "Response Body: ${HTTP_BODY}"
+
+          if [ "$HTTP_STATUS" -eq 200 ]; then
+            echo "Wallet synchronization completed successfully."
+          elif [ "$HTTP_STATUS" -eq 302 ]; then
+            echo "::warning::Preview endpoint returned HTTP 302 (Vercel Authentication/SSO Deployment Protection). Please configure VERCEL_AUTOMATION_BYPASS_SECRET in repository secrets to authorize access through Vercel protection."
+            exit 1
+          else
+            echo "::error::Endpoint returned unexpected HTTP status ${HTTP_STATUS}"
+            exit 1
+          fi
