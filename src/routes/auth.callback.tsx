@@ -112,7 +112,7 @@ function AuthCallbackPage() {
 
   if (errorMsg) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-secondary px-6">
+      <div className="flex min-h-screen items-center justify-center bg-background px-6">
         <div className="surface rise w-full max-w-md p-8 text-center">
           <div className="text-[15px] font-semibold tracking-[0.18em]">CADELYT</div>
           <h1 className="mt-6 text-xl font-semibold text-destructive">Confirmation Issue</h1>
@@ -131,7 +131,7 @@ function AuthCallbackPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-secondary px-6">
+    <div className="flex min-h-screen items-center justify-center bg-background px-6">
       <div className="surface rise w-full max-w-sm p-8 text-center">
         <div className="text-[15px] font-semibold tracking-[0.18em]">CADELYT</div>
         <h1 className="mt-6 text-xl font-semibold">Verifying your account...</h1>

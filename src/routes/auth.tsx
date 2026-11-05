@@ -75,7 +75,7 @@ function AuthPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-secondary px-6">
+    <div className="flex min-h-screen items-center justify-center bg-background px-6">
       <div className="surface rise w-full max-w-sm p-8">
         <Link to="/" className="text-[15px] font-semibold tracking-[0.18em]">CADELYT</Link>
         <h1 className="mt-6 text-2xl font-semibold">{signup ? "Create your account" : "Welcome back"}</h1>

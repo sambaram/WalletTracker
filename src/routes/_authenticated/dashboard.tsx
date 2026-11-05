@@ -90,7 +90,7 @@ function Dashboard() {
   const selectedWallet = (wallets.data ?? []).find((w) => w.id === selectedWalletId) ?? null;
 
   return (
-    <div className="min-h-screen bg-secondary">
+    <div className="min-h-screen bg-background">
       <header className="border-b bg-background">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
           <Link to="/" className="text-[15px] font-semibold tracking-[0.18em]">
