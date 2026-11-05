@@ -9,18 +9,26 @@ describe("Cron endpoint authentication & handling (/api/cron/sync-wallets)", () 
     process.env = { ...originalEnv };
   });
 
-  it("rejects non-POST methods with 405 Method Not Allowed", async () => {
-    const req = new Request("http://localhost:3000/api/cron/sync-wallets", {
-      method: "GET",
+  it("rejects unsupported HTTP methods (e.g. DELETE, PUT) with 405 Method Not Allowed", async () => {
+    const reqDelete = new Request("http://localhost:3000/api/cron/sync-wallets", {
+      method: "DELETE",
     });
-    const res = await handleCronSyncRequest(req);
-    expect(res.status).toBe(405);
-    const body = await res.json();
-    expect(body.error).toContain("Method not allowed");
+    const resDelete = await handleCronSyncRequest(reqDelete);
+    expect(resDelete.status).toBe(405);
+    const bodyDelete = await resDelete.json();
+    expect(bodyDelete.error).toContain("Method not allowed");
+    expect(resDelete.headers.get("allow")).toBe("GET, POST");
+
+    const reqPut = new Request("http://localhost:3000/api/cron/sync-wallets", {
+      method: "PUT",
+    });
+    const resPut = await handleCronSyncRequest(reqPut);
+    expect(resPut.status).toBe(405);
   });
 
-  it("returns 500 when LOVABLE_CRON_SECRET is not configured", async () => {
+  it("returns 500 when neither LOVABLE_CRON_SECRET nor CRON_SECRET is configured", async () => {
     delete process.env["LOVABLE_CRON_SECRET"];
+    delete process.env["CRON_SECRET"];
     const req = new Request("http://localhost:3000/api/cron/sync-wallets", {
       method: "POST",
       headers: { authorization: "Bearer some-token" },
@@ -39,7 +47,7 @@ describe("Cron endpoint authentication & handling (/api/cron/sync-wallets)", () 
     expect(resMissing.status).toBe(401);
 
     const reqMalformed = new Request("http://localhost:3000/api/cron/sync-wallets", {
-      method: "POST",
+      method: "GET",
       headers: { authorization: "Basic dXNlcjpwYXNz" },
     });
     const resMalformed = await handleCronSyncRequest(reqMalformed);
@@ -61,7 +69,7 @@ describe("Cron endpoint authentication & handling (/api/cron/sync-wallets)", () 
     process.env["LOVABLE_CRON_SECRET"] = "sensitive-cron-secret-12345";
 
     const req = new Request("http://localhost:3000/api/cron/sync-wallets", {
-      method: "POST",
+      method: "GET",
       headers: { authorization: "Bearer invalid-attempt" },
     });
     const res = await handleCronSyncRequest(req);
@@ -69,17 +77,32 @@ describe("Cron endpoint authentication & handling (/api/cron/sync-wallets)", () 
     expect(text).not.toContain("sensitive-cron-secret-12345");
   });
 
+  it("authenticates successfully via GET for Vercel Cron with CRON_SECRET", async () => {
+    delete process.env["LOVABLE_CRON_SECRET"];
+    process.env["CRON_SECRET"] = "vercel-cron-secret-77777";
+
+    const reqVercel = new Request("http://localhost:3000/api/cron/sync-wallets", {
+      method: "GET",
+      headers: { authorization: "Bearer vercel-cron-secret-77777" },
+    });
+    const res = await handleCronSyncRequest(reqVercel);
+    // Auth succeeds, proceeds to DB logic (not 401 and not 405)
+    expect(res.status).not.toBe(401);
+    expect(res.status).not.toBe(405);
+  });
+
   it("authenticates successfully when Authorization token matches rotated previous secret", async () => {
     process.env["LOVABLE_CRON_SECRET"] = "new-primary-secret-99999";
     process.env["LOVABLE_CRON_SECRET_PREVIOUS"] = "old-rotated-secret-88888";
 
-    // Simulate database failure so we test auth passed without needing a live DB
+    // Simulate request with previous secret
     const reqPrevious = new Request("http://localhost:3000/api/cron/sync-wallets", {
       method: "POST",
       headers: { authorization: "Bearer old-rotated-secret-88888" },
     });
     const res = await handleCronSyncRequest(reqPrevious);
-    // Authentication succeeded, so it proceeds to DB connection (500 in test environment without live credentials, NOT 401)
+    // Authentication succeeded, so it proceeds to DB connection (not 401 and not 405)
     expect(res.status).not.toBe(401);
+    expect(res.status).not.toBe(405);
   });
 });

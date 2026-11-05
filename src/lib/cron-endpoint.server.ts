@@ -1,8 +1,10 @@
 /**
  * HTTP Handler for Scheduled Monitoring Runs.
  *
- * Route: POST /api/cron/sync-wallets
- * Authentication: `authenticateCronRequest(request)` via LOVABLE_CRON_SECRET Bearer token.
+ * Route: GET | POST /api/cron/sync-wallets
+ * Authentication: `authenticateCronRequest(request)` via LOVABLE_CRON_SECRET or CRON_SECRET Bearer token.
+ *
+ * Supports both Vercel Cron (invoked via GET) and external schedulers/webhooks (invoked via POST).
  */
 
 import { authenticateCronRequest } from "../integrations/supabase/cron-auth";
@@ -14,13 +16,13 @@ import {
 } from "./cron-worker.server";
 
 export async function handleCronSyncRequest(request: Request): Promise<Response> {
-  // 1. Enforce POST method
-  if (request.method !== "POST") {
-    return new Response(JSON.stringify({ error: "Method not allowed. Use POST." }), {
+  // 1. Enforce GET or POST method
+  if (request.method !== "POST" && request.method !== "GET") {
+    return new Response(JSON.stringify({ error: "Method not allowed. Use GET or POST." }), {
       status: 405,
       headers: {
         "content-type": "application/json; charset=utf-8",
-        allow: "POST",
+        allow: "GET, POST",
       },
     });
   }
@@ -41,6 +43,11 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
       limit = Math.min(parsed, MAX_CRON_WALLET_BATCH_LIMIT);
     }
   }
+
+  const startTime = Date.now();
+  console.info(
+    `[cron-sync] Scheduled run started at ${new Date(startTime).toISOString()} (method=${request.method}, limit=${limit})`,
+  );
 
   // 4. Initialize Supabase admin client and worker database provider
   let supabaseAdmin;
@@ -75,10 +82,16 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
       },
     );
 
+    const durationMs = Date.now() - startTime;
+    console.info(
+      `[cron-sync] Scheduled run completed in ${durationMs}ms: attempted=${summary.walletsAttempted}, succeeded=${summary.walletsSucceeded}, failed=${summary.walletsFailed}, inserted=${summary.totalInserted}, duplicates=${summary.totalDuplicates}, alertsEnqueued=${summary.alertsEnqueued}, alertsSent=${summary.alertsSent}`,
+    );
+
     return new Response(
       JSON.stringify({
         ok: true,
         summary,
+        durationMs,
         timestamp: new Date().toISOString(),
       }),
       {
@@ -87,7 +100,11 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
       },
     );
   } catch (err: unknown) {
-    console.error("Cron execution error:", err instanceof Error ? err.message : "unknown");
+    const durationMs = Date.now() - startTime;
+    console.error(
+      `[cron-sync] Scheduled run failed after ${durationMs}ms:`,
+      err instanceof Error ? err.message : "unknown",
+    );
     return new Response(
       JSON.stringify({ error: "Scheduled execution error. Check server logs." }),
       {
