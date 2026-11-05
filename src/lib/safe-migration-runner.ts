@@ -11,6 +11,10 @@ import {
 export const MIGRATION_ADVISORY_LOCK_KEY = 847291038; // 32-bit integer constant for pg_advisory_lock
 export const MIGRATION_LOCK_TIMEOUT_MS = 10000; // 10-second bounded timeout for advisory lock
 export const MIGRATION_LOCK_POLL_INTERVAL_MS = 100; // Poll every 100ms
+export const EXPECTED_PRODUCTION_PROJECT_REF = "jlocpfuhffavjrnqirnb";
+export const CONFIRMATION_PHRASE_PRODUCTION = "CONFIRM INITIALIZE PRODUCTION jlocpfuhffavjrnqirnb";
+
+export type TargetEnvironment = "staging" | "production";
 
 export interface MigrationHistoryRecord {
   sequence: number;
@@ -38,7 +42,18 @@ export interface TargetDatabaseIdentity {
   hasMigrationHistoryTable: boolean;
 }
 
+export interface BackupAttestation {
+  projectRef: string;
+  backupType: "PITR" | "LOGICAL";
+  recoveryWindowOrSnapshotTime: string;
+  operatorIdentity: string;
+  changeTicket: string;
+  attestedAt: number; // Unix timestamp in milliseconds
+}
+
 export interface TargetAllowListConfig {
+  environment?: TargetEnvironment;
+  projectRef?: string;
   allowedHosts?: readonly string[];
   allowedDatabases?: readonly string[];
   allowedUsers?: readonly string[];
@@ -55,6 +70,17 @@ export interface MigrationPlan {
   explanation: string;
 }
 
+export interface SchemaVerificationResult {
+  valid: boolean;
+  tableCount: number;
+  tablesVerified: string[];
+  policiesCount: number;
+  triggersCount: number;
+  functionsCount: number;
+  rlsAllEnabled: boolean;
+  errors: string[];
+}
+
 export interface MigrationExecutionResult {
   success: boolean;
   dryRun: boolean;
@@ -62,6 +88,7 @@ export interface MigrationExecutionResult {
   appliedCount: number;
   appliedFilenames: readonly string[];
   error?: string | undefined;
+  verification?: SchemaVerificationResult | undefined;
 }
 
 export const MIGRATION_HISTORY_TABLE_DDL = `
@@ -141,8 +168,11 @@ export function normalizeHost(host: string): string {
  * Validates target identity against strict allow-lists.
  *
  * SAFETY INVARIANTS:
- * 1. Client target host is normalized and verified against allowedHosts.
- * 2. Prohibited production references (e.g. jlocpfuhffavjrnqirnb) are strictly refused.
+ * 1. Environment Profiles:
+ *    - "staging" (default): strictly refuses any host or config referencing the production project ref (jlocpfuhffavjrnqirnb).
+ *    - "production": requires explicit environment="production", projectRef="jlocpfuhffavjrnqirnb", port=5432 (rejects pooler port 6543),
+ *      and matches against dedicated production allow-lists while refusing staging references.
+ * 2. Client target host is normalized and verified against allowedHosts.
  * 3. Server address (inet_server_addr()) is validated separately from hostnames.
  *    - Null serverAddr fails closed unless allowLocalSocket is explicitly enabled.
  *    - If allowedServerIps is configured, serverAddr must match.
@@ -151,7 +181,7 @@ export function normalizeHost(host: string): string {
  * NOTE ON PROJECT IDENTITY:
  * In managed cloud PostgreSQL (such as Supabase), PostgreSQL does not expose its
  * cloud project reference inside the database catalogue. Client-side hostname verification
- * and production disjointness checks are critical boundaries, but do not provide
+ * and environment disjointness checks are critical boundaries, but do not provide
  * cryptographic proof of the backend tenant.
  */
 export function validateTargetAllowList(
@@ -159,52 +189,21 @@ export function validateTargetAllowList(
   resolvedTarget: { host: string; port: number },
   config?: TargetAllowListConfig,
 ): { valid: boolean; reason?: string } {
-  const allowedHosts = (config?.allowedHosts ?? []).map(normalizeHost);
-  const allowedDbs = config?.allowedDatabases ?? [];
-  const allowedUsers = config?.allowedUsers ?? [];
-  const allowedIps = (config?.allowedServerIps ?? []).map((ip) => ip.trim());
-  const prohibitedHosts = (config?.prohibitedHosts ?? []).map(normalizeHost);
-
-  if (allowedHosts.length === 0 || allowedDbs.length === 0 || allowedUsers.length === 0) {
-    return {
-      valid: false,
-      reason:
-        "Target allow-list configuration is incomplete or missing. Required: CADELYT_STAGING_ALLOWED_HOSTS, CADELYT_STAGING_ALLOWED_DBNAMS, and CADELYT_STAGING_ALLOWED_USERS.",
-    };
-  }
-
-  const normTargetHost = normalizeHost(resolvedTarget.host);
-  const normTargetHostPort = `${normTargetHost}:${resolvedTarget.port}`;
-
-  // 1. Prohibited host / production disjointness check
-  // Strictly refuse any target matching known production references or prohibited endpoints
-  const isProhibited =
-    normTargetHost.includes("jlocpfuhffavjrnqirnb") ||
-    prohibitedHosts.some(
-      (p) =>
-        p === normTargetHost ||
-        p === normTargetHostPort ||
-        normTargetHost.includes(p) ||
-        (p.length > 5 && normTargetHost.endsWith(p)),
-    );
-
-  if (isProhibited) {
-    return {
-      valid: false,
-      reason: `Target host (${normTargetHostPort}) matches prohibited production endpoint. Refusing execution.`,
-    };
-  }
-
-  // 2. Validate client target host & port against allowedHosts
-  const hostMatched = allowedHosts.some(
-    (h) => h === normTargetHostPort || (h === normTargetHost && resolvedTarget.port === 5432),
+  // First run pre-connection checks on the client-side resolved target
+  const preCheck = validatePreConnectionTarget(
+    {
+      host: resolvedTarget.host,
+      port: resolvedTarget.port,
+      database: identity.databaseName,
+      user: identity.currentUser,
+    },
+    config,
   );
-  if (!hostMatched) {
-    return {
-      valid: false,
-      reason: `Target host (${normTargetHostPort}) is not permitted by allow-list.`,
-    };
+  if (!preCheck.valid) {
+    return preCheck;
   }
+
+  const allowedIps = (config?.allowedServerIps ?? []).map((ip) => ip.trim());
 
   // 3. Validate connected server address (inet_server_addr())
   if (identity.serverAddr === null) {
@@ -237,25 +236,967 @@ export function validateTargetAllowList(
     }
   }
 
-  // 4. Validate database name
-  const dbMatched = allowedDbs.includes(identity.databaseName);
-  if (!dbMatched) {
+  return { valid: true };
+}
+
+/**
+ * Validates connection target parameters locally BEFORE any socket or credential lookup.
+ * Reuses identical allow-list policy rules to ensure strict consistency.
+ */
+export function validatePreConnectionTarget(
+  target: { host: string; port: number; database: string; user: string },
+  config?: TargetAllowListConfig,
+): { valid: boolean; reason?: string } {
+  const env: TargetEnvironment = config?.environment ?? "staging";
+  const allowedHosts = (config?.allowedHosts ?? []).map(normalizeHost);
+  const allowedDbs = config?.allowedDatabases ?? [];
+  const allowedUsers = config?.allowedUsers ?? [];
+  const prohibitedHosts = (config?.prohibitedHosts ?? []).map(normalizeHost);
+
+  if (allowedHosts.length === 0 || allowedDbs.length === 0 || allowedUsers.length === 0) {
     return {
       valid: false,
-      reason: `Target database (${identity.databaseName}) is not permitted by allow-list.`,
+      reason:
+        env === "production"
+          ? "Production target allow-list configuration is incomplete or missing. Required: CADELYT_PRODUCTION_ALLOWED_HOSTS, CADELYT_PRODUCTION_ALLOWED_DBNAMS, and CADELYT_PRODUCTION_ALLOWED_USERS."
+          : "Target allow-list configuration is incomplete or missing. Required: CADELYT_STAGING_ALLOWED_HOSTS, CADELYT_STAGING_ALLOWED_DBNAMS, and CADELYT_STAGING_ALLOWED_USERS.",
     };
   }
 
-  // 5. Validate connected user/role
-  const userMatched = allowedUsers.includes(identity.currentUser);
+  const normTargetHost = normalizeHost(target.host);
+  const normTargetHostPort = `${normTargetHost}:${target.port}`;
+
+  if (env === "production") {
+    // === PRODUCTION ENVIRONMENT PROFILE ENFORCEMENT ===
+    if (config?.projectRef !== EXPECTED_PRODUCTION_PROJECT_REF) {
+      return {
+        valid: false,
+        reason: `Production profile requires projectRef '${EXPECTED_PRODUCTION_PROJECT_REF}', got '${config?.projectRef ?? "<undefined>"}'. Refusing execution.`,
+      };
+    }
+
+    // Direct port 5432 is strictly required for session-level advisory lock and DDL migration safety.
+    // Supabase transaction pooler port (6543) is strictly refused.
+    if (target.port !== 5432) {
+      return {
+        valid: false,
+        reason: `Production migrations must connect directly via session port 5432. Port ${target.port} (transaction pooler) is strictly prohibited.`,
+      };
+    }
+
+    // Production host must contain the expected project ref
+    if (!normTargetHost.includes(EXPECTED_PRODUCTION_PROJECT_REF)) {
+      return {
+        valid: false,
+        reason: `Target host (${normTargetHostPort}) does not contain the expected Production project reference (${EXPECTED_PRODUCTION_PROJECT_REF}).`,
+      };
+    }
+
+    // Refuse any prohibited host matches
+    const isProhibited = prohibitedHosts.some(
+      (p) =>
+        p === normTargetHost ||
+        p === normTargetHostPort ||
+        normTargetHost.includes(p) ||
+        (p.length > 5 && normTargetHost.endsWith(p)),
+    );
+    if (isProhibited) {
+      return {
+        valid: false,
+        reason: `Target host (${normTargetHostPort}) matches prohibited endpoint in Production mode. Refusing execution.`,
+      };
+    }
+  } else {
+    // === STAGING ENVIRONMENT PROFILE ENFORCEMENT ===
+    // Strictly refuse any target matching known production references or prohibited endpoints
+    const isProhibited =
+      normTargetHost.includes(EXPECTED_PRODUCTION_PROJECT_REF) ||
+      prohibitedHosts.some(
+        (p) =>
+          p === normTargetHost ||
+          p === normTargetHostPort ||
+          normTargetHost.includes(p) ||
+          (p.length > 5 && normTargetHost.endsWith(p)),
+      );
+
+    if (isProhibited) {
+      return {
+        valid: false,
+        reason: `Target host (${normTargetHostPort}) matches prohibited production endpoint. Refusing execution.`,
+      };
+    }
+  }
+
+  // Validate client target host & port against allowedHosts
+  const hostMatched = allowedHosts.some(
+    (h) => h === normTargetHostPort || (h === normTargetHost && target.port === 5432),
+  );
+  if (!hostMatched) {
+    return {
+      valid: false,
+      reason: `Target host (${normTargetHostPort}) is not permitted by allow-list.`,
+    };
+  }
+
+  // Validate target database name
+  const dbMatched = allowedDbs.includes(target.database);
+  if (!dbMatched) {
+    return {
+      valid: false,
+      reason: `Target database (${target.database}) is not permitted by allow-list.`,
+    };
+  }
+
+  // Validate target user/role.
+  // In Supabase session pooler, the login username may be "postgres.<project_ref>" while the
+  // PostgreSQL internal role is "postgres". We match either exact target user or role prefix before dot.
+  const userMatched =
+    allowedUsers.includes(target.user) ||
+    (target.user.includes(".") && allowedUsers.includes(target.user.split(".")[0]!));
   if (!userMatched) {
     return {
       valid: false,
-      reason: `Connected database role (${identity.currentUser}) is not permitted by allow-list.`,
+      reason: `Connected database role (${target.user}) is not permitted by allow-list.`,
     };
   }
 
   return { valid: true };
+}
+
+/**
+ * Validates backup attestation for Production execution.
+ * Enforces:
+ * 1. projectRef matches EXPECTED_PRODUCTION_PROJECT_REF
+ * 2. backupType is "PITR" or "LOGICAL"
+ * 3. recoveryWindowOrSnapshotTime is non-empty string
+ * 4. operatorIdentity and changeTicket are non-empty strings
+ * 5. Attestation timestamp is within the maximum freshness window (60 minutes).
+ */
+export const MAX_BACKUP_ATTESTATION_AGE_MS = 60 * 60 * 1000; // 60 minutes
+
+export function validateBackupAttestation(
+  attestation?: BackupAttestation,
+  currentTimeMs: number = Date.now(),
+): { valid: boolean; reason?: string } {
+  if (!attestation) {
+    return {
+      valid: false,
+      reason:
+        "Missing backup attestation. Production execution requires an explicit, verified backup attestation.",
+    };
+  }
+
+  if (attestation.projectRef !== EXPECTED_PRODUCTION_PROJECT_REF) {
+    return {
+      valid: false,
+      reason: `Backup attestation projectRef mismatch: expected '${EXPECTED_PRODUCTION_PROJECT_REF}', got '${attestation.projectRef}'.`,
+    };
+  }
+
+  if (attestation.backupType !== "PITR" && attestation.backupType !== "LOGICAL") {
+    return {
+      valid: false,
+      reason: `Invalid backupType '${attestation.backupType}'. Must be 'PITR' or 'LOGICAL'.`,
+    };
+  }
+
+  if (
+    !attestation.recoveryWindowOrSnapshotTime ||
+    attestation.recoveryWindowOrSnapshotTime.trim() === ""
+  ) {
+    return {
+      valid: false,
+      reason: "Backup attestation requires a valid non-empty recoveryWindowOrSnapshotTime.",
+    };
+  }
+
+  if (!attestation.operatorIdentity || attestation.operatorIdentity.trim() === "") {
+    return {
+      valid: false,
+      reason: "Backup attestation requires an identifiable operator identity.",
+    };
+  }
+
+  if (!attestation.changeTicket || attestation.changeTicket.trim() === "") {
+    return {
+      valid: false,
+      reason: "Backup attestation requires a change ticket reference.",
+    };
+  }
+
+  if (
+    typeof attestation.attestedAt !== "number" ||
+    Number.isNaN(attestation.attestedAt) ||
+    attestation.attestedAt <= 0
+  ) {
+    return {
+      valid: false,
+      reason: "Backup attestation timestamp is invalid or missing.",
+    };
+  }
+
+  const ageMs = currentTimeMs - attestation.attestedAt;
+  if (ageMs < -60000) {
+    return {
+      valid: false,
+      reason: `Backup attestation timestamp is in the future (${Math.round(ageMs / 1000)}s ahead).`,
+    };
+  }
+
+  if (ageMs > MAX_BACKUP_ATTESTATION_AGE_MS) {
+    return {
+      valid: false,
+      reason: `Backup attestation is stale: attested ${Math.round(ageMs / 60000)} minutes ago (maximum permitted freshness is 60 minutes). Re-attest backup readiness.`,
+    };
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Expected application tables created by migrations 0000-0012.
+ */
+export const EXPECTED_PUBLIC_TABLES = [
+  "plans",
+  "subscriptions",
+  "tracked_wallets",
+  "wallet_activity",
+  "invoices",
+  "billing_payment_signatures",
+  "telegram_link_tokens",
+  "telegram_links",
+  "telegram_alert_deliveries",
+] as const;
+
+/**
+ * Expected audit/ledger tables where write privileges must NOT be granted to public/anon/authenticated.
+ */
+export const AUDIT_TABLES_RESTRICTED_WRITES = [
+  "invoices",
+  "billing_payment_signatures",
+  "wallet_activity",
+  "telegram_alert_deliveries",
+] as const;
+
+/**
+ * Exact RLS Policy Definition expected across migrations 0000-0012.
+ */
+export interface ExpectedPolicyDefinition {
+  tablename: string;
+  policyname: string;
+  cmd: "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "ALL";
+  roles: readonly string[];
+  usingQual?: string;
+  withCheckQual?: string;
+}
+
+export const EXPECTED_RLS_POLICIES: readonly ExpectedPolicyDefinition[] = [
+  {
+    tablename: "plans",
+    policyname: "plans readable",
+    cmd: "SELECT",
+    roles: ["anon", "authenticated"],
+    usingQual: "true",
+  },
+  {
+    tablename: "subscriptions",
+    policyname: "own subscription",
+    cmd: "SELECT",
+    roles: ["authenticated"],
+    usingQual: "(auth.uid() = user_id)",
+  },
+  {
+    tablename: "tracked_wallets",
+    policyname: "own wallets select",
+    cmd: "SELECT",
+    roles: ["authenticated"],
+    usingQual: "(auth.uid() = user_id)",
+  },
+  {
+    tablename: "tracked_wallets",
+    policyname: "own wallets insert",
+    cmd: "INSERT",
+    roles: ["authenticated"],
+    withCheckQual: "(auth.uid() = user_id)",
+  },
+  {
+    tablename: "tracked_wallets",
+    policyname: "own wallets update",
+    cmd: "UPDATE",
+    roles: ["authenticated"],
+    usingQual: "(auth.uid() = user_id)",
+    withCheckQual: "(auth.uid() = user_id)",
+  },
+  {
+    tablename: "tracked_wallets",
+    policyname: "own wallets delete",
+    cmd: "DELETE",
+    roles: ["authenticated"],
+    usingQual: "(auth.uid() = user_id)",
+  },
+  {
+    tablename: "wallet_activity",
+    policyname: "own activity select",
+    cmd: "SELECT",
+    roles: ["authenticated"],
+    usingQual: "(auth.uid() = user_id)",
+  },
+  {
+    tablename: "wallet_activity",
+    policyname: "own activity insert",
+    cmd: "INSERT",
+    roles: ["authenticated"],
+    withCheckQual:
+      "((auth.uid() = user_id) AND (EXISTS (SELECT 1 FROM public.tracked_wallets w WHERE ((w.id = wallet_activity.wallet_id) AND (w.user_id = auth.uid())))))",
+  },
+  {
+    tablename: "invoices",
+    policyname: "own invoices select",
+    cmd: "SELECT",
+    roles: ["authenticated"],
+    usingQual: "(auth.uid() = user_id)",
+  },
+  {
+    tablename: "invoices",
+    policyname: "no client insert invoices",
+    cmd: "INSERT",
+    roles: ["authenticated"],
+    withCheckQual: "false",
+  },
+  {
+    tablename: "invoices",
+    policyname: "no client update invoices",
+    cmd: "UPDATE",
+    roles: ["authenticated"],
+    usingQual: "false",
+  },
+  {
+    tablename: "invoices",
+    policyname: "no client delete invoices",
+    cmd: "DELETE",
+    roles: ["authenticated"],
+    usingQual: "false",
+  },
+  {
+    tablename: "telegram_links",
+    policyname: "own telegram link select",
+    cmd: "SELECT",
+    roles: ["authenticated"],
+    usingQual: "(auth.uid() = user_id)",
+  },
+  {
+    tablename: "telegram_links",
+    policyname: "no client write telegram links",
+    cmd: "INSERT",
+    roles: ["authenticated"],
+    withCheckQual: "false",
+  },
+  {
+    tablename: "telegram_alert_deliveries",
+    policyname: "own telegram alert deliveries select",
+    cmd: "SELECT",
+    roles: ["authenticated"],
+    usingQual: "(auth.uid() = user_id)",
+  },
+  {
+    tablename: "telegram_alert_deliveries",
+    policyname: "no client write telegram alert deliveries",
+    cmd: "INSERT",
+    roles: ["authenticated"],
+    withCheckQual: "false",
+  },
+];
+
+/**
+ * Exact Trigger Definition expected across migrations 0000-0012.
+ */
+export interface ExpectedTriggerDefinition {
+  triggerName: string;
+  tableName: string;
+  functionName: string;
+}
+
+export const EXPECTED_TRIGGERS: readonly ExpectedTriggerDefinition[] = [
+  {
+    triggerName: "tracked_wallets_limit",
+    tableName: "tracked_wallets",
+    functionName: "enforce_wallet_limit",
+  },
+  {
+    triggerName: "tracked_wallets_touch",
+    tableName: "tracked_wallets",
+    functionName: "touch_updated_at",
+  },
+  {
+    triggerName: "wallet_activity_owner",
+    tableName: "wallet_activity",
+    functionName: "wallet_activity_set_owner",
+  },
+  {
+    triggerName: "invoices_touch",
+    tableName: "invoices",
+    functionName: "touch_updated_at",
+  },
+];
+
+/**
+ * Exact Security-Critical Functions expected across migrations 0000-0012.
+ */
+export interface ExpectedFunctionDefinition {
+  name: string;
+  isSecurityDefiner: boolean;
+  expectedSearchPath: string; // e.g. "public" or "pg_catalog" or "pg_catalog, pg_temp"
+  allowedExecuteRoles: readonly string[]; // exact roles granted execute, e.g. ['service_role']
+}
+
+export const EXPECTED_SECURITY_FUNCTIONS: readonly ExpectedFunctionDefinition[] = [
+  {
+    name: "current_wallet_limit",
+    isSecurityDefiner: true,
+    expectedSearchPath: "public",
+    allowedExecuteRoles: ["authenticated", "service_role", "postgres"],
+  },
+  {
+    name: "user_wallet_limit",
+    isSecurityDefiner: true,
+    expectedSearchPath: "public",
+    allowedExecuteRoles: ["authenticated", "service_role", "postgres"],
+  },
+  {
+    name: "service_user_wallet_limit",
+    isSecurityDefiner: true,
+    expectedSearchPath: "public",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "enforce_wallet_limit",
+    isSecurityDefiner: true,
+    expectedSearchPath: "public",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "wallet_activity_set_owner",
+    isSecurityDefiner: true,
+    expectedSearchPath: "pg_catalog",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "is_trusted_writer_session",
+    isSecurityDefiner: false,
+    expectedSearchPath: "pg_catalog",
+    allowedExecuteRoles: ["authenticated", "service_role", "postgres"],
+  },
+  {
+    name: "touch_updated_at",
+    isSecurityDefiner: false,
+    expectedSearchPath: "public",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "billing_apply_invoice_payment",
+    isSecurityDefiner: true,
+    expectedSearchPath: "pg_catalog, pg_temp",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "telegram_consume_link_token",
+    isSecurityDefiner: true,
+    expectedSearchPath: "pg_catalog, pg_temp",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "telegram_consume_and_link",
+    isSecurityDefiner: true,
+    expectedSearchPath: "pg_catalog, pg_temp",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "telegram_claim_pending_alerts",
+    isSecurityDefiner: true,
+    expectedSearchPath: "pg_catalog, pg_temp",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "telegram_claim_fenced_alerts",
+    isSecurityDefiner: true,
+    expectedSearchPath: "pg_catalog, pg_temp",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "telegram_mark_alert_delivered",
+    isSecurityDefiner: true,
+    expectedSearchPath: "pg_catalog, pg_temp",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "telegram_mark_alert_failed",
+    isSecurityDefiner: true,
+    expectedSearchPath: "pg_catalog, pg_temp",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "telegram_release_claimed_alert",
+    isSecurityDefiner: true,
+    expectedSearchPath: "pg_catalog, pg_temp",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "telegram_reconcile_outbox_alerts",
+    isSecurityDefiner: true,
+    expectedSearchPath: "pg_catalog, pg_temp",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+];
+
+/**
+ * Exact Index Definition expected across migrations 0000-0012.
+ */
+export interface ExpectedIndexDefinition {
+  indexName: string;
+  tableName: string;
+  isUnique: boolean;
+  definitionPattern: RegExp;
+}
+
+export const EXPECTED_INDEX_DEFINITIONS: readonly ExpectedIndexDefinition[] = [
+  {
+    indexName: "wallet_activity_wallet_time_idx",
+    tableName: "wallet_activity",
+    isUnique: false,
+    definitionPattern: /CREATE\s+INDEX\s+wallet_activity_wallet_time_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(wallet_id,\s*block_time\s+DESC\s+NULLS\s+LAST\)/i,
+  },
+  {
+    indexName: "wallet_activity_user_time_idx",
+    tableName: "wallet_activity",
+    isUnique: false,
+    definitionPattern: /CREATE\s+INDEX\s+wallet_activity_user_time_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(user_id,\s*block_time\s+DESC\s+NULLS\s+LAST\)/i,
+  },
+  {
+    indexName: "wallet_activity_signature_idx",
+    tableName: "wallet_activity",
+    isUnique: false,
+    definitionPattern: /CREATE\s+INDEX\s+wallet_activity_signature_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(signature\)/i,
+  },
+  {
+    indexName: "wallet_activity_repair_candidates_idx",
+    tableName: "wallet_activity",
+    isUnique: false,
+    definitionPattern: /CREATE\s+INDEX\s+wallet_activity_repair_candidates_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(wallet_id,\s*block_time\s+DESC\s+NULLS\s+LAST\)\s+WHERE\s+\(\(status\s*=\s*'unknown'::text\)\s+AND\s+\(fee_lamports\s+IS\s+NULL\)\s+AND\s+\(attempts\s*<\s*3\)\)/i,
+  },
+  {
+    indexName: "invoices_user_id_idx",
+    tableName: "invoices",
+    isUnique: false,
+    definitionPattern: /CREATE\s+INDEX\s+invoices_user_id_idx\s+ON\s+public\.invoices\s+USING\s+btree\s+\(user_id\)/i,
+  },
+  {
+    indexName: "invoices_status_idx",
+    tableName: "invoices",
+    isUnique: false,
+    definitionPattern: /CREATE\s+INDEX\s+invoices_status_idx\s+ON\s+public\.invoices\s+USING\s+btree\s+\(status\)/i,
+  },
+  {
+    indexName: "invoices_signature_idx",
+    tableName: "invoices",
+    isUnique: false,
+    definitionPattern: /CREATE\s+INDEX\s+invoices_signature_idx\s+ON\s+public\.invoices\s+USING\s+btree\s+\(payment_signature\)/i,
+  },
+  {
+    indexName: "billing_payment_signatures_user_idx",
+    tableName: "billing_payment_signatures",
+    isUnique: false,
+    definitionPattern: /CREATE\s+INDEX\s+billing_payment_signatures_user_idx\s+ON\s+public\.billing_payment_signatures\s+USING\s+btree\s+\(user_id\)/i,
+  },
+  {
+    indexName: "telegram_link_tokens_user_idx",
+    tableName: "telegram_link_tokens",
+    isUnique: false,
+    definitionPattern: /CREATE\s+INDEX\s+telegram_link_tokens_user_idx\s+ON\s+public\.telegram_link_tokens\s+USING\s+btree\s+\(user_id\)/i,
+  },
+  {
+    indexName: "telegram_alert_deliveries_claim_idx",
+    tableName: "telegram_alert_deliveries",
+    isUnique: false,
+    definitionPattern: /CREATE\s+INDEX\s+telegram_alert_deliveries_claim_idx\s+ON\s+public\.telegram_alert_deliveries\s+USING\s+btree\s+\(user_id,\s*wallet_id,\s*status,\s*attempts\)/i,
+  },
+];
+
+/**
+ * Expected custom indexes across migrations 0000-0012.
+ */
+export const EXPECTED_INDEX_NAMES = EXPECTED_INDEX_DEFINITIONS.map((i) => i.indexName);
+
+/**
+ * Normalizes SQL expressions by removing outermost redundant parentheses and normalizing whitespace and casing.
+ */
+export function normalizeSqlExpression(expr?: string | null): string {
+  if (!expr) return "";
+  let clean = expr.trim().replace(/\s+/g, " ");
+
+  // Normalize casing of SQL keywords commonly rendered differently
+  clean = clean
+    .replace(/\bselect\b/gi, "SELECT")
+    .replace(/\bfrom\b/gi, "FROM")
+    .replace(/\bwhere\b/gi, "WHERE")
+    .replace(/\band\b/gi, "AND")
+    .replace(/\bor\b/gi, "OR")
+    .replace(/\bexists\b/gi, "EXISTS");
+
+  // Remove schema qualifier prefixes from public table references if PostgreSQL omits or adds them
+  clean = clean.replace(/public\.tracked_wallets/g, "tracked_wallets");
+  clean = clean.replace(/public\.wallet_activity/g, "wallet_activity");
+
+  // Strip outer parens repeatedly if balanced
+  while (clean.startsWith("(") && clean.endsWith(")")) {
+    let depth = 0;
+    let balanced = true;
+    for (let i = 0; i < clean.length - 1; i++) {
+      if (clean[i] === "(") depth++;
+      else if (clean[i] === ")") depth--;
+      if (depth === 0) {
+        balanced = false;
+        break;
+      }
+    }
+    if (balanced) {
+      clean = clean.slice(1, -1).trim();
+    } else {
+      break;
+    }
+  }
+
+  // Also normalize whitespace inside subqueries: e.g. EXISTS ( SELECT -> EXISTS (SELECT
+  clean = clean.replace(/EXISTS\s*\(\s*SELECT/gi, "EXISTS (SELECT");
+  clean = clean.replace(/\(\(([a-z0-9_.]+\s*=\s*[a-z0-9_.]+)\)\)/gi, "($1)");
+
+  return clean;
+}
+
+/**
+ * Verifies post-migration schema invariants on the dedicated session:
+ * 1. Exactly 9 application tables exist in 'public'.
+ * 2. History table 'cadelyt_meta.migration_history' exists and has exactly 13 records matching the manifest.
+ * 3. Row-level security (RLS) is ENABLED on all 9 public tables.
+ * 4. Audit tables have no INSERT/UPDATE/DELETE grants to 'anon' or 'authenticated'.
+ * 5. Exact RLS policy set: policy names, table, cmd, roles, USING, WITH CHECK.
+ * 6. Exact Triggers: trigger names, target tables, trigger functions.
+ * 7. Exact Security Functions: security definer flag, search_path, and EXECUTE grants.
+ * 8. Exact Indexes: verifies critical performance and uniqueness indexes exist.
+ */
+export async function verifyPostMigrationSchema(
+  session: postgres.Sql,
+  manifest: readonly MigrationManifestEntry[] = MIGRATION_MANIFEST,
+): Promise<SchemaVerificationResult> {
+  const errors: string[] = [];
+
+  // 1. Check public tables
+  const publicTableRows = await session<{ tablename: string }[]>`
+    SELECT tablename FROM pg_tables WHERE schemaname = 'public';
+  `;
+  const foundPublicTables = new Set(publicTableRows.map((r) => r.tablename));
+  const verifiedTables: string[] = [];
+
+  for (const expectedTable of EXPECTED_PUBLIC_TABLES) {
+    if (!foundPublicTables.has(expectedTable)) {
+      errors.push(`Missing expected public table: '${expectedTable}'`);
+    } else {
+      verifiedTables.push(expectedTable);
+    }
+  }
+
+  // 2. Check cadelyt_meta.migration_history
+  const historyTableRows = await session<{ count: string }[]>`
+    SELECT count(*)::text AS count FROM cadelyt_meta.migration_history;
+  `;
+  const historyCount = parseInt(historyTableRows[0]?.count ?? "0", 10);
+  if (historyCount !== manifest.length) {
+    errors.push(
+      `Migration history record count mismatch: expected ${manifest.length}, got ${historyCount}`,
+    );
+  }
+
+  // 3. Verify Row Level Security on all 9 application tables
+  const rlsRows = await session<{ tablename: string; rowsecurity: boolean }[]>`
+    SELECT tablename, rowsecurity
+    FROM pg_tables
+    WHERE schemaname = 'public';
+  `;
+  const rlsMap = new Map(rlsRows.map((r) => [r.tablename, r.rowsecurity]));
+  let rlsAllEnabled = true;
+
+  for (const table of EXPECTED_PUBLIC_TABLES) {
+    const isRls = rlsMap.get(table);
+    if (isRls !== true) {
+      rlsAllEnabled = false;
+      errors.push(`Row Level Security (RLS) is NOT enabled on table 'public.${table}'`);
+    }
+  }
+
+  // 4. Exact RLS Policy Verification
+  const policyRows = await session<
+    {
+      tablename: string;
+      policyname: string;
+      cmd: string;
+      roles: string[];
+      qual: string | null;
+      with_check: string | null;
+    }[]
+  >`
+    SELECT
+      tablename,
+      policyname,
+      cmd,
+      roles,
+      qual,
+      with_check
+    FROM pg_policies
+    WHERE schemaname = 'public';
+  `;
+
+  // Check that all expected policies exist with matching attributes
+  const foundPolicyKeys = new Set<string>();
+  for (const p of policyRows) {
+    const key = `${p.tablename}.${p.policyname}`;
+    if (foundPolicyKeys.has(key)) {
+      errors.push(`Duplicate RLS policy detected: '${p.policyname}' on table 'public.${p.tablename}'`);
+    }
+    foundPolicyKeys.add(key);
+  }
+
+  for (const exp of EXPECTED_RLS_POLICIES) {
+    const matched = policyRows.find(
+      (p) => p.tablename === exp.tablename && p.policyname === exp.policyname,
+    );
+    if (!matched) {
+      errors.push(`Missing expected RLS policy: '${exp.policyname}' on table 'public.${exp.tablename}'`);
+      continue;
+    }
+
+    if (matched.cmd !== exp.cmd) {
+      errors.push(
+        `RLS policy '${exp.policyname}' on 'public.${exp.tablename}' command mismatch: expected ${exp.cmd}, got ${matched.cmd}`,
+      );
+    }
+
+    const normActualRoles = (matched.roles || []).map((r) => r.trim()).sort();
+    const normExpRoles = [...exp.roles].map((r) => r.trim()).sort();
+    if (JSON.stringify(normActualRoles) !== JSON.stringify(normExpRoles)) {
+      errors.push(
+        `RLS policy '${exp.policyname}' on 'public.${exp.tablename}' roles mismatch: expected [${normExpRoles.join(", ")}], got [${normActualRoles.join(", ")}]`,
+      );
+    }
+
+    if (exp.usingQual) {
+      const expNorm = normalizeSqlExpression(exp.usingQual);
+      const actualNorm = normalizeSqlExpression(matched.qual);
+      if (expNorm !== actualNorm) {
+        errors.push(
+          `RLS policy '${exp.policyname}' on 'public.${exp.tablename}' USING expression mismatch: expected '${exp.usingQual}', got '${matched.qual ?? ""}'`,
+        );
+      }
+    }
+
+    if (exp.withCheckQual) {
+      const expNorm = normalizeSqlExpression(exp.withCheckQual);
+      const actualNorm = normalizeSqlExpression(matched.with_check);
+      if (expNorm !== actualNorm) {
+        errors.push(
+          `RLS policy '${exp.policyname}' on 'public.${exp.tablename}' WITH CHECK expression mismatch: expected '${exp.withCheckQual}', got '${matched.with_check ?? ""}'`,
+        );
+      }
+    }
+  }
+
+  // Reject unexpected public policies
+  const expectedPolicyKeys = new Set(EXPECTED_RLS_POLICIES.map((e) => `${e.tablename}.${e.policyname}`));
+  for (const p of policyRows) {
+    const key = `${p.tablename}.${p.policyname}`;
+    if (!expectedPolicyKeys.has(key)) {
+      errors.push(`Unexpected RLS policy detected in 'public': '${p.policyname}' on table '${p.tablename}'`);
+    }
+  }
+
+  // 5. Exact Triggers Verification
+  const triggerRows = await session<
+    {
+      trigger_name: string;
+      event_object_table: string;
+      action_statement: string;
+    }[]
+  >`
+    SELECT
+      trigger_name,
+      event_object_table,
+      action_statement
+    FROM information_schema.triggers
+    WHERE trigger_schema = 'public';
+  `;
+
+  for (const expTrig of EXPECTED_TRIGGERS) {
+    const matched = triggerRows.find(
+      (t) =>
+        t.trigger_name === expTrig.triggerName &&
+        t.event_object_table === expTrig.tableName,
+    );
+    if (!matched) {
+      errors.push(
+        `Missing expected trigger: '${expTrig.triggerName}' on table 'public.${expTrig.tableName}'`,
+      );
+    } else if (!matched.action_statement.includes(expTrig.functionName)) {
+      errors.push(
+        `Trigger '${expTrig.triggerName}' action statement does not execute expected function '${expTrig.functionName}': '${matched.action_statement}'`,
+      );
+    }
+  }
+
+  // 6. Verify audit table write restrictions (no INSERT/UPDATE/DELETE for anon/authenticated, except wallet_activity allows INSERT for authenticated with RLS)
+  const auditPrivileges = await session<
+    { table_name: string; grantee: string; privilege_type: string }[]
+  >`
+    SELECT table_name, grantee, privilege_type
+    FROM information_schema.table_privileges
+    WHERE table_schema = 'public'
+      AND table_name = ANY(${AUDIT_TABLES_RESTRICTED_WRITES as unknown as string[]})
+      AND grantee IN ('anon', 'authenticated')
+      AND (
+        (table_name = 'wallet_activity' AND (privilege_type IN ('UPDATE', 'DELETE') OR grantee = 'anon'))
+        OR (table_name != 'wallet_activity' AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE'))
+      );
+  `;
+  if (auditPrivileges.length > 0) {
+    for (const p of auditPrivileges) {
+      errors.push(
+        `Unauthorized write privilege '${p.privilege_type}' granted to '${p.grantee}' on audit table 'public.${p.table_name}'`,
+      );
+    }
+  }
+
+  // 7. Exact Security Functions Verification (SECURITY DEFINER, search_path, and EXECUTE grants)
+  const funcRows = await session<
+    {
+      proname: string;
+      prosecdef: boolean;
+      proconfig: string[] | null;
+      proacl: string[] | null;
+    }[]
+  >`
+    SELECT
+      p.proname,
+      p.prosecdef,
+      p.proconfig,
+      p.proacl::text[] AS proacl
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public';
+  `;
+
+  for (const expFunc of EXPECTED_SECURITY_FUNCTIONS) {
+    const matched = funcRows.find((f) => f.proname === expFunc.name);
+    if (!matched) {
+      errors.push(`Missing expected function: 'public.${expFunc.name}'`);
+      continue;
+    }
+
+    if (matched.prosecdef !== expFunc.isSecurityDefiner) {
+      errors.push(
+        `Function 'public.${expFunc.name}' SECURITY DEFINER mismatch: expected ${expFunc.isSecurityDefiner}, got ${matched.prosecdef}`,
+      );
+    }
+
+    // Verify search_path in proconfig (e.g. "search_path=public" or "search_path=pg_catalog")
+    const searchPathConfig = (matched.proconfig || []).find((c) =>
+      c.toLowerCase().startsWith("search_path="),
+    );
+    if (!searchPathConfig) {
+      errors.push(
+        `Function 'public.${expFunc.name}' has no search_path configuration (expected '${expFunc.expectedSearchPath}')`,
+      );
+    } else {
+      const actualPath = searchPathConfig.slice("search_path=".length).trim();
+      const normExp = expFunc.expectedSearchPath.replace(/\s+/g, "");
+      const normAct = actualPath.replace(/\s+/g, "");
+      if (normExp !== normAct) {
+        errors.push(
+          `Function 'public.${expFunc.name}' search_path mismatch: expected '${expFunc.expectedSearchPath}', got '${actualPath}'`,
+        );
+      }
+    }
+
+    // Verify EXECUTE ACL: PUBLIC / anon must NOT have execute unless explicitly permitted
+    if (matched.proacl) {
+      for (const acl of matched.proacl) {
+        // PostgreSQL ACL format: grantee=privileges/grantor. If grantee is empty before '=', it is PUBLIC.
+        if (acl.startsWith("=X/") || acl.startsWith("=X") || acl.startsWith("=ALL/")) {
+          errors.push(
+            `Function 'public.${expFunc.name}' grants default EXECUTE privileges to PUBLIC (${acl}). Must be revoked.`,
+          );
+        }
+        if (
+          !expFunc.allowedExecuteRoles.includes("anon") &&
+          (acl.startsWith("anon=X/") || acl.startsWith("anon=X"))
+        ) {
+          errors.push(
+            `Function 'public.${expFunc.name}' grants unauthorized EXECUTE privileges to 'anon' (${acl}).`,
+          );
+        }
+        if (
+          !expFunc.allowedExecuteRoles.includes("authenticated") &&
+          (acl.startsWith("authenticated=X/") || acl.startsWith("authenticated=X"))
+        ) {
+          errors.push(
+            `Function 'public.${expFunc.name}' grants unauthorized EXECUTE privileges to 'authenticated' (${acl}).`,
+          );
+        }
+      }
+    }
+  }
+
+  // 8. Exact Index Verification (Names, Tables, and Structural Definitions)
+  const indexRows = await session<
+    {
+      indexname: string;
+      tablename: string;
+      indexdef: string;
+    }[]
+  >`
+    SELECT indexname, tablename, indexdef
+    FROM pg_indexes
+    WHERE schemaname = 'public';
+  `;
+  const foundIndexMap = new Map(indexRows.map((i) => [i.indexname, i]));
+
+  for (const expIndex of EXPECTED_INDEX_DEFINITIONS) {
+    const actual = foundIndexMap.get(expIndex.indexName);
+    if (!actual) {
+      errors.push(`Missing expected index: '${expIndex.indexName}' on 'public' schema.`);
+      continue;
+    }
+
+    if (actual.tablename !== expIndex.tableName) {
+      errors.push(
+        `Index '${expIndex.indexName}' table mismatch: expected 'public.${expIndex.tableName}', got 'public.${actual.tablename}'`,
+      );
+    }
+
+    const normDef = actual.indexdef.replace(/\s+/g, " ");
+    if (!expIndex.definitionPattern.test(normDef)) {
+      errors.push(
+        `Index '${expIndex.indexName}' definition mismatch: actual definition '${normDef}' does not match expected pattern`,
+      );
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    tableCount: foundPublicTables.size,
+    tablesVerified: verifiedTables,
+    policiesCount: policyRows.length,
+    triggersCount: triggerRows.length,
+    functionsCount: funcRows.length,
+    rlsAllEnabled,
+    errors,
+  };
 }
 
 /**
@@ -440,15 +1381,41 @@ export async function executeMigrations(
     manifest?: readonly MigrationManifestEntry[];
     skipDirectoryAudit?: boolean;
     targetConfig?: {
+      environment?: TargetEnvironment;
+      backupAttestation?: BackupAttestation;
       resolvedTarget?: { host: string; port: number };
       allowList?: TargetAllowListConfig;
       bypassAllowListForTesting?: boolean;
+      bypassBackupAttestationForTesting?: boolean;
       lockTimeoutMs?: number;
     };
   },
 ): Promise<MigrationExecutionResult> {
   const migrationsDir = options.migrationsDir ?? resolve(process.cwd(), "drizzle/migrations");
   const manifest = options.manifest ?? MIGRATION_MANIFEST;
+  const env: TargetEnvironment =
+    options.targetConfig?.environment ?? options.targetConfig?.allowList?.environment ?? "staging";
+
+  // In production mode, validate backup attestation upfront
+  if (env === "production" && !options.targetConfig?.bypassBackupAttestationForTesting) {
+    const backupCheck = validateBackupAttestation(options.targetConfig?.backupAttestation);
+    if (!backupCheck.valid) {
+      return {
+        success: false,
+        dryRun: options.dryRun,
+        plan: {
+          classification: "S4_UNKNOWN_OR_INCONSISTENT",
+          targetIdentity: await inspectDatabaseIdentity(sql),
+          alreadyApplied: [],
+          pendingMigrations: [],
+          explanation: `Production backup attestation failed: ${backupCheck.reason}`,
+        },
+        appliedCount: 0,
+        appliedFilenames: [],
+        error: `Production backup attestation refused:\n${backupCheck.reason}`,
+      };
+    }
+  }
 
   // 1. Audit disk files first unless explicitly skipped (e.g. testing a slice of manifest)
   if (!options.skipDirectoryAudit) {
@@ -627,8 +1594,10 @@ export async function executeMigrations(
 
       // Execute migration and record history ATOMICALLY on the reserved session
       await session.unsafe("BEGIN;");
+      let ddlSucceeded = false;
       try {
         await session.unsafe(sqlContent);
+        ddlSucceeded = true;
 
         const durationMs = Date.now() - startTime;
         await session`
@@ -647,15 +1616,119 @@ export async function executeMigrations(
           );
         `;
         await session.unsafe("COMMIT;");
-      } catch (migrationErr) {
-        await session.unsafe("ROLLBACK;").catch(() => {});
-        throw migrationErr;
+      } catch (migrationErr: any) {
+        if (!ddlSucceeded) {
+          // Failure occurred during DDL execution prior to history insertion/COMMIT
+          await session.unsafe("ROLLBACK;").catch(() => {});
+          throw migrationErr;
+        }
+
+        // DDL succeeded, but error occurred during history insert or COMMIT.
+        // This is an ambiguous commit outcome (network disconnect, connection reset, or backend timeout).
+        // Under SEC-FIND-02 & REMED-02:
+        // 1. We do NOT automatically retry, and we do NOT assume rollback.
+        // 2. We never assume the old session's advisory lock remains held after disconnect.
+        // 3. We reconnect with a fresh connection to the validated target and revalidate database identity.
+        // 4. We MUST acquire the advisory lock on the fresh recovery session using bounded polling before inspecting history.
+        // 5. If lock acquisition fails, we abort immediately.
+        // 6. We check cadelyt_meta.migration_history for entry.filename and entry.sha256.
+        // 7. We release the recovery lock and session safely in finally.
+        const recoverySql = sql;
+        try {
+          const recoverySession = await recoverySql.reserve();
+          let recoveryLockAcquired = false;
+          try {
+            // Revalidate database identity on recovery session
+            const recIdentity = await inspectDatabaseIdentity(recoverySession);
+            if (!options.targetConfig?.bypassAllowListForTesting) {
+              const recAllow = validateTargetAllowList(
+                recIdentity,
+                options.targetConfig?.resolvedTarget ?? { host: "127.0.0.1", port: 5432 },
+                options.targetConfig?.allowList,
+              );
+              if (!recAllow.valid) {
+                throw new Error(
+                  `Ambiguous COMMIT recovery target validation failed: ${recAllow.reason}`,
+                );
+              }
+            }
+
+            // Acquire advisory lock on the fresh recovery session
+            const recLockTimeoutMs = options.targetConfig?.lockTimeoutMs ?? MIGRATION_LOCK_TIMEOUT_MS;
+            const recLockDeadline = Date.now() + recLockTimeoutMs;
+            while (!recoveryLockAcquired) {
+              const lockRes = await recoverySession<{ acquired: boolean }[]>`
+                SELECT pg_try_advisory_lock(${MIGRATION_ADVISORY_LOCK_KEY}) AS acquired;
+              `;
+              if (lockRes[0]?.acquired) {
+                recoveryLockAcquired = true;
+                break;
+              }
+              if (Date.now() >= recLockDeadline) {
+                throw new Error(
+                  `Ambiguous COMMIT recovery failed to re-acquire PostgreSQL advisory lock (${MIGRATION_ADVISORY_LOCK_KEY}) within ${recLockTimeoutMs}ms. Unresolved commit outcome. Operator intervention required.`,
+                );
+              }
+              await new Promise((r) => setTimeout(r, MIGRATION_LOCK_POLL_INTERVAL_MS));
+            }
+
+            // Check cadelyt_meta.migration_history under the protected recovery session
+            const histRows = await recoverySession<
+              { sequence: number; filename: string; sha256: string }[]
+            >`
+              SELECT sequence, filename, sha256
+              FROM cadelyt_meta.migration_history
+              WHERE filename = ${entry.filename};
+            `;
+
+            if (histRows.length > 0) {
+              const rec = histRows[0];
+              if (rec?.sha256 === entry.sha256 && rec?.sequence === entry.sequence) {
+                // Transaction actually committed before connection drop!
+                appliedFilenames.push(entry.filename);
+                // The current reserved session is broken, so stop migration run and fail closed with state explanation
+                throw new Error(
+                  `Ambiguous COMMIT resolved: migration '${entry.filename}' was successfully committed to database history before disconnect. Execution halted safely without retry. Resume runner to continue remaining pending migrations.`,
+                );
+              } else {
+                throw new Error(
+                  `Ambiguous COMMIT recovery detected corrupted history record for '${entry.filename}': recorded hash '${rec?.sha256}' != expected '${entry.sha256}'. Refusing execution.`,
+                );
+              }
+            } else {
+              // Record absent. Transaction rolled back or is uncommitted.
+              throw new Error(
+                `Ambiguous COMMIT outcome: COMMIT failed and migration '${entry.filename}' is absent from migration_history. OUTCOME_UNKNOWN — no automatic retry permitted. Operator intervention required.`,
+              );
+            }
+          } finally {
+            if (recoveryLockAcquired) {
+              await recoverySession`SELECT pg_advisory_unlock(${MIGRATION_ADVISORY_LOCK_KEY});`.catch(() => {});
+            }
+            recoverySession.release();
+          }
+        } catch (recoveryErr: any) {
+          throw recoveryErr;
+        }
       }
 
       appliedFilenames.push(entry.filename);
     }
 
-    // Request PostgREST schema cache reload on reserved session
+    // 8b. Post-migration verification engine:
+    // If all manifest migrations are now applied, run comprehensive verification
+    let schemaVerification: SchemaVerificationResult | undefined;
+    const postPlan = await planMigrations(session, manifest);
+    if (postPlan.classification === "S3_MIGRATED") {
+      schemaVerification = await verifyPostMigrationSchema(session, manifest);
+      if (!schemaVerification.valid) {
+        throw new Error(
+          `Post-migration schema verification failed:\n${schemaVerification.errors.join("\n")}`,
+        );
+      }
+    }
+
+    // 8c. Request PostgREST schema cache reload on reserved session ONLY after verification passes
     try {
       await session`NOTIFY pgrst, 'reload schema';`;
     } catch {
@@ -668,6 +1741,7 @@ export async function executeMigrations(
       plan,
       appliedCount: appliedFilenames.length,
       appliedFilenames,
+      verification: schemaVerification,
     };
   } finally {
     // 9. Guaranteed release of advisory lock and return of physical connection to pool

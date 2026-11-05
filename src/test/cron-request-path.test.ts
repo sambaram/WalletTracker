@@ -3,7 +3,20 @@ import { handleCronSyncRequest } from "@/lib/cron-endpoint.server";
 import { executeScheduledMonitoringRun, type CronWorkerDb } from "@/lib/cron-worker.server";
 import { createSupabaseOutboxDb } from "@/lib/telegram-outbox.server";
 
-describe("P0 Full Cron Request Path Verification Matrix (Cases 1-8)", () => {
+/**
+ * CRON REQUEST PATH VERIFICATION MATRIX (Cases 1-8)
+ *
+ * TEST ACCURACY & CLASSIFICATION DISCLOSURE:
+ * - Cases 1, 2, 4, 5, 6, 7, 8 are UNIT & APPLICATION CONTRACT tests using in-memory mocks
+ *   to verify request routing, timing-safe authentication, bounded batch processing,
+ *   idempotent deduplication, RPC error resilience, and optimistic lease fencing.
+ * - Case 3 is a GATEWAY CONTRACT SIMULATION modeling the exact HTTP 302/401 interception
+ *   behavior of Vercel Edge proxies when Deployment Protection / SSO is enabled.
+ * - LIVE end-to-end scheduled invocations are verified separately on Supabase Staging
+ *   (zafbemoqtnhtbccubfgu) via pg_cron (1.6.4), pg_net (0.20.4), and Vercel Preview HTTP responses.
+ */
+
+describe("P0 Cron Request Path Verification Matrix (Unit & Gateway Simulation)", () => {
   const TEST_SECRET = "super-secret-cron-token-xyz-123";
   const USER_ID = "c75a7616-b570-4a61-b15d-29306c9baa03";
   const WALLET_1_ID = "1ce3478e-9ecb-4b86-bfec-eb38830c886e";
@@ -19,7 +32,7 @@ describe("P0 Full Cron Request Path Verification Matrix (Cases 1-8)", () => {
   // --------------------------------------------------------------------------
   // Case 1: Request without authentication
   // --------------------------------------------------------------------------
-  it("Case 1: rejects unauthenticated requests with HTTP 401 without executing wallet sync", async () => {
+  it("[Unit Contract] Case 1: rejects unauthenticated requests with HTTP 401 without executing wallet sync", async () => {
     let workerInvoked = false;
     const req = new Request("http://localhost:3000/api/cron/sync-wallets", {
       method: "POST",
@@ -33,7 +46,7 @@ describe("P0 Full Cron Request Path Verification Matrix (Cases 1-8)", () => {
   // --------------------------------------------------------------------------
   // Case 2: Request with invalid CRON_SECRET
   // --------------------------------------------------------------------------
-  it("Case 2: rejects invalid CRON_SECRET timing-safely with HTTP 401", async () => {
+  it("[Unit Contract] Case 2: rejects invalid CRON_SECRET timing-safely with HTTP 401", async () => {
     const req = new Request("http://localhost:3000/api/cron/sync-wallets", {
       method: "GET",
       headers: {
@@ -48,7 +61,7 @@ describe("P0 Full Cron Request Path Verification Matrix (Cases 1-8)", () => {
   // --------------------------------------------------------------------------
   // Case 3: Request with valid CRON_SECRET but without Preview protection bypass
   // --------------------------------------------------------------------------
-  it("Case 3: verifies that requests without Vercel deployment protection bypass receive 302 SSO redirect", () => {
+  it("[Gateway Simulation] Case 3: verifies that requests without Vercel deployment protection bypass receive 302/401 SSO redirect", () => {
     // Simulator matching live Vercel Preview HTTP response:
     // When Vercel Deployment Protection / SSO is active on Preview, Vercel Edge proxies
     // intercept the request before TanStack/Nitro server handler is ever reached.
@@ -76,7 +89,7 @@ describe("P0 Full Cron Request Path Verification Matrix (Cases 1-8)", () => {
   // --------------------------------------------------------------------------
   // Case 4: Request with both valid app authentication and Preview protection bypass
   // --------------------------------------------------------------------------
-  it("Case 4: accepts request with valid app secret and logs execution without leaking secrets", async () => {
+  it("[Unit Contract] Case 4: accepts request with valid app secret and logs execution without leaking secrets", async () => {
     const consoleLogs: string[] = [];
     const spy = vi.spyOn(console, "info").mockImplementation((msg) => {
       consoleLogs.push(String(msg));
@@ -104,7 +117,7 @@ describe("P0 Full Cron Request Path Verification Matrix (Cases 1-8)", () => {
   // --------------------------------------------------------------------------
   // Case 5: Valid authenticated request actually processes a bounded wallet batch
   // --------------------------------------------------------------------------
-  it("Case 5: processes bounded active wallet batch and advances checkpoint on success", async () => {
+  it("[Unit / Service Mock] Case 5: processes bounded active wallet batch and advances checkpoint on success", async () => {
     let checkpointUpdatedTo: string | null = null;
 
     const mockCronDb: CronWorkerDb = {
@@ -198,7 +211,7 @@ describe("P0 Full Cron Request Path Verification Matrix (Cases 1-8)", () => {
   // --------------------------------------------------------------------------
   // Case 6: Duplicate invocation (idempotency & deduplication)
   // --------------------------------------------------------------------------
-  it("Case 6: duplicate execution detects existing signatures, records duplicates, and skips duplicate outbox records", async () => {
+  it("[Unit / Deduplication Mock] Case 6: duplicate execution detects existing signatures, records duplicates, and skips duplicate outbox records", async () => {
     let outboxInsertCount = 0;
 
     const mockCronDb: CronWorkerDb = {
@@ -303,7 +316,7 @@ describe("P0 Full Cron Request Path Verification Matrix (Cases 1-8)", () => {
   // --------------------------------------------------------------------------
   // Case 7: Partial RPC failure (batch resiliency)
   // --------------------------------------------------------------------------
-  it("Case 7: failure on Wallet 1 does not abort batch; Wallet 2 succeeds and advances checkpoint", async () => {
+  it("[Unit / Batch Resilience Mock] Case 7: failure on Wallet 1 does not abort batch; Wallet 2 succeeds and advances checkpoint", async () => {
     let wallet1CheckpointUpdated = false;
     let wallet2CheckpointUpdated = false;
 
@@ -412,7 +425,7 @@ describe("P0 Full Cron Request Path Verification Matrix (Cases 1-8)", () => {
   // --------------------------------------------------------------------------
   // Case 8: Concurrent invocation & lease fencing
   // --------------------------------------------------------------------------
-  it("Case 8: concurrent workers acquire mutually exclusive leases via claim version fencing", async () => {
+  it("[Unit / Fencing Mock] Case 8: concurrent workers acquire mutually exclusive leases via claim version fencing", async () => {
     let activeClaimVersion = 0;
     let leasedToWorker: string | null = null;
 

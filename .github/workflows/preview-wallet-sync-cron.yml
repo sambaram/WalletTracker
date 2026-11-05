@@ -1,14 +1,20 @@
-name: Preview Automated Wallet Synchronization Cron
+name: Preview Wallet Synchronization (On-Demand & Diagnostic)
+
+# NOTE: GitHub Actions scheduled triggers ('schedule') are only executed by GitHub
+# from the default branch ('main'). Because this branch ('migration/vercel-preview-20261029')
+# is an authorized development branch, automated recurring execution is provided by
+# Supabase Staging pg_cron. This workflow serves as an explicit, controlled manual trigger
+# ('workflow_dispatch') for operational verification and end-to-end testing of the Preview endpoint.
 
 on:
-  # Scheduled trigger every 5 minutes (subject to GitHub Actions runner availability and queuing jitter)
-  schedule:
-    - cron: '*/5 * * * *'
-  # Manual on-demand trigger from GitHub Actions UI
   workflow_dispatch:
     inputs:
+      preview_url:
+        description: 'Vercel Preview URL (must be an explicit https://*.vercel.app URL, never cadelyt.com)'
+        required: true
+        default: 'https://entire-page-pixel-catcher-pu7ajx4r5-sambaram-s-projects.vercel.app'
       wallet_limit:
-        description: 'Maximum number of wallets to process'
+        description: 'Maximum number of wallets to process (1-50)'
         required: false
         default: '10'
 
@@ -19,42 +25,127 @@ jobs:
     timeout-minutes: 5
 
     steps:
+      - name: Validate Target URL and Inputs
+        env:
+          TARGET_URL: ${{ github.event.inputs.preview_url }}
+        run: |
+          if [ -z "$TARGET_URL" ]; then
+            echo "::error::Target Preview URL is required."
+            exit 1
+          fi
+
+          # Safety guard: strictly prohibit targeting Production domain
+          if echo "$TARGET_URL" | grep -qi "cadelyt\.com"; then
+            echo "::error::CRITICAL: Targeting production domain cadelyt.com is strictly prohibited in Preview workflows."
+            exit 1
+          fi
+
+          # Validate HTTPS and vercel.app hostname
+          if ! echo "$TARGET_URL" | grep -qE '^https://[a-zA-Z0-9.-]+\.vercel\.app/?$'; then
+            echo "::error::Target URL must be a valid HTTPS vercel.app URL."
+            exit 1
+          fi
+
+          echo "Target URL validated: ${TARGET_URL}"
+
       - name: Trigger Authenticated Wallet Sync Endpoint
+        id: trigger
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          PREVIEW_URL: ${{ secrets.CADELYT_PREVIEW_URL || 'https://entire-page-pixel-catcher-pu7ajx4r5-sambaram-s-projects.vercel.app' }}
+          PREVIEW_URL: ${{ github.event.inputs.preview_url }}
           VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           WALLET_LIMIT: ${{ github.event.inputs.wallet_limit || '10' }}
         run: |
           if [ -z "$CRON_SECRET" ]; then
-            echo "::error::CRON_SECRET is not configured in GitHub repository secrets. Halting execution safely."
+            echo "::error::CRON_SECRET is not configured in GitHub repository secrets. Halting safely."
             exit 1
           fi
 
-          # Construct optional Vercel deployment protection bypass header without printing secrets
           EXTRA_HEADERS=()
           if [ -n "$VERCEL_BYPASS_SECRET" ]; then
-            EXTRA_HEADERS+=(-H "x-vercel-protection-bypass: $VERCEL_BYPASS_SECRET")
+            EXTRA_HEADERS+=(-H "x-vercel-protection-bypass: ${VERCEL_BYPASS_SECRET}")
           fi
 
-          echo "Invoking CADELYT Preview cron endpoint..."
-          RESPONSE=$(curl -s -S -w "\nHTTP_STATUS:%{http_code}" -X POST \
-            "${PREVIEW_URL}/api/cron/sync-wallets?limit=${WALLET_LIMIT}" \
+          ENDPOINT="${PREVIEW_URL%/}/api/cron/sync-wallets?limit=${WALLET_LIMIT}"
+          echo "Invoking endpoint: ${ENDPOINT}"
+
+          # Execute curl silently and capture HTTP code and response body separately
+          HTTP_RESPONSE=$(curl -s -S -w "\nHTTP_STATUS:%{http_code}" -X POST \
+            "${ENDPOINT}" \
             -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json" \
             "${EXTRA_HEADERS[@]}")
 
-          HTTP_BODY=$(echo "$RESPONSE" | sed -e '$d')
-          HTTP_STATUS=$(echo "$RESPONSE" | tail -n1 | cut -d':' -f2)
+          HTTP_BODY=$(echo "$HTTP_RESPONSE" | sed -e '$d')
+          HTTP_STATUS=$(echo "$HTTP_RESPONSE" | tail -n1 | cut -d':' -f2)
 
-          echo "Response HTTP Status: ${HTTP_STATUS}"
-          echo "Response Body: ${HTTP_BODY}"
+          echo "HTTP Status: ${HTTP_STATUS}"
 
-          if [ "$HTTP_STATUS" -eq 200 ]; then
-            echo "Wallet synchronization completed successfully."
-          elif [ "$HTTP_STATUS" -eq 302 ]; then
-            echo "::warning::Preview endpoint returned HTTP 302 (Vercel Authentication/SSO Deployment Protection). Please configure VERCEL_AUTOMATION_BYPASS_SECRET in repository secrets to authorize access through Vercel protection."
-            exit 1
-          else
-            echo "::error::Endpoint returned unexpected HTTP status ${HTTP_STATUS}"
+          # Handle Deployment Protection interception
+          if [ "$HTTP_STATUS" -eq 302 ]; then
+            echo "::error::Deployment Protection Block: Vercel Edge returned HTTP 302 redirecting to SSO. VERCEL_AUTOMATION_BYPASS_SECRET is missing or invalid."
             exit 1
           fi
+
+          # Handle Authentication failures
+          if [ "$HTTP_STATUS" -eq 401 ]; then
+            echo "::error::Application Authentication Failure: Endpoint returned HTTP 401 Unauthorized. Verify CRON_SECRET."
+            exit 1
+          fi
+
+          # Handle Method or Route errors
+          if [ "$HTTP_STATUS" -eq 405 ]; then
+            echo "::error::Method Not Allowed: Endpoint returned HTTP 405. Endpoint requires GET or POST."
+            exit 1
+          fi
+
+          # Handle Server Errors
+          if [ "$HTTP_STATUS" -ge 500 ]; then
+            echo "::error::Server Error: Endpoint returned HTTP ${HTTP_STATUS}. Response: ${HTTP_BODY}"
+            exit 1
+          fi
+
+          if [ "$HTTP_STATUS" -ne 200 ]; then
+            echo "::error::Unexpected HTTP Status ${HTTP_STATUS}. Response: ${HTTP_BODY}"
+            exit 1
+          fi
+
+          # Parse and validate JSON response
+          if ! echo "$HTTP_BODY" | jq . > /dev/null 2>&1; then
+            echo "::error::Malformed Response: Expected valid JSON, received: ${HTTP_BODY}"
+            exit 1
+          fi
+
+          IS_OK=$(echo "$HTTP_BODY" | jq -r '.ok // false')
+          if [ "$IS_OK" != "true" ]; then
+            ERROR_MSG=$(echo "$HTTP_BODY" | jq -r '.error // "unknown error"')
+            echo "::error::Execution Failure: ok is not true. Reason: ${ERROR_MSG}"
+            exit 1
+          fi
+
+          ATTEMPTED=$(echo "$HTTP_BODY" | jq -r '.summary.walletsAttempted // 0')
+          SUCCEEDED=$(echo "$HTTP_BODY" | jq -r '.summary.walletsSucceeded // 0')
+          FAILED=$(echo "$HTTP_BODY" | jq -r '.summary.walletsFailed // 0')
+          INSERTED=$(echo "$HTTP_BODY" | jq -r '.summary.totalInserted // 0')
+          DUPLICATES=$(echo "$HTTP_BODY" | jq -r '.summary.totalDuplicates // 0')
+          DURATION=$(echo "$HTTP_BODY" | jq -r '.durationMs // 0')
+
+          echo "Execution Summary:"
+          echo "  Duration: ${DURATION}ms"
+          echo "  Wallets Attempted: ${ATTEMPTED}"
+          echo "  Wallets Succeeded: ${SUCCEEDED}"
+          echo "  Wallets Failed: ${FAILED}"
+          echo "  Transactions Inserted: ${INSERTED}"
+          echo "  Duplicates Handled: ${DUPLICATES}"
+
+          if [ "$ATTEMPTED" -eq 0 ]; then
+            echo "::warning::No active tracked wallets were found to process."
+          fi
+
+          if [ "$FAILED" -gt 0 ]; then
+            ERRORS=$(echo "$HTTP_BODY" | jq -c '.summary.errors // []')
+            echo "::warning::Partial Batch Failure: ${FAILED} of ${ATTEMPTED} wallets failed. Errors: ${ERRORS}"
+            exit 1
+          fi
+
+          echo "Batch completed with 100% success (${SUCCEEDED}/${ATTEMPTED} wallets)."

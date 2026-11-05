@@ -12,10 +12,27 @@
  * 7. Enforces target allow-lists before executing writes in apply mode.
  * 8. Atomic: applies each migration in a single transaction together with history record.
  * 9. Non-destructive: never drops tables or deletes existing data.
+ * 10. Dedicated Production Execution Profile:
+ *     - Requires --environment=production.
+ *     - Requires interactive TTY and exact confirmation phrase.
+ *     - Requires valid, unexpired backup attestation.
+ *     - Prohibits transaction pooler port 6543 (enforces direct port 5432).
+ *     - Performs end-to-end postcondition schema verification before PostgREST reload.
  */
 
+import readline from "node:readline";
 import postgres from "postgres";
-import { executeMigrations, type TargetAllowListConfig } from "../src/lib/safe-migration-runner";
+import {
+  executeMigrations,
+  validateBackupAttestation,
+  validatePreConnectionTarget,
+  CONFIRMATION_PHRASE_PRODUCTION,
+  EXPECTED_PRODUCTION_PROJECT_REF,
+  type TargetAllowListConfig,
+  type TargetEnvironment,
+  type BackupAttestation,
+} from "../src/lib/safe-migration-runner";
+import { resolvePgpassPassword } from "../src/lib/pgpass-loader";
 
 function printUsage() {
   console.log(`
@@ -26,23 +43,72 @@ Modes:
   --dry-run       (Default) Inspects database state, audits manifest, prints planned migrations. Performs NO writes.
   --apply         Executes pending migrations atomically in sequence. Requires valid allow-list configuration.
 
-Options:
-  --host <host>       Target database host (default: 127.0.0.1)
-  --port <port>       Target database port (default: 5432)
-  --database <name>   Target database name (default: postgres)
-  --user <user>       Target database role (default: postgres)
-  --help, -h          Print this help message.
+Environment Profile:
+  --environment <staging|production>   Target environment profile (default: staging)
 
-Environment Allow-List Configuration (Required for --apply and --dry-run):
+Options:
+  --host <host>                Target database host (default: 127.0.0.1)
+  --port <port>                Target database port (default: 5432)
+  --database <name>            Target database name (default: postgres)
+  --user <user>                Target database role (default: postgres)
+  --help, -h                   Print this help message.
+
+Production Backup Attestation Options (Required when --environment=production --apply):
+  --backup-type <PITR|LOGICAL> Type of verified backup (PITR or LOGICAL)
+  --recovery-time <time>       PITR earliest recovery time or logical snapshot timestamp (ISO 8601 or text)
+  --operator <name>            Operator identity attesting backup readiness
+  --ticket <ref>               Change management ticket reference (e.g. CADELYT-PROD-MIGRATE-001)
+  --attested-at <timestamp>    Attestation timestamp in ms (default: Date.now())
+
+Staging Environment Allow-List Configuration:
   CADELYT_STAGING_ALLOWED_HOSTS       Comma-separated host:port or host allow-list (e.g. "db.zafbemoqtnhtbccubfgu.supabase.co:5432")
   CADELYT_STAGING_ALLOWED_DBNAMS      Comma-separated database name allow-list (e.g. "postgres")
   CADELYT_STAGING_ALLOWED_USERS       Comma-separated database user allow-list (e.g. "postgres")
   CADELYT_STAGING_ALLOWED_SERVER_IPS  (Optional) Comma-separated server IP allow-list
-  CADELYT_ALLOW_LOCAL_SOCKET          Set to "1" or "true" to permit local Unix socket/named pipe connections (default: refused)
+
+Production Environment Allow-List Configuration:
+  CADELYT_PRODUCTION_ALLOWED_HOSTS      Comma-separated host:port or host allow-list (must include jlocpfuhffavjrnqirnb:5432)
+  CADELYT_PRODUCTION_ALLOWED_DBNAMS     Comma-separated database name allow-list (e.g. "postgres")
+  CADELYT_PRODUCTION_ALLOWED_USERS      Comma-separated database user allow-list (e.g. "postgres")
+  CADELYT_PRODUCTION_ALLOWED_SERVER_IPS (Optional) Comma-separated server IP allow-list
+  CADELYT_ALLOW_LOCAL_SOCKET            Set to "1" or "true" to permit local Unix socket/named pipe connections (default: refused)
 `);
 }
 
-function parseAllowListEnv(): TargetAllowListConfig {
+function parseAllowListEnv(environment: TargetEnvironment): TargetAllowListConfig {
+  if (environment === "production") {
+    const hosts = process.env.CADELYT_PRODUCTION_ALLOWED_HOSTS?.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const dbs = process.env.CADELYT_PRODUCTION_ALLOWED_DBNAMS?.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const users = process.env.CADELYT_PRODUCTION_ALLOWED_USERS?.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const serverIps = process.env.CADELYT_PRODUCTION_ALLOWED_SERVER_IPS?.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const allowLocalSocket =
+      process.env.CADELYT_ALLOW_LOCAL_SOCKET === "1" ||
+      process.env.CADELYT_ALLOW_LOCAL_SOCKET === "true";
+
+    // In production mode, staging hosts are strictly prohibited
+    const prohibitedHosts: string[] = ["zafbemoqtnhtbccubfgu"];
+
+    return {
+      environment: "production",
+      projectRef: EXPECTED_PRODUCTION_PROJECT_REF,
+      allowedHosts: hosts,
+      allowedDatabases: dbs,
+      allowedUsers: users,
+      allowedServerIps: serverIps,
+      prohibitedHosts,
+      allowLocalSocket,
+    };
+  }
+
+  // Default Staging mode
   const hosts = process.env.CADELYT_STAGING_ALLOWED_HOSTS?.split(",")
     .map((s) => s.trim())
     .filter(Boolean);
@@ -60,7 +126,7 @@ function parseAllowListEnv(): TargetAllowListConfig {
     process.env.CADELYT_ALLOW_LOCAL_SOCKET === "true";
 
   // Build prohibited endpoints from public/known production references without exposing secrets
-  const prohibitedHosts: string[] = ["jlocpfuhffavjrnqirnb"];
+  const prohibitedHosts: string[] = [EXPECTED_PRODUCTION_PROJECT_REF];
   if (process.env.SUPABASE_URL) {
     try {
       const u = new URL(process.env.SUPABASE_URL);
@@ -71,6 +137,7 @@ function parseAllowListEnv(): TargetAllowListConfig {
   }
 
   return {
+    environment: "staging",
     allowedHosts: hosts,
     allowedDatabases: dbs,
     allowedUsers: users,
@@ -78,6 +145,38 @@ function parseAllowListEnv(): TargetAllowListConfig {
     prohibitedHosts,
     allowLocalSocket,
   };
+}
+
+async function promptInteractiveConfirmation(expectedPhrase: string): Promise<boolean> {
+  if (!process.stdin.isTTY) {
+    console.error(
+      "\n[FATAL] Non-interactive environment detected. Production initialization requires an interactive TTY.",
+    );
+    return false;
+  }
+
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+
+  return new Promise((resolvePrompt) => {
+    rl.question(
+      `\n⚠️  PRODUCTION INITIALIZATION GATE ⚠️\n` +
+        `This will apply migrations to the CADELYT Production Supabase database.\n` +
+        `Target Project: ${EXPECTED_PRODUCTION_PROJECT_REF}\n\n` +
+        `To confirm execution, type exactly:\n  ${expectedPhrase}\n\n> `,
+      (answer) => {
+        rl.close();
+        if (answer.trim() === expectedPhrase) {
+          resolvePrompt(true);
+        } else {
+          console.error("\n[FATAL] Confirmation phrase mismatch. Execution aborted.");
+          resolvePrompt(false);
+        }
+      },
+    );
+  });
 }
 
 async function main() {
@@ -101,14 +200,30 @@ async function main() {
   const isApply = hasApply;
   const dryRun = !isApply;
 
+  let environment: TargetEnvironment = "staging";
   let host = "127.0.0.1";
   let port = 5432;
   let database = "postgres";
   let user = "postgres";
 
+  // Backup attestation CLI arguments
+  let backupTypeArg: string | undefined;
+  let recoveryTimeArg: string | undefined;
+  let operatorArg: string | undefined;
+  let ticketArg: string | undefined;
+  let attestedAtArg: number | undefined;
+
   for (let i = 0; i < argv.length; i++) {
     const val = argv[i + 1];
-    if (argv[i] === "--host" && val) {
+    if (argv[i] === "--environment" && val) {
+      if (val === "production" || val === "staging") {
+        environment = val;
+      } else {
+        console.error(`[FATAL] Invalid --environment '${val}'. Must be 'staging' or 'production'.`);
+        process.exit(1);
+      }
+      i++;
+    } else if (argv[i] === "--host" && val) {
       host = val;
       i++;
     } else if (argv[i] === "--port" && val) {
@@ -120,24 +235,96 @@ async function main() {
     } else if (argv[i] === "--user" && val) {
       user = val;
       i++;
+    } else if (argv[i] === "--backup-type" && val) {
+      backupTypeArg = val;
+      i++;
+    } else if (argv[i] === "--recovery-time" && val) {
+      recoveryTimeArg = val;
+      i++;
+    } else if (argv[i] === "--operator" && val) {
+      operatorArg = val;
+      i++;
+    } else if (argv[i] === "--ticket" && val) {
+      ticketArg = val;
+      i++;
+    } else if (argv[i] === "--attested-at" && val) {
+      attestedAtArg = parseInt(val, 10);
+      i++;
     }
   }
 
+  console.log(`[Safe-Migration-Runner] Profile: ${environment.toUpperCase()}`);
   console.log(
-    `[Safe-Migration-Runner] Mode: ${dryRun ? "DRY-RUN (read-only)" : "APPLY (writes enabled)"}`,
+    `[Safe-Migration-Runner] Mode:    ${dryRun ? "DRY-RUN (read-only)" : "APPLY (writes enabled)"}`,
   );
-  console.log(`[Safe-Migration-Runner] Target: user=${user} db=${database} host=${host}:${port}`);
+  console.log(`[Safe-Migration-Runner] Target:  user=${user} db=${database} host=${host}:${port}`);
 
-  const allowList = parseAllowListEnv();
+  let backupAttestation: BackupAttestation | undefined;
+  if (environment === "production") {
+    // Check backup attestation
+    backupAttestation = {
+      projectRef: EXPECTED_PRODUCTION_PROJECT_REF,
+      backupType: (backupTypeArg ?? process.env.CADELYT_PRODUCTION_BACKUP_TYPE) as any,
+      recoveryWindowOrSnapshotTime:
+        recoveryTimeArg ?? process.env.CADELYT_PRODUCTION_RECOVERY_TIME ?? "",
+      operatorIdentity: operatorArg ?? process.env.CADELYT_PRODUCTION_OPERATOR ?? "",
+      changeTicket: ticketArg ?? process.env.CADELYT_PRODUCTION_CHANGE_TICKET ?? "",
+      attestedAt:
+        attestedAtArg ??
+        (process.env.CADELYT_PRODUCTION_ATTESTED_AT
+          ? parseInt(process.env.CADELYT_PRODUCTION_ATTESTED_AT, 10)
+          : Date.now()),
+    };
+
+    const attestationValidation = validateBackupAttestation(backupAttestation);
+    if (!attestationValidation.valid) {
+      console.error(
+        `\n[FATAL] Production backup attestation invalid:\n${attestationValidation.reason}`,
+      );
+      process.exit(1);
+    }
+
+    // Require interactive confirmation in apply mode
+    if (isApply) {
+      const confirmed = await promptInteractiveConfirmation(CONFIRMATION_PHRASE_PRODUCTION);
+      if (!confirmed) {
+        process.exit(1);
+      }
+    }
+  }
+
+  const allowList = parseAllowListEnv(environment);
+
+  // Synchronous pre-connection validation BEFORE credential resolution or network connection
+  const preCheck = validatePreConnectionTarget(
+    { host, port, database, user },
+    allowList,
+  );
+  if (!preCheck.valid) {
+    console.error(
+      `\n[FATAL] Target rejected by pre-connection validation:\n${preCheck.reason}`,
+    );
+    process.exit(1);
+  }
+
+  // Resolve password: first check pgpass.conf (or PGPASSFILE / ~/.pgpass), falling back to process.env.PGPASSWORD
+  const pgpassSecret = resolvePgpassPassword({
+    host,
+    port,
+    database,
+    user,
+  });
 
   const sql = postgres({
     host,
     port,
     database,
     user,
+    ...(pgpassSecret ? { password: pgpassSecret } : {}),
+    ssl: "require",
     max: 1,
     connection: {
-      application_name: "cadelyt_safe_migration_runner",
+      application_name: `cadelyt_safe_migration_runner_${environment}`,
     },
   });
 
@@ -145,6 +332,8 @@ async function main() {
     const result = await executeMigrations(sql, {
       dryRun,
       targetConfig: {
+        environment,
+        backupAttestation,
         resolvedTarget: { host, port },
         allowList,
       },
@@ -206,6 +395,15 @@ async function main() {
     console.log(`\n[APPLY COMPLETE] Successfully applied ${result.appliedCount} migrations:`);
     for (const f of result.appliedFilenames) {
       console.log(`  ✓ ${f}`);
+    }
+
+    if (result.verification) {
+      console.log(`\n=== POST-MIGRATION VERIFICATION ===`);
+      console.log(`  Verification:      PASSED`);
+      console.log(`  Tables Verified:   ${result.verification.tablesVerified.length} application tables`);
+      console.log(`  RLS Security:      ${result.verification.rlsAllEnabled ? "ENABLED ON ALL TABLES" : "INCOMPLETE"}`);
+      console.log(`  Policies:          ${result.verification.policiesCount} active policies`);
+      console.log(`  Triggers:          ${result.verification.triggersCount} active triggers`);
     }
   } finally {
     await sql.end();
