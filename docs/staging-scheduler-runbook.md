@@ -168,16 +168,12 @@ To safely pause or resume the scheduler without dropping any configuration:
 
 ### To Pause:
 ```sql
-UPDATE cron.job 
-SET active = false 
-WHERE jobname = 'cadelyt-preview-sync-wallets';
+SELECT cron.alter_job(job_id := 1, active := false);
 ```
 
 ### To Resume:
 ```sql
-UPDATE cron.job 
-SET active = true 
-WHERE jobname = 'cadelyt-preview-sync-wallets';
+SELECT cron.alter_job(job_id := 1, active := true);
 ```
 
 ### To Verify Status:
