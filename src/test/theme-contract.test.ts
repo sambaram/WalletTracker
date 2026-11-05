@@ -1,0 +1,70 @@
+import { describe, it, expect } from "vitest";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { renderErrorPage } from "@/lib/error-page";
+
+describe("Global Black & White Theme Contract", () => {
+  const stylesPath = path.resolve(__dirname, "../styles.css");
+  const rootRoutePath = path.resolve(__dirname, "../routes/__root.tsx");
+
+  it("verifies styles.css defines pure black background and white foreground tokens", () => {
+    const css = fs.readFileSync(stylesPath, "utf-8");
+
+    // Must define dark class and root with black background and white foreground
+    expect(css).toMatch(/:root,\s*\.dark\s*\{/);
+    expect(css).toMatch(/--background:\s*#000000;/);
+    expect(css).toMatch(/--foreground:\s*#ffffff;/);
+    expect(css).toMatch(/--card:\s*#0a0a0a;/);
+    expect(css).toMatch(/--card-foreground:\s*#ffffff;/);
+    expect(css).toMatch(/--primary:\s*#ffffff;/);
+    expect(css).toMatch(/--primary-foreground:\s*#000000;/);
+    expect(css).toMatch(/--border:\s*#262626;/);
+    expect(css).toMatch(/color-scheme:\s*dark;/);
+  });
+
+  it("verifies RootShell configures dark mode on the html document element", () => {
+    const rootRoute = fs.readFileSync(rootRoutePath, "utf-8");
+    expect(rootRoute).toMatch(/<html[^>]*className=["']dark["']/);
+  });
+
+  it("verifies standalone error page fallback uses dark palette", () => {
+    const html = renderErrorPage();
+    expect(html).toContain("background: #000000");
+    expect(html).toContain("color: #ffffff");
+    expect(html).toContain("background: #0a0a0a");
+  });
+
+  it("ensures no source file introduces legacy hardcoded white backgrounds", () => {
+    const srcDir = path.resolve(__dirname, "..");
+    const forbiddenPatterns = [
+      /\bbg-white\b/,
+      /\bbg-\[#(?:fff|ffffff)\]/i,
+      /\bbg-gray-[1-2]00\b/,
+      /\bbg-zinc-[1-2]00\b/,
+      /\bbg-neutral-[1-2]00\b/,
+      /\bbg-slate-[1-2]00\b/,
+    ];
+
+    function scanDir(dir: string): string[] {
+      const violations: string[] = [];
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          violations.push(...scanDir(fullPath));
+        } else if (/\.(tsx|ts)$/.test(entry.name) && !entry.name.includes("theme-contract.test.ts")) {
+          const content = fs.readFileSync(fullPath, "utf-8");
+          for (const pattern of forbiddenPatterns) {
+            if (pattern.test(content)) {
+              violations.push(`${entry.name} matches ${pattern.toString()}`);
+            }
+          }
+        }
+      }
+      return violations;
+    }
+
+    const violations = scanDir(srcDir);
+    expect(violations).toEqual([]);
+  });
+});
