@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { authSearchSchema } from "./auth";
+import { authSearchSchema } from "../routes/auth";
 
 describe("authSearchSchema", () => {
   it("normalizes mode=login to signin", () => {
