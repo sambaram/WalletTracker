@@ -82,5 +82,12 @@
 
 ### Latest Commits
 - `21a2c0e`: `fix(auth): handle existing user signup detection and OAuth error messaging` (Deployed to `cadelyt.com`)
-- `41c1a0f`: `fix(auth): harden signup privacy against enumeration, implement password reset flow, and disable unconfigured Google OAuth` (Authorized branch: `migration/vercel-preview-20261029`)
+- `41c1a0f`: `fix(auth): harden signup privacy against enumeration, implement password reset flow, and disable unconfigured Google OAuth`
+- `ebbd3db`: `docs(ledger): record production auth hardening and acceptance audit`
+- `a76e163`: `fix(auth): enforce active session guard for password recovery form` (Authorized branch HEAD)
+
+### Recovery Session Guard Verification
+- Accessing `/auth?mode=reset` directly without an active recovery session immediately blocks the form, displays `"No active recovery session found. Please request a new password reset link."`, and redirects to `/auth?mode=signin`.
+- Tested in `src/test/auth.test.ts` (10/10 tests pass, total suite 483/483 tests pass).
+
 
