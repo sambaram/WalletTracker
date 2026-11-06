@@ -90,4 +90,21 @@
 - Accessing `/auth?mode=reset` directly without an active recovery session immediately blocks the form, displays `"No active recovery session found. Please request a new password reset link."`, and redirects to `/auth?mode=signin`.
 - Tested in `src/test/auth.test.ts` (10/10 tests pass, total suite 483/483 tests pass).
 
+---
+
+## 6. Real Vercel Preview Deployment Acceptance (2026-11-06)
+
+| Deployment Attribute | Verified Value | Evidence / Mechanism |
+|---|---|---|
+| **Deployment ID** | `dpl_6xqbGn7hG36YNMuWJYQByBnek1E5` | Vercel MCP `get_deployment` |
+| **State** | `READY` (Built in 11.6s) | Vercel MCP `get_deployment` |
+| **Target Environment** | `preview` (`target: null`) | Vercel MCP `get_deployment` |
+| **Authorized Branch** | `migration/vercel-preview-20261029` | Vercel MCP metadata |
+| **Source Commit SHA** | `6dcec06467a7895bf88df9672bb327e2771872a8` | Exact match with GitHub branch HEAD |
+| **Preview Deployment URL** | `https://entire-page-pixel-catcher-jybwmcqod-sambaram-s-projects.vercel.app` | Vercel MCP deployment URL |
+| **Auth Bundle Verification** | Serves `/assets/auth-TIdwQUoY.js` | Direct HTTP probe; contains recovery session guard, enumeration mitigation, Google button omitted |
+| **Live Worker Ingress (Req 17)** | POST `/api/cron/sync-wallets` at 05:13:42.375Z | Vercel runtime logs (`get_runtime_logs`) confirmed execution on sin1 nodejs24.x |
+| **Staging Vault Alignment** | `cadelyt_preview_cron_url` updated | Supabase Staging Vault `vault.update_secret` executed successfully |
+
+
 
