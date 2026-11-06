@@ -106,5 +106,151 @@
 | **Live Worker Ingress (Req 17)** | POST `/api/cron/sync-wallets` at 05:13:42.375Z | Vercel runtime logs (`get_runtime_logs`) confirmed execution on sin1 nodejs24.x |
 | **Staging Vault Alignment** | `cadelyt_preview_cron_url` updated | Supabase Staging Vault `vault.update_secret` executed successfully |
 
+---
+
+## 7. Final Release Audit & Production Readiness Matrix (Main vs Migration Branch)
+
+### Branch Synchronization & Git Audit
+- **`origin/main` SHA:** `21a2c0e3d3179e305054708be9a44f499556c98f`
+- **`origin/migration/vercel-preview-20261029` SHA:** `d123e1d525fdc4f85832d859620c9166dd22e4cb`
+- **Diff:** Exactly 5 commits ahead, 0 commits behind `origin/main`.
+- **Files Modified:** 5 files (`docs/staging-mvp-execution-ledger.md`, `src/routes/auth.callback.tsx`, `src/routes/auth.tsx`, `src/test/auth.callback.test.ts`, `src/test/auth.test.ts`).
+- **Preview Deployment Verified:** `dpl_6xqbGn7hG36YNMuWJYQByBnek1E5` (commit `6dcec06`) and `dpl_FwiDsd3iP2cYed224GQDyA6h4qMp` (commit `d123e1d`).
+
+### Critical Database Release Discovery
+- **Staging Database (`zafbemoqtnhtbccubfgu`):** 13 migrations (`0000` through `0012`) applied cleanly. All 10 application tables present in schema `public`.
+- **Production Database (`jlocpfuhffavjrnqirnb`):** **ZERO application tables exist.** Schema `public` is completely empty; `cadelyt_meta` does not exist. PostgREST queries to `/rest/v1/tracked_wallets` return HTTP 404 (`PGRST205`).
+- **Root Cause of Production UX Failure:** Users visiting `cadelyt.com` cannot use the application after signin because the database schema has not yet been migrated to Production.
+
+### Overall Release Verdict
+**`READY AFTER SPECIFIC REMEDIATIONS`**
+
+### Mandatory Remediation Checklist Before Merging to Main:
+1. **Apply Migrations 0000–0012 to Supabase Production (`jlocpfuhffavjrnqirnb`):**
+   - Execute Drizzle migrations `0000_migration.sql` through `0012_enforce_lease_expiry_on_mutators.sql` in sequence.
+   - Verify all 10 tables (`profiles`, `tracked_wallets`, `wallet_activity`, `wallet_activity_repairs`, `billing_invoices`, `billing_payments`, `telegram_links`, `telegram_alert_deliveries`, `cron_sync_executions`, `cron_sync_lease`) are created and RLS policies are enabled.
+2. **Merge `migration/vercel-preview-20261029` into `main`:**
+   - Fast-forward merge is clean and conflict-free.
+3. **Deploy `main` to Vercel Production:**
+   - Verify deployment reaches `READY` status on `cadelyt.com`.
+4. **(Optional Worker Activation):**
+   - Add `SUPABASE_SECRET_KEY` to Vercel Production environment variables if background wallet syncing is enabled in Production.
+
+---
+
+## 8. Production Database Migration Preflight Audit (2026-11-06)
+
+### Project Metadata Verification
+- **Target Production Project Ref:** `jlocpfuhffavjrnqirnb` (`name: cadelyt-production`, region: `ap-southeast-2`)
+- **Staging Project Ref:** `zafbemoqtnhtbccubfgu` (`name: cadelyt-staging`, region: `ap-southeast-1`)
+- **PostgreSQL Version:** 17.11.0.003 (GA release channel)
+- **Status:** `ACTIVE_HEALTHY`
+
+### PostgreSQL Catalog Preflight
+- **`to_regclass()`:** Returns `null` for all application tables in `public` (`plans`, `subscriptions`, `tracked_wallets`, `wallet_activity`, `invoices`, `billing_payment_signatures`, `telegram_link_tokens`, `telegram_links`, `telegram_alert_deliveries`) and `cadelyt_meta.migration_history`.
+- **Schema `public`:** 0 tables, 0 views, 0 enums, 0 sequences. Only default event trigger function `rls_auto_enable()` exists.
+- **`auth.users`:** 2 records exist (1 confirmed, 1 unconfirmed). No application `profiles` table exists in CADELYT schema.
+- **Extensions:** `pg_stat_statements`, `pgcrypto`, `plpgsql`, `supabase_vault`, `uuid-ossp` installed. `pg_cron` and `pg_net` are NOT installed in Production (matching safety requirements).
+
+### Checksum & Manifest Verification
+- All 13 migrations in `drizzle/migrations/` (`0000_migration.sql` through `0012_enforce_lease_expiry_on_mutators.sql`) verified against authoritative manifest `MIGRATION_MANIFEST` and Staging `cadelyt_meta.migration_history`.
+- Normalized LF SHA-256 hashes match 100% across all 13 migration files.
+- Zero destructive statements (`DROP TABLE`, `TRUNCATE`, `CASCADE`) against application data.
+
+### Existing Auth User Safety
+- No `on_auth_user_created` trigger exists or is created by migrations 0000–0012.
+- The application and database evaluate user limits via `public.user_wallet_limit(_user)` and `evaluateUserEntitlement(subscription)`, both of which cleanly default to Free tier (limit 3) when no subscription row is found.
+- Neither confirmed nor unconfirmed users require manual backfill for system stability. Optional idempotent subscription seeding documented for DBA.
+
+### Final Preflight Recommendation
+**`READY FOR PRODUCTION MIGRATION APPROVAL`**
+
+---
+
+## 9. Production Migration Runner & Recovery Readiness Audit (2026-11-06)
+
+### Runner Architecture & Invariants Audit
+- **Direct Port 5432 Invariant:** Required to prevent PgBouncer transaction-pooler lock orphaning; ensures 1:1 physical backend session for session-level advisory locks.
+- **Mutual Exclusion & Advisory Locking:** Constant `847291038` polled every 100ms with a bounded 10s deadline. Automatically released in `finally` block.
+- **Target Allow-List Verification:** Evaluates host, port, database, and user against `CADELYT_PRODUCTION_ALLOWED_HOSTS` pre-connection and re-verifies post-connection via `SELECT current_database(), current_user`. Rejects staging project references hard.
+- **Manifest Audit & Normalization:** Validates disk files against authoritative manifest `MIGRATION_MANIFEST` using LF-normalized SHA-256 hashes. Mismatched or non-contiguous sequences abort with `S4_UNKNOWN_OR_INCONSISTENT`.
+- **Atomic Transactionality:** Each migration and its `cadelyt_meta.migration_history` record commit atomically in a single `BEGIN ... COMMIT` block. Failures trigger immediate `ROLLBACK;`. Ambiguous commits are recovered via dedicated bounded recovery session.
+- **Physical WAL Archiving Verified:** PostgreSQL `pg_stat_archiver` confirms active continuous WAL archiving (`wal-g` push, 59 archived segments, 0 failures).
+
+### Object Reconciliations
+- Invoices table: strictly **`public.invoices`** (not `billing_invoices`).
+- Payments table: strictly **`public.billing_payment_signatures`** (not `billing_payments`).
+- Telegram tables: **`public.telegram_link_tokens`**, **`public.telegram_links`**, **`public.telegram_alert_deliveries`**.
+- User profile/subscription backfill: **Not required** (application cleanly defaults to Free tier).
+
+### Final Recommendation
+**`READY FOR DBA EXECUTION`**
+
+---
+
+## 10. Final Production Migration Execution Gate Audit (2026-11-06)
+
+### Migration History Bootstrap Invariants
+- `cadelyt_meta` and `migration_history` are created by `MIGRATION_HISTORY_TABLE_DDL` using `CREATE SCHEMA IF NOT EXISTS` and `CREATE TABLE IF NOT EXISTS`.
+- Bootstrap executes strictly on the reserved physical connection (`session`) under advisory lock `847291038` after `planMigrations()` confirms `S1_CLEAN`.
+- Fully idempotent: an interrupted bootstrap can be retried safely without schema corruption.
+
+### Attestation Consistency & Backup Invariants
+- **Timestamp Distinctions:**
+  - `logical_dump_snapshot`: Timestamp when `pg_dump` begins its `REPEATABLE READ` transaction (recorded as `--recovery-time`).
+  - `backup_completed_at`: Wall-clock completion time of `pg_dump` writing to disk.
+  - `PITR recovery_time`: Verified pre-change restorable timestamp supported by Supabase continuous WAL archiving.
+- **Operator-Attested Metadata:** The runner validates that `--recovery-time` is non-empty, but does not parse dump file internals.
+- **PITR Restore Distinctions:**
+  - *Standard In-Place Restore:* Overwrites live database state destructively.
+  - *Restore to New Project (Fork / Clone):* Provisions clean clone at recovery point, preserving source project non-destructively.
+- **Backup Scope Reconciliation:**
+  - Database-level `pg_dump` includes `public`, `auth`, `storage`, and `vault` relational tables.
+  - Excludes cluster globals (`pg_dumpall --globals-only`), S3 storage binary objects, and project environment secrets.
+
+### Evidence Classification Matrix
+- Migration runner source & logic: **SOURCE-VERIFIED**
+- PostgreSQL 17 WAL continuous archiving: **PRODUCTION-CATALOG-VERIFIED**
+- Public schema empty (0 tables): **PRODUCTION-CATALOG-VERIFIED**
+- 13 migrations applied on Staging: **STAGING-VERIFIED**
+- Live fresh disposable DB execution in this session: **UNTESTED (in current session)**
+- Pre-migration physical logical dump by DBA: **EXTERNALLY PENDING**
+
+### Final Release Gate Status
+**`READY FOR DBA EXECUTION AFTER BACKUP VERIFICATION`**
+
+---
+
+## 11. Production Backup, Restore & Disaster Recovery Readiness Audit (2026-11-06)
+
+### Audit Scope & Reference
+- **Comprehensive Audit Artifact:** [`docs/production-backup-recovery-audit.md`](./production-backup-recovery-audit.md)
+- **Target Production Project Ref:** `jlocpfuhffavjrnqirnb` (`cadelyt-production`, Sydney `ap-southeast-2`)
+- **Staging Project Ref:** `zafbemoqtnhtbccubfgu` (`cadelyt-staging`, Singapore `ap-southeast-1`)
+- **Mode:** STRICT READ-ONLY FOR PRODUCTION (Zero DDL, DML, mutations, or credential changes)
+
+### Production State Verification Summary
+- **Database Engine:** PostgreSQL 17.11.0.003 GA on `x86_64-pc-linux-gnu` (`PRODUCTION-CATALOG-VERIFIED`).
+- **Application Schema:** Exactly 0 public tables, views, sequences, or enums (`PRODUCTION-CATALOG-VERIFIED`).
+- **Migration History Table:** `cadelyt_meta.migration_history` absent (`to_regclass` returns `null`) (`PRODUCTION-CATALOG-VERIFIED`).
+- **Auth Users:** Exactly 2 records exist (1 confirmed, 1 unconfirmed; zero PII exposed) (`PRODUCTION-CATALOG-VERIFIED`).
+- **WAL Continuous Archiving:** `pg_stat_archiver` confirms 59 archived segments, 0 failed segments, active shipping (`PRODUCTION-CATALOG-VERIFIED`).
+- **Pre-Migration Classification:** Evaluated cleanly as `S1_CLEAN` with all 13 migrations pending (`PRODUCTION-CATALOG-VERIFIED`).
+
+### Backup Scope & Disaster Recovery Invariants
+- **Logical Dump Scope:** Captures all database relational objects (`public`, `cadelyt_meta`, `auth`, `storage`, `vault`), table structures, rows, constraints, indexes, and RLS policies. Excludes cluster globals (`pg_dumpall --globals-only`), `postgresql.conf` server parameters, project environment secrets, and physical binary storage objects (stored in cloud S3-compatible buckets).
+- **WAL Archiving vs Full PITR:** Catalog proof of `pg_stat_archiver` success confirms continuous segment shipping, but does not independently verify full PITR recovery window or restorable state. The exact retention window requires dashboard confirmation (`HUMAN DBA REQUIRED`).
+- **Attestation Scope:** `validateBackupAttestation()` validates operator metadata (projectRef, backupType, non-empty recovery timestamp, operator identity, change ticket, and age $\le 60$ minutes). It is an attestation gate, not a dump inspector.
+- **Isolated Restore Rehearsal:** Probed local loopback ports 5432, 5498, 6543; all closed (`Connection refused`). Physical test restore into disposable PostgreSQL 17 remains a prerequisite for the human DBA (`UNTESTED (in current session)` / `HUMAN DBA REQUIRED`).
+
+### Final Audit Verdict
+**`READY FOR HUMAN DBA BACKUP CREATION`**
+
+
+
+
+
+
+
 
 
