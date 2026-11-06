@@ -50,6 +50,12 @@ function AuthPage() {
       return;
     }
     if (signup && !res.data.session) {
+      // Supabase returns an empty identities array when the user already exists to protect against enumeration
+      if (res.data.user && (!res.data.user.identities || res.data.user.identities.length === 0)) {
+        toast.error("An account with this email already exists. Please sign in or reset your password.");
+        navigate({ to: "/auth", search: { mode: "signin" } });
+        return;
+      }
       toast.success("Check your email to confirm your account.");
       return;
     }
@@ -59,9 +65,15 @@ function AuthPage() {
   async function google() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/dashboard` },
+      options: { redirectTo: getAuthCallbackUrl() },
     });
-    if (error) toast.error("Google sign-in failed: " + error.message);
+    if (error) {
+      if (error.message?.includes("not enabled")) {
+        toast.error("Google sign-in is not enabled in Supabase settings. Please sign in with email and password.");
+      } else {
+        toast.error("Google sign-in failed: " + error.message);
+      }
+    }
   }
 
   async function reset() {
@@ -69,9 +81,9 @@ function AuthPage() {
       toast.error("Enter your email first.");
       return;
     }
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + "/auth" });
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: getAuthCallbackUrl() });
     if (error) toast.error(error.message);
-    else toast.success("Password reset email sent.");
+    else toast.success("Password reset email sent. Check your inbox.");
   }
 
   return (

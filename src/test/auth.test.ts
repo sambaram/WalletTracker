@@ -44,3 +44,37 @@ describe("authSearchSchema", () => {
     expect(result.success).toBe(false);
   });
 });
+
+describe("signup identity handling contract", () => {
+  it("detects existing user signup payload when identities is empty", () => {
+    const existingUserResponse = {
+      user: {
+        id: "b490ecff-9a91-4cb6-9168-aed19dbe437e",
+        identities: [],
+      },
+      session: null,
+    };
+
+    const isExistingUser =
+      !existingUserResponse.session &&
+      Boolean(existingUserResponse.user && (!existingUserResponse.user.identities || existingUserResponse.user.identities.length === 0));
+
+    expect(isExistingUser).toBe(true);
+  });
+
+  it("detects fresh new user signup payload when identities has active identity", () => {
+    const newUserResponse = {
+      user: {
+        id: "734e838b-0914-4dea-b103-e717e102034c",
+        identities: [{ identity_id: "82d99797-2d30-4199-83b6-36414c9d143e" }],
+      },
+      session: null,
+    };
+
+    const isExistingUser =
+      !newUserResponse.session &&
+      Boolean(newUserResponse.user && (!newUserResponse.user.identities || newUserResponse.user.identities.length === 0));
+
+    expect(isExistingUser).toBe(false);
+  });
+});
