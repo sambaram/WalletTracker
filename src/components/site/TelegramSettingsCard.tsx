@@ -110,8 +110,8 @@ export function TelegramSettingsCard() {
               )}
             </div>
             <p className="text-xs text-muted-foreground">
-              Receive real-time notification alerts whenever your watched Solana wallets execute
-              transactions.
+              Receive notification alerts whenever your watched Solana wallets execute
+              transactions (active Telegram bot configuration required).
             </p>
           </div>
         </div>

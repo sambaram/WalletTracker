@@ -22,7 +22,7 @@ export const Route = createFileRoute("/")({
 
 const capabilities = [
   ["Wallet tracking", "Add any public Solana address, label it, tag it, and keep a clean watchlist."],
-  ["Smart money analytics", "Sample-size aware metrics with a transparent, documented methodology."],
+  ["Smart money analytics (Roadmap)", "Sample-size aware metrics and methodology in development for post-beta rollout."],
   ["Transaction alerts", "In-app notifications for new qualifying activity, with optional Telegram."],
   ["Token intelligence", "See which tokens a wallet touches, classified from token-flow evidence."],
   ["Historical activity", "Browse prior transactions with explorer links and classification confidence."],
