@@ -3,6 +3,8 @@
 **Project:** CADELYT Solana Wallet Intelligence SaaS  
 **Authorized Development Branch:** `migration/vercel-preview-20261029`  
 **Target Environments:** Supabase Staging (`zafbemoqtnhtbccubfgu`), Vercel Preview  
+**Active Preview Deployment ID:** `dpl_2JcEG3dFchkksgfAUY2AjzMB43Zu`  
+**Active Preview URL:** `https://entire-page-pixel-catcher-b2eaonb4f-sambaram-s-projects.vercel.app`  
 **Safety Boundaries:** Production (`main`, `cadelyt.com`, Supabase `jlocpfuhffavjrnqirnb`) strictly protected.  
 **Execution Timestamp:** 2026-11-06  
 
@@ -19,15 +21,15 @@
 | **Phase 5: Solana Ingestion** | Version 0/1 parsing, exponential backoff, checkpoint advancement | **PASS** | `solana-activity.test.ts`, `solana-rpc.test.ts`, `solana-checkpoint.test.ts` |
 | **Phase 6: Intelligence & Metrics** | Classification of swaps/transfers without manufactured PnL | **PASS** | Truthful evidence-based tagging; no synthetic ROI/win-rates |
 | **Phase 7: Telegram Outbox** | Short-lived link tokens, SHA-256 hashed storage, idempotent outbox | **PASS** | 8 Postgres stored procedures, `FOR UPDATE SKIP LOCKED` fenced claims |
-| **Phase 8: Background Workers** | `/api/cron/sync-wallets` endpoint, constant-time auth, pg_cron | **PARTIAL** | Handler & pg_cron ready; cron paused pending `SUPABASE_SECRET_KEY` in Vercel Preview |
+| **Phase 8: Background Workers** | `/api/cron/sync-wallets` endpoint, constant-time auth, pg_cron | **PARTIAL** | Handler & pg_cron ready; request 16 reached handler and passed auth; fail-closed safely pending `SUPABASE_SECRET_KEY` in Vercel Preview |
 | **Phase 9: UI & Theme** | Global Black & White palette across all routes and components | **PASS** | Verified on all routes, automated in `theme-contract.test.ts` |
 | **Phase 10: Billing & Plans** | Free (3 wallets) and Pro (25 wallets) server-side enforcement | **PASS** | `user_wallet_limit` RPC + `billing.functions.test.ts` |
 | **Phase 11: Security & Protection** | RLS on 10 tables, server-only secret isolation, tenant boundaries | **PASS** | `multi-tenant-security.test.ts` verifies client bundle cleanliness |
 | **Phase 12: Database & Migrations**| Migrations 0000..0012 verified in Supabase Staging | **PASS** | Exact SHA-256 match in `cadelyt_meta.migration_history` |
 | **Phase 13: Testing & Gates** | Automated regression tests, TypeScript typechecking, Vite build | **PASS** | 40 test files (477 tests passed), 0 type errors, 0 build warnings |
 | **Phase 14: Documentation** | Runbooks, `.env.example`, execution ledger, architecture specs | **PASS** | Consolidated runbooks in `docs/` and root `.env.example` |
-| **Phase 15: GitHub & Deployment** | Atomic commits pushed to authorized branch; Preview deployed | **PASS** | Head commit `accea9d` deployed to Vercel Preview |
-| **Phase 16: E2E Acceptance** | Staging integration test & verification across entire lifecycle | **PASS** | Live Staging database records verified; fail-closed worker safety |
+| **Phase 15: GitHub & Deployment** | Atomic commits pushed to authorized branch; Preview deployed | **PASS** | Head commit `38cc21d` deployed to Vercel Preview (`dpl_2JcEG3dFchkksgfAUY2AjzMB43Zu`) |
+| **Phase 16: E2E Acceptance** | Staging integration test & verification across entire lifecycle | **PARTIAL** | Staging database records verified; worker live invocation passed auth and failed closed safely |
 
 ---
 
@@ -36,11 +38,25 @@
 - **P0 — Security & Data Integrity:** **PASS** (RLS active, service-role isolated, constant-time auth, tenant checks).
 - **P1 — Core Product Functionality:** **PASS** (Wallet CRUD, Solana normalization, swap/transfer classification, outbox).
 - **P2 — Product Completeness:** **PASS** (Dashboard, Telegram settings, pilot billing, documentation, responsive Black & White UI).
-- **P3 — Delivery & Reliability:** **PASS** (Preview deployments ready, pg_cron safely paused until secret key provided).
+- **P3 — Delivery & Reliability:** **PARTIAL** (Preview deployment READY, pg_cron safely paused until secret key provided).
 
 ---
 
-## 3. External Blocker & Exact Account-Owner Action Required
+## 3. Worker Live Acceptance Test (Request 16)
+
+```
+[Dispatch] pg_net -> https://entire-page-pixel-catcher-b2eaonb4f-sambaram-s-projects.vercel.app/api/cron/sync-wallets?limit=10
+[Headers] x-vercel-protection-bypass: [REDACTED], Authorization: Bearer [REDACTED]
+[Vercel Ingress] HTTP POST reached serverless function handler at 2026-11-06T03:57:27.509Z
+[Auth Check] Constant-time Bearer authentication: PASSED
+[Database Init] Supabase Server Admin: Missing SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY)
+[Fail-Closed] Returned HTTP 500 cleanly without leaking secrets
+[Telemetry] Recorded in public.cron_sync_executions (ID: 13, request_id: 16, status: server_error)
+```
+
+---
+
+## 4. External Blocker & Exact Account-Owner Action Required
 
 | Dependency | Scope | Status | Required Action |
 |---|---|---|---|
