@@ -25,12 +25,18 @@ function AuthCallbackPage() {
 
     async function handleAuthConfirmation(): Promise<void> {
       try {
+        let isRecovery = false;
+
         // 1. Check for error parameters in URL search query or fragment hash
         if (typeof window !== "undefined") {
           const searchParams = new URLSearchParams(window.location.search);
           const hashParams = new URLSearchParams(
             window.location.hash.startsWith("#") ? window.location.hash.slice(1) : window.location.hash
           );
+
+          isRecovery =
+            searchParams.get("type") === "recovery" ||
+            hashParams.get("type") === "recovery";
 
           const errorDesc =
             searchParams.get("error_description") ||
@@ -62,7 +68,13 @@ function AuthCallbackPage() {
         }
 
         if (sessionData.session) {
-          if (mounted) navigate({ to: "/dashboard" });
+          if (mounted) {
+            if (isRecovery) {
+              navigate({ to: "/auth", search: { mode: "reset" } });
+            } else {
+              navigate({ to: "/dashboard" });
+            }
+          }
           return;
         }
 
@@ -71,7 +83,10 @@ function AuthCallbackPage() {
           data: { subscription },
         } = supabase.auth.onAuthStateChange((event, session) => {
           if (!mounted) return;
-          if (event === "SIGNED_IN" || event === "USER_UPDATED" || (session && session.user)) {
+          if (event === "PASSWORD_RECOVERY" || (isRecovery && session?.user)) {
+            subscription.unsubscribe();
+            navigate({ to: "/auth", search: { mode: "reset" } });
+          } else if (event === "SIGNED_IN" || event === "USER_UPDATED" || (session && session.user)) {
             subscription.unsubscribe();
             navigate({ to: "/dashboard" });
           }
@@ -85,7 +100,11 @@ function AuthCallbackPage() {
             supabase.auth.getSession().then(({ data }) => {
               if (!mounted) return;
               if (data.session) {
-                navigate({ to: "/dashboard" });
+                if (isRecovery) {
+                  navigate({ to: "/auth", search: { mode: "reset" } });
+                } else {
+                  navigate({ to: "/dashboard" });
+                }
               } else {
                 setErrorMsg(
                   "No active confirmation token found or link has expired. Please sign in or request a new confirmation link."

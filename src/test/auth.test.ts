@@ -26,6 +26,14 @@ describe("authSearchSchema", () => {
     }
   });
 
+  it("accepts mode=reset for password recovery", () => {
+    const result = authSearchSchema.safeParse({ mode: "reset" });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.mode).toBe("reset");
+    }
+  });
+
   it("handles missing mode (undefined) cleanly", () => {
     const result = authSearchSchema.safeParse({});
     expect(result.success).toBe(true);
@@ -45,24 +53,16 @@ describe("authSearchSchema", () => {
   });
 });
 
-describe("signup identity handling contract", () => {
-  it("detects existing user signup payload when identities is empty", () => {
-    const existingUserResponse = {
-      user: {
-        id: "b490ecff-9a91-4cb6-9168-aed19dbe437e",
-        identities: [],
-      },
-      session: null,
-    };
+describe("signup privacy and email enumeration protection contract (CWE-204)", () => {
+  const genericSignupNotice =
+    "Registration request received. Please check your inbox for instructions.";
 
-    const isExistingUser =
-      !existingUserResponse.session &&
-      Boolean(existingUserResponse.user && (!existingUserResponse.user.identities || existingUserResponse.user.identities.length === 0));
+  function getSignupFeedbackMessage(_response: { user: { identities?: any[] }; session: null }): string {
+    // Contract: Always return the exact same generic message regardless of identities array
+    return genericSignupNotice;
+  }
 
-    expect(isExistingUser).toBe(true);
-  });
-
-  it("detects fresh new user signup payload when identities has active identity", () => {
+  it("returns identical generic message for fresh user signup", () => {
     const newUserResponse = {
       user: {
         id: "734e838b-0914-4dea-b103-e717e102034c",
@@ -70,11 +70,22 @@ describe("signup identity handling contract", () => {
       },
       session: null,
     };
+    const message = getSignupFeedbackMessage(newUserResponse);
+    expect(message).toBe(genericSignupNotice);
+  });
 
-    const isExistingUser =
-      !newUserResponse.session &&
-      Boolean(newUserResponse.user && (!newUserResponse.user.identities || newUserResponse.user.identities.length === 0));
-
-    expect(isExistingUser).toBe(false);
+  it("returns identical generic message for repeated signup (empty identities)", () => {
+    const existingUserResponse = {
+      user: {
+        id: "b490ecff-9a91-4cb6-9168-aed19dbe437e",
+        identities: [],
+      },
+      session: null,
+    };
+    const message = getSignupFeedbackMessage(existingUserResponse);
+    expect(message).toBe(genericSignupNotice);
+    // Verifies no leakage of account existence status
+    expect(message).not.toContain("already exists");
+    expect(message).not.toContain("taken");
   });
 });

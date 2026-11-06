@@ -10,19 +10,23 @@ import { getAuthCallbackUrl } from "@/lib/auth-origin";
 
 export const authSearchSchema = z.object({
   mode: z
-    .enum(["signin", "signup", "login"])
+    .enum(["signin", "signup", "login", "reset"])
     .optional()
     .transform((val) => (val === "login" ? ("signin" as const) : val)),
 });
+
+// Google OAuth is disabled until credentials (Client ID & Secret) are configured in
+// Google Cloud Console and Supabase Dashboard (Authentication > Providers > Google).
+const GOOGLE_AUTH_ENABLED = false;
 
 export const Route = createFileRoute("/auth")({
   validateSearch: authSearchSchema,
   head: () => ({
     meta: [
-      { title: "Sign in — CADELYT" },
-      { name: "description", content: "Sign in or create your CADELYT account." },
-      { property: "og:title", content: "Sign in — CADELYT" },
-      { property: "og:description", content: "Access your CADELYT watchlist." },
+      { title: "Authentication — CADELYT" },
+      { name: "description", content: "Sign in, create your account, or manage your CADELYT security credentials." },
+      { property: "og:title", content: "Authentication — CADELYT" },
+      { property: "og:description", content: "Access your CADELYT account and watchlist." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -33,10 +37,13 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const { mode } = Route.useSearch();
   const signup = mode === "signup";
+  const isReset = mode === "reset";
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [submittedSignup, setSubmittedSignup] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -50,29 +57,48 @@ function AuthPage() {
       return;
     }
     if (signup && !res.data.session) {
-      // Supabase returns an empty identities array when the user already exists to protect against enumeration
-      if (res.data.user && (!res.data.user.identities || res.data.user.identities.length === 0)) {
-        toast.error("An account with this email already exists. Please sign in or reset your password.");
-        navigate({ to: "/auth", search: { mode: "signin" } });
-        return;
-      }
-      toast.success("Check your email to confirm your account.");
+      // Preserve Supabase email-enumeration protection (CWE-204):
+      // Return identical generic guidance whether the email is new or previously registered.
+      // This prevents attackers from probing arbitrary email addresses to see if accounts exist.
+      setSubmittedSignup(true);
+      toast.success("Registration request received. Please check your inbox for instructions.");
       return;
     }
     navigate({ to: "/dashboard" });
   }
 
+  async function handlePasswordUpdate(e: React.FormEvent) {
+    e.preventDefault();
+    if (password.length < 8) {
+      toast.error("Password must be at least 8 characters long.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      toast.error("Passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase.auth.updateUser({ password });
+    setBusy(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success("Password updated successfully. Session authenticated.");
+    navigate({ to: "/dashboard" });
+  }
+
   async function google() {
+    if (!GOOGLE_AUTH_ENABLED) {
+      toast.error("Google sign-in is not configured yet. Please sign in with email and password.");
+      return;
+    }
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: getAuthCallbackUrl() },
     });
     if (error) {
-      if (error.message?.includes("not enabled")) {
-        toast.error("Google sign-in is not enabled in Supabase settings. Please sign in with email and password.");
-      } else {
-        toast.error("Google sign-in failed: " + error.message);
-      }
+      toast.error("Google sign-in failed: " + error.message);
     }
   }
 
@@ -83,26 +109,121 @@ function AuthPage() {
     }
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: getAuthCallbackUrl() });
     if (error) toast.error(error.message);
-    else toast.success("Password reset email sent. Check your inbox.");
+    else toast.success("Password reset email dispatched. If the address is registered, check your inbox.");
   }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-6">
       <div className="surface rise w-full max-w-sm p-8">
         <Link to="/" className="text-[15px] font-semibold tracking-[0.18em]">CADELYT</Link>
-        <h1 className="mt-6 text-2xl font-semibold">{signup ? "Create your account" : "Welcome back"}</h1>
-        <form onSubmit={submit} className="mt-6 space-y-4">
-          <div><Label htmlFor="email">Email</Label><Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1.5" /></div>
-          <div><Label htmlFor="pw">Password</Label><Input id="pw" type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1.5" /></div>
-          <Button type="submit" disabled={busy} className="press w-full">{signup ? "Create account" : "Sign in"}</Button>
-        </form>
-        <Button variant="outline" onClick={google} className="press mt-3 w-full">Continue with Google</Button>
-        <div className="mt-6 flex justify-between text-sm text-muted-foreground">
-          <Link to="/auth" search={{ mode: signup ? "signin" : "signup" }} className="hover:text-foreground">
-            {signup ? "Have an account? Sign in" : "New here? Create account"}
-          </Link>
-          {!signup && <button onClick={reset} className="hover:text-foreground">Forgot password</button>}
-        </div>
+
+        {isReset ? (
+          <div>
+            <h1 className="mt-6 text-2xl font-semibold">Set new password</h1>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Enter your new password below to complete recovery.
+            </p>
+            <form onSubmit={handlePasswordUpdate} className="mt-6 space-y-4">
+              <div>
+                <Label htmlFor="pw">New Password</Label>
+                <Input
+                  id="pw"
+                  type="password"
+                  required
+                  minLength={8}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="mt-1.5"
+                />
+              </div>
+              <div>
+                <Label htmlFor="confirm-pw">Confirm Password</Label>
+                <Input
+                  id="confirm-pw"
+                  type="password"
+                  required
+                  minLength={8}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="mt-1.5"
+                />
+              </div>
+              <Button type="submit" disabled={busy} className="press w-full">
+                {busy ? "Updating..." : "Update password"}
+              </Button>
+            </form>
+            <div className="mt-6 text-center text-sm text-muted-foreground">
+              <Link to="/auth" search={{ mode: "signin" }} className="hover:text-foreground">
+                Back to Sign in
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <h1 className="mt-6 text-2xl font-semibold">{signup ? "Create your account" : "Welcome back"}</h1>
+            <form onSubmit={submit} className="mt-6 space-y-4">
+              <div>
+                <Label htmlFor="email">Email</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="mt-1.5"
+                />
+              </div>
+              <div>
+                <Label htmlFor="pw">Password</Label>
+                <Input
+                  id="pw"
+                  type="password"
+                  required
+                  minLength={8}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="mt-1.5"
+                />
+              </div>
+              <Button type="submit" disabled={busy} className="press w-full">
+                {busy ? "Processing..." : signup ? "Create account" : "Sign in"}
+              </Button>
+            </form>
+
+            {submittedSignup && (
+              <div className="mt-4 rounded-md border border-border bg-card p-4 text-xs text-muted-foreground space-y-2">
+                <p className="font-medium text-foreground">Registration request received</p>
+                <p>
+                  If this email is new to CADELYT, a verification link has been sent to confirm your account.
+                </p>
+                <p>
+                  If you already have an account, no new email was sent. Please{" "}
+                  <Link to="/auth" search={{ mode: "signin" }} className="underline text-foreground">
+                    Sign in
+                  </Link>{" "}
+                  or use{" "}
+                  <button type="button" onClick={reset} className="underline text-foreground">
+                    Forgot password
+                  </button>
+                  .
+                </p>
+              </div>
+            )}
+
+            {GOOGLE_AUTH_ENABLED && (
+              <Button variant="outline" onClick={google} className="press mt-3 w-full">
+                Continue with Google
+              </Button>
+            )}
+
+            <div className="mt-6 flex justify-between text-sm text-muted-foreground">
+              <Link to="/auth" search={{ mode: signup ? "signin" : "signup" }} className="hover:text-foreground">
+                {signup ? "Have an account? Sign in" : "New here? Create account"}
+              </Link>
+              {!signup && <button onClick={reset} className="hover:text-foreground">Forgot password</button>}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -35,5 +35,16 @@ describe("Auth Callback Logic Unit Tests", () => {
     const code = search.get("code");
     expect(code).toBe("sample-pkce-exchange-code-12345");
   });
+
+  it("detects recovery type in query params for password reset routing", () => {
+    const search = new URLSearchParams("type=recovery&code=recovery-code-123");
+    expect(search.get("type")).toBe("recovery");
+  });
+
+  it("detects recovery type in fragment hash for password reset routing", () => {
+    const hash = "#access_token=test-jwt&type=recovery";
+    const hashParams = new URLSearchParams(hash.slice(1));
+    expect(hashParams.get("type")).toBe("recovery");
+  });
 });
 
