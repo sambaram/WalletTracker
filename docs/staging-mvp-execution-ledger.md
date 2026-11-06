@@ -62,3 +62,25 @@
 |---|---|---|---|
 | `SUPABASE_SECRET_KEY` | Vercel Preview (`entire-page-pixel-catcher`) | **BLOCKED** (Pending Account Owner) | Account owner must navigate to **Vercel Dashboard > Project Settings > Environment Variables**, add `SUPABASE_SECRET_KEY` (`sb_secret_...`) scoped to **Preview** environment for branch `migration/vercel-preview-20261029`. Once added, unpause pg_cron job `1` via `SELECT cron.alter_job(1, active => true);`. |
 | Telegram Bot Token | Optional Live Notification | **UNVERIFIED** (Design requirement) | Optional: set `TELEGRAM_BOT_TOKEN` in Vercel Preview if live bot messaging is desired; mock outbox handles all testing safely. |
+| Production SMTP | Supabase Production (`jlocpfuhffavjrnqirnb`) | **BLOCKED** (Pending Custom SMTP) | Supabase default mailer (`noreply@mail.app.supabase.io`) is active. For high-volume production delivery, configure transactional SMTP (Resend / AWS SES) in Supabase Dashboard. |
+
+---
+
+## 5. Production Authentication Hardening & Acceptance Audit (2026-11-06)
+
+### Audit & Hardening Matrix
+
+| Domain | Prior State | Hardened State | Status | Verification Evidence |
+|---|---|---|---|---|
+| **Production Serving Commit** | `5d96133` (pre-theme) | Commit `21a2c0e` (live on `cadelyt.com`) | **PASS** | Live JS bundle inspection confirmed `/assets/auth-Cu5XPPaN.js` actively served |
+| **Signup Privacy (CWE-204)** | Leaked existing accounts via `identities.length === 0` | Uniform generic message; zero enumeration leakage | **PASS** | `auth.test.ts` unit regression tests pass; identical response for new and existing accounts |
+| **Password Recovery Flow** | `/auth/callback` navigated to `/dashboard` without reset UI | Route `/auth?mode=reset` implemented; `updateUser` session flow | **PASS** | `auth.callback.test.ts` & `auth.test.ts` pass; safe error handling on token expiry |
+| **Google OAuth Button** | Active button failing with 400 error | Removed nonfunctional button (`GOOGLE_AUTH_ENABLED = false`) | **PASS** | Zero nonfunctional buttons rendered; setup requirements documented |
+| **Production Confirm Email** | Enabled (default mailer) | Kept ENABLED; no bypass | **PASS** | Preserves production security integrity; fail-closed behavior intact |
+| **Browser Bundle Secrets** | Scanned `.vercel/output/static` | Zero server secrets or service-role keys bundled | **PASS** | Python AST/regex scanner reported 0 secret leaks |
+| **Test Suite Quality Gate** | 477 passing tests | 482 passing tests across 40 test files | **PASS** | `npm test` 100% pass, `tsc --noEmit` 0 errors, `vite build` 100% pass |
+
+### Latest Commits
+- `21a2c0e`: `fix(auth): handle existing user signup detection and OAuth error messaging` (Deployed to `cadelyt.com`)
+- `41c1a0f`: `fix(auth): harden signup privacy against enumeration, implement password reset flow, and disable unconfigured Google OAuth` (Authorized branch: `migration/vercel-preview-20261029`)
+
