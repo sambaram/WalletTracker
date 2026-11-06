@@ -244,7 +244,32 @@
 - **Isolated Restore Rehearsal:** Probed local loopback ports 5432, 5498, 6543; all closed (`Connection refused`). Physical test restore into disposable PostgreSQL 17 remains a prerequisite for the human DBA (`UNTESTED (in current session)` / `HUMAN DBA REQUIRED`).
 
 ### Final Audit Verdict
-**`READY FOR HUMAN DBA BACKUP CREATION`**
+**`AWAITING HUMAN DBA BACKUP AND RESTORE VERIFICATION`**
+
+---
+
+## 12. DBA Handoff Package & Final Evidence Ledger (2026-11-06)
+
+### Authoritative Documentation References
+- **DBA Handoff Checklist & Sign-Off:** [`docs/production-dba-backup-handoff.md`](./production-dba-backup-handoff.md)
+- **Disaster Recovery Audit:** [`docs/production-backup-recovery-audit.md`](./production-backup-recovery-audit.md)
+- **Production Migration Runbook:** [`docs/production-migration-runbook.md`](./production-migration-runbook.md)
+
+### Current Verified Evidence Status
+| Item | Current Status | Classification | Evidence Source |
+|---|---|---|---|
+| **Production Catalog State** | Verified `S1_CLEAN` (0 public tables, 2 auth users) | `PRODUCTION-CATALOG-VERIFIED` | Supabase MCP `execute_sql` (historical preflight, not a fresh backup) |
+| **Migration Manifest Checksums** | 13/13 LF-normalized SHA-256 match | `TEST-VERIFIED` | Node crypto / Python test verification |
+| **Backup Attestation Logic** | 10/10 unit tests pass (syntax, age $\le 60$m) | `TEST-VERIFIED` | Runner unit test suite |
+| **Pre-Migration Logical Backup** | **NOT CREATED** | `HUMAN DBA REQUIRED` | Pending DBA execution on direct port 5432 |
+| **Supabase PITR Retention Window**| **NOT VERIFIED** | `HUMAN DBA REQUIRED` | Pending DBA inspection in Supabase Dashboard |
+| **Isolated Restore Rehearsal** | **NOT TESTED** | `UNTESTED (in current session)` | Pending DBA restore into disposable PG17 |
+| **Production Dry-Run** | **NOT EXECUTED** | `EXTERNAL-DBA-VERIFIED` | Pending DBA dry-run command execution |
+| **Production Apply** | **NOT AUTHORIZED** | `STRICTLY BLOCKED` | Blocked until Phases A–E pass and sign-off is complete |
+
+### Final Operational Verdict
+**`AWAITING HUMAN DBA BACKUP AND RESTORE VERIFICATION`**
+
 
 
 

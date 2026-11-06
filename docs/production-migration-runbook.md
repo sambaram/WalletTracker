@@ -61,14 +61,31 @@ The dedicated CADELYT Production Migration runner implements strict defense-in-d
 
 ---
 
-## 2. Pre-Execution Checklist & Change Control
+## 2. Pre-Execution Checklist & Phased Operational Workflow
 
-Before scheduling Production execution:
+The Production migration procedure is organized into six strictly sequential, gated phases. Advancing from one phase to the next requires explicit, verifiable completion of all preceding steps:
 
-- [ ] Change management ticket approved by designated leads (e.g., `CADELYT-PROD-MIGRATE-001`).
-- [ ] Direct database credentials prepared securely (stored in memory / environment variables; never checked into git or printed to logs).
-- [ ] Staging verification confirmed complete: all 13 migrations passed in staging environment.
-- [ ] **Independent Backup Verification (Choose Mode A or Mode B):**
+```
+[Phase A: Backup Creation]
+       │
+       ▼
+[Phase B: Backup Integrity Inspection]
+       │
+       ▼
+[Phase C: Isolated Restore Rehearsal]
+       │
+       ▼
+[Phase D: PITR Retention Verification]
+       │
+       ▼
+[Phase E: Production Read-Only Dry-Run]
+       │
+       ▼
+[Phase F: Explicit Human DBA Sign-Off & Apply]  <-- STRICTLY BLOCKED UNTIL PHASES A-E PASS
+```
+
+> [!IMPORTANT]
+> **No Automatic Authorization:** Completing documentation, running unit tests, or performing a successful read-only dry-run **DOES NOT** authorize Production migration execution. Phase F (`--apply`) remains strictly blocked until the authorized human DBA completes Phases A through E and signs off in [`docs/production-dba-backup-handoff.md`](./production-dba-backup-handoff.md).
 
 ---
 
@@ -87,22 +104,29 @@ Before performing backups, understand the precise scope of each method:
 
 ---
 
-### Mode A: Pre-Migration Logical Export (Recommended Defense-in-Depth)
+### Critical Distinction of Timestamps (NOT Interchangeable)
 
-#### Timestamp Semantics:
-- **`logical_dump_snapshot`:** The consistent point-in-time snapshot established when `pg_dump` opens its transaction (`REPEATABLE READ`). This must be recorded at the *start* of the dump.
-- **`backup_completed_at`:** The wall-clock time when `pg_dump` finishes writing the dump file. This confirms dump duration, but does *not* represent the snapshot time.
-- **Runner Attestation:** When running the runner in `LOGICAL` mode, `--recovery-time` is an **operator-attested metadata field** where the operator records the `logical_dump_snapshot` timestamp. The runner validates that this field is non-empty, but does not parse binary dump internals.
+The disaster recovery and attestation workflow references five distinct timestamps. **These timestamps are strictly NOT interchangeable:**
+
+1. **`backup_command_start_time`:** The wall-clock timestamp on the DBA workstation when the shell command `pg_dump` is invoked. This occurs *before* TCP/TLS negotiation, authentication, or database transaction initialization.
+2. **`logical_dump_snapshot`:** The exact PostgreSQL MVCC transaction snapshot timestamp established when `pg_dump` begins its `REPEATABLE READ` transaction (`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;`). This represents the internal database state frozen for the export. Capturing `date` on the client prior to launching `pg_dump` is an *external approximation*, not cryptographic proof of the exact internal MVCC snapshot timestamp.
+3. **`backup_completed_at`:** The wall-clock timestamp when `pg_dump` finishes streaming all table data and closes the client connection (exit code 0). This confirms elapsed backup duration, but must **never** be mistaken for the snapshot time.
+4. **`PITR recovery_time`:** A verified historical restorable timestamp supported by base backups and unbroken WAL archiving in the Supabase control plane, falling strictly between the `Earliest Restorable Point` and `Latest Restorable Point`.
+5. **`attested_at`:** The epoch millisecond timestamp when the human DBA formally signs off on the readiness of the recovery artifacts and supplies them to the runner. The runner rejects attestations older than 60 minutes (`MAX_BACKUP_ATTESTATION_AGE_MS = 3600000`) or future-dated by >60 seconds.
 
 > [!WARNING]
-> **Operator Attestation & Archive Verification Limitations:**
-> 1. An operator-supplied CLI attestation (flags `--backup-type`, `--recovery-time`, `--operator`, `--ticket`) is an attestation metadata gate, **not independent cryptographic or physical proof** that a backup exists or is restorable.
-> 2. `pg_restore --list` proves archive readability at the table-of-contents metadata level, **not successful data restoration**. Full restoration can only be proven by executing a test restore into an isolated disposable PostgreSQL instance.
+> **Migration Runner Attestation Limitation:**
+> The migration runner (`src/lib/safe-migration-runner.ts`) accepts the string provided in `--recovery-time` as an **operator-attested metadata field**. The runner validates that `--recovery-time` is non-empty, well-formed, and that `--attested-at` is within the 60-minute freshness window, but **does not parse binary dump internals**, inspect PostgreSQL MVCC transaction logs, or query the Supabase control plane API. It is an operator-enforcement gate, not an automated proof of backup integrity or restorability.
 
-Execute on the DBA's secure workstation:
+---
+
+## 3. Phase A & B: Backup Creation & Integrity Inspection
+
+### Phase A: Execute Pre-Migration Logical Export
+Execute on the DBA's secure workstation (direct port 5432):
 ```bash
-# 1. Record the snapshot initiation timestamp (logical_dump_snapshot)
-SNAPSHOT_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+# 1. Record the external command start time (approximation of snapshot window)
+CMD_START_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 # 2. Take compressed custom-format logical dump on direct port 5432
 BACKUP_FILE="/secure/backups/cadelyt_prod_pre_migration_$(date +%Y%m%d_%H%M%S).dump"
@@ -111,46 +135,37 @@ DUMP_EXIT_CODE=$?
 
 # 3. Record completion time
 BACKUP_COMPLETED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+```
 
-# 4. Mandatory Verification Checklist:
+### Phase B: Backup Integrity Inspection
+Mandatory verification checklist before proceeding:
+```bash
+# 1. Verify clean exit code
 if [ $DUMP_EXIT_CODE -ne 0 ]; then
   echo "[FATAL] pg_dump failed with exit code $DUMP_EXIT_CODE" && exit 1
 fi
 
+# 2. Verify non-empty file
 test -s "$BACKUP_FILE" || { echo "[FATAL] Backup file is empty" && exit 1; }
+
+# 3. Verify archive Table of Contents (TOC) readability
 pg_restore --list "$BACKUP_FILE" > /dev/null || { echo "[FATAL] Archive TOC invalid" && exit 1; }
 
-# 5. Generate and store cryptographic checksum
+# 4. Generate and store cryptographic checksum
 sha256sum "$BACKUP_FILE" > "${BACKUP_FILE}.sha256"
 
 echo "Verified logical dump created: $BACKUP_FILE"
-echo "Snapshot Time (for --recovery-time): $SNAPSHOT_TIME"
+echo "Command Start Time: $CMD_START_TIME"
 echo "Completed At: $BACKUP_COMPLETED_AT"
 ```
 
----
-
-### Mode B: Point-in-Time Recovery (PITR) Attestation
-
-#### Timestamp Semantics:
-- **`PITR recovery_time`:** The verified historical restorable timestamp supported by Supabase WAL continuous archiving. Must strictly be a timestamp *prior* to the change window.
-- In **Supabase Dashboard $\to$ Project `jlocpfuhffavjrnqirnb` $\to$ Settings $\to$ Database $\to$ Backups**:
-  - Confirm Point in Time Recovery (PITR) status is **Active**.
-  - Note the **Earliest Restorable Point** and **Latest Restorable Point**.
-  - Record a verified restorable point prior to change initiation (e.g. `2026-11-06T17:00:00Z`).
-
 > [!WARNING]
-> **WAL Archiving vs PITR Capability Limitation:**
-> Successful WAL archiving in PostgreSQL catalog views (`pg_stat_archiver` reporting `archived_count > 0` and `failed_count = 0`) confirms continuous WAL shipping from the primary node to storage, **but does not independently prove a complete, valid PITR recovery capability** across base backups and WAL segments. Actual restorable recovery windows must be verified in the Supabase Dashboard by a human DBA (`HUMAN DBA REQUIRED`).
-
-#### PITR Restore Mechanism Distinction (CRITICAL):
-- **Standard In-Place PITR Restore:** **DESTRUCTIVE TO SOURCE PROJECT.** Replaces the live database state with the state at the chosen recovery timestamp.
-- **Restore to a New Project (Clone / Fork):** **NON-DESTRUCTIVE.** Supabase provisions an entirely separate project instance restored to the recovery point, leaving the live Production project completely untouched for forensic analysis.
-- **DBA Policy:** For non-destructive verification or recovery, always prefer **Restore to a New Project** unless an intentional full rollback of the live project is approved by change control leads.
+> **Archive TOC vs Full Restoration:**
+> `pg_restore --list` proves archive readability at the table-of-contents metadata level, **not successful data restoration**. Full restoration can only be proven by executing a test restore into an isolated disposable PostgreSQL instance (Phase C).
 
 ---
 
-### Isolated Restore Rehearsal Procedure (Mandatory for True Restore Verification)
+## 4. Phase C: Isolated Restore Rehearsal (Disposable Environment)
 
 Before declaring full backup restorability, the DBA must perform an isolated restore rehearsal into a disposable PostgreSQL 17 environment:
 
@@ -183,13 +198,31 @@ psql -h 127.0.0.1 -p "$DISPOSABLE_DB_PORT" -U postgres -d "$DISPOSABLE_DB_NAME" 
 dropdb -h 127.0.0.1 -p "$DISPOSABLE_DB_PORT" -U postgres "$DISPOSABLE_DB_NAME"
 ```
 
+---
+
+## 5. Phase D: Point-in-Time Recovery (PITR) Retention Verification
+
+In **Supabase Dashboard $\to$ Project `jlocpfuhffavjrnqirnb` $\to$ Settings $\to$ Database $\to$ Backups**:
+1. Confirm Point in Time Recovery (PITR) status is **Active**.
+2. Note the **Earliest Restorable Point** and **Latest Restorable Point**.
+3. Record a verified restorable point prior to change initiation (e.g. `2026-11-06T17:00:00Z`).
+
+> [!WARNING]
+> **WAL Archiving vs PITR Capability Limitation:**
+> Successful WAL archiving in PostgreSQL catalog views (`pg_stat_archiver` reporting `archived_count > 0` and `failed_count = 0`) confirms continuous WAL shipping from the primary node to storage, **but does not independently prove a complete, valid PITR recovery capability** across base backups and WAL segments. Actual restorable recovery windows must be verified in the Supabase Dashboard by a human DBA (`HUMAN DBA REQUIRED`).
+
+#### PITR Restore Mechanism Distinction (CRITICAL):
+- **Standard In-Place PITR Restore:** **DESTRUCTIVE TO SOURCE PROJECT.** Replaces the live database state with the state at the chosen recovery timestamp.
+- **Restore to a New Project (Clone / Fork):** **NON-DESTRUCTIVE.** Supabase provisions an entirely separate project instance restored to the recovery point, leaving the live Production project completely untouched for forensic analysis.
+- **DBA Policy:** For non-destructive verification or recovery, always prefer **Restore to a New Project** unless an intentional full rollback of the live project is approved by change control leads.
 
 ---
 
-## 3. Environment Variables
+## 6. Phase E: Production Read-Only Dry-Run
 
-Set the following environment variables in the operator's shell:
+Always perform a dry-run first to inspect live production state and verify prerequisites:
 
+Set shell environment variables:
 ```bash
 # Production Connection Credentials (never commit to git)
 export PGPASSWORD="<PRODUCTION_DB_PASSWORD>"
@@ -198,22 +231,9 @@ export PGPASSWORD="<PRODUCTION_DB_PASSWORD>"
 export CADELYT_PRODUCTION_ALLOWED_HOSTS="db.jlocpfuhffavjrnqirnb.supabase.co:5432,db.jlocpfuhffavjrnqirnb.supabase.co"
 export CADELYT_PRODUCTION_ALLOWED_DBNAMS="postgres"
 export CADELYT_PRODUCTION_ALLOWED_USERS="postgres"
-
-# Production Backup Attestation Details (matches Mode A or Mode B above)
-export CADELYT_PRODUCTION_BACKUP_TYPE="LOGICAL"                 # or "PITR"
-export CADELYT_PRODUCTION_RECOVERY_TIME="$SNAPSHOT_TIME"       # e.g. "2026-11-06T17:00:00Z"
-export CADELYT_PRODUCTION_OPERATOR="<dba_identity>"
-export CADELYT_PRODUCTION_CHANGE_TICKET="CADELYT-PROD-MIGRATE-001"
 ```
 
-> **Note on `--attested-at`:** If omitted from CLI arguments, the runner automatically defaults `--attested-at` to `Date.now()`. To pass it explicitly, provide epoch milliseconds: `--attested-at "$(date +%s%3N)"`. The attestation must be $\le 60$ minutes old.
-
----
-
-## 4. Execution Step 1: Read-Only Dry Run
-
-Always perform a dry-run first to inspect live production state and verify prerequisites:
-
+Execute dry-run:
 ```bash
 npx tsx scripts/run-safe-migrations.ts \
   --environment production \
@@ -234,9 +254,20 @@ If dry-run returns any error or classification other than `S1_CLEAN`, **STOP imm
 
 ---
 
-## 5. Execution Step 2: Interactive Apply
+## 7. Phase F: Explicit Human DBA Sign-Off & Apply (STRICTLY GATED)
 
-Once dry-run succeeds and final peer verification is acknowledged, execute with writes enabled:
+> [!CAUTION]
+> **Production Apply is STRICTLY BLOCKED until Phases A through E are complete.**  
+> Dry-run completion or documentation readiness does NOT authorize execution.  
+> Execution with `--apply` requires:
+> 1. Completed pre-migration logical export (Phase A).
+> 2. Verified non-empty dump, TOC readability, and SHA-256 hash (Phase B).
+> 3. Successful isolated restore rehearsal into disposable PG17 (Phase C).
+> 4. Verified active PITR retention window in Supabase Dashboard (Phase D).
+> 5. Successful dry-run confirming `S1_CLEAN` (Phase E).
+> 6. Formal sign-off recorded in [`docs/production-dba-backup-handoff.md`](./production-dba-backup-handoff.md).
+
+Once all prerequisites are signed off, execute with writes enabled:
 
 ### Option 1: Attesting Verified Logical Backup (Recommended)
 ```bash
@@ -247,10 +278,10 @@ npx tsx scripts/run-safe-migrations.ts \
   --port 5432 \
   --database postgres \
   --user postgres \
-  --ticket CADELYT-PROD-MIGRATE-001 \
-  --operator "<dba_identity>" \
+  --ticket "<CHANGE_TICKET>" \
+  --operator "<DBA_IDENTITY>" \
   --backup-type LOGICAL \
-  --recovery-time "$SNAPSHOT_TIME"
+  --recovery-time "$CMD_START_TIME"
 ```
 
 ### Option 2: Attesting Active Continuous Archiving (PITR)
@@ -262,10 +293,10 @@ npx tsx scripts/run-safe-migrations.ts \
   --port 5432 \
   --database postgres \
   --user postgres \
-  --ticket CADELYT-PROD-MIGRATE-001 \
-  --operator "<dba_identity>" \
+  --ticket "<CHANGE_TICKET>" \
+  --operator "<DBA_IDENTITY>" \
   --backup-type PITR \
-  --recovery-time "2026-11-06T17:00:00Z"
+  --recovery-time "<VERIFIED_PITR_RESTORE_TIME>"
 ```
 
 When prompted:
@@ -301,7 +332,7 @@ To confirm execution, type exactly:
 
 ---
 
-## 6. Post-Execution Verification Checklist
+## 8. Post-Execution Verification Checklist
 
 Following execution, confirm the following in the Supabase Dashboard:
 
@@ -309,11 +340,11 @@ Following execution, confirm the following in the Supabase Dashboard:
 - [ ] **Database $\to$ Roles & RLS:** Confirm RLS is enabled on all tables.
 - [ ] **Database $\to$ Extensions:** Confirm `cadelyt_meta.migration_history` holds 13 contiguous records.
 - [ ] **PostgREST API:** Issue a test query from a staging client against public schema to ensure schema cache reloaded cleanly.
-- [ ] Update change ticket (`CADELYT-PROD-MIGRATE-001`) with execution duration and timestamp.
+- [ ] Update change ticket with execution duration and timestamp.
 
 ---
 
-## 7. Rollback & Disaster Recovery Procedures
+## 9. Rollback & Disaster Recovery Procedures
 
 In the event of an unexpected failure:
 1. **Automatic Transactional Rollback:** Because migrations are executed inside individual transactions (`BEGIN ... COMMIT`) on a dedicated reserved session, any mid-file failure triggers an immediate `ROLLBACK`, leaving previously applied migrations cleanly recorded in `cadelyt_meta.migration_history`.

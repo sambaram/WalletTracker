@@ -25,7 +25,7 @@ This document provides a comprehensive, evidence-driven disaster recovery readin
 6. **Isolated Restore Rehearsal Prerequisite:** A test restore rehearsal into a disposable PostgreSQL 17 instance has not been executed in this session due to the absence of a local disposable daemon (`ports 5432, 5498, 6543 closed`). It remains a mandatory action for the human DBA.
 
 ### Final Audit Verdict:
-**`READY FOR HUMAN DBA BACKUP CREATION`**
+**`AWAITING HUMAN DBA BACKUP AND RESTORE VERIFICATION`**
 
 ---
 
@@ -93,19 +93,26 @@ SELECT archived_count, last_archived_wal, last_archived_time, failed_count, last
 
 The migration runner enforces pre-execution attestation via `validateBackupAttestation()` in `src/lib/safe-migration-runner.ts`.
 
+### Five Critical Timestamps (Strictly NOT Interchangeable):
+1. **`backup_command_start_time`:** Client-side wall-clock timestamp when `pg_dump` begins execution. Occurs before TCP handshake, TLS negotiation, authentication, or PostgreSQL transaction startup.
+2. **`logical_dump_snapshot`:** The exact PostgreSQL internal MVCC transaction snapshot timestamp established when `pg_dump` begins its `REPEATABLE READ` transaction (`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;`). Capturing client-side time before `pg_dump` is an external approximation, not internal catalog proof.
+3. **`backup_completed_at`:** Client-side wall-clock timestamp when `pg_dump` finishes streaming all table data and exits successfully (exit code 0). Measures elapsed dump time, not snapshot state.
+4. **`PITR recovery_time`:** A verified historical restorable timestamp supported by base backups and unbroken WAL archiving in the Supabase control plane, falling strictly within the dashboard retention window.
+5. **`attested_at`:** The epoch millisecond timestamp when the human DBA formally signs off on the readiness of the recovery artifacts and supplies them to the runner. The runner rejects attestations older than 60 minutes (`MAX_BACKUP_ATTESTATION_AGE_MS = 3600000`) or future-dated by >60 seconds.
+
 ### Parameter Specification:
 - `--backup-type`: Must be strictly `'LOGICAL'` or `'PITR'`.
 - `--recovery-time`: Must be a non-empty string.
-  - In `LOGICAL` mode: Represents the `logical_dump_snapshot` timestamp recorded at `pg_dump` transaction initiation.
+  - In `LOGICAL` mode: Represents the `logical_dump_snapshot` approximation recorded at `pg_dump` command launch.
   - In `PITR` mode: Represents the verified restorable timestamp prior to change window.
 - `--operator`: Non-empty string identifying the DBA.
 - `--ticket`: Non-empty string tracking the change approval ticket.
-- `--attested-at`: Epoch milliseconds of attestation; cannot be future-dated and cannot exceed 60 minutes of age (`MAX_ATTESTATION_AGE_MS = 3600000`).
+- `--attested-at`: Epoch milliseconds of attestation; cannot be future-dated (>60s) and cannot exceed 60 minutes of age (`MAX_ATTESTATION_AGE_MS = 3600000`).
 
 ### Attestation Limitations:
 - The runner validates that operator metadata was provided and is syntactically well-formed.
-- The runner **does not** read or checksum the dump file on disk, nor does it make REST API calls to Supabase to verify PITR snapshot viability.
-- **Architectural Decision:** This is an intentional attestation gate designed to enforce human DBA responsibility and protocol compliance without requiring the runner to take external network dependencies on cloud control planes.
+- The runner **does not** read or checksum the dump file on disk, does not parse binary dump internals, and does not make REST API calls to Supabase to verify PITR snapshot viability or actual database restorability.
+- **Operator Attestation Gate:** This is an intentional attestation gate designed to enforce human DBA responsibility and protocol compliance without requiring the runner to take external network dependencies on cloud control planes. It is not automated cryptographic proof that a restorable backup exists.
 
 ---
 
@@ -202,6 +209,6 @@ Before triggering production migrations, the authorized human DBA must complete 
 | **Isolated Restore Rehearsal** | Restore into disposable PG17 instance | Disposable database test | `UNTESTED (in current session)` | DBA to execute rehearsal |
 
 ### Final Verdict:
-**`READY FOR HUMAN DBA BACKUP CREATION`**
+**`AWAITING HUMAN DBA BACKUP AND RESTORE VERIFICATION`**
 
-*Justification:* All automated catalog inspections, runner safety invariants, manifest checksums, and staging precedents are verified and clean. Because live physical backup creation and restore rehearsal require privileged human DBA execution and an isolated target instance, Production is fully prepared for the human DBA to create and verify the backup. Production migration apply remains gated behind explicit human approval.
+*Justification:* All automated catalog inspections, runner safety invariants, manifest checksums, and staging precedents are verified and clean. However, a live physical backup has not yet been generated (`NOT CREATED`), the Supabase PITR window has not been verified in the dashboard (`NOT VERIFIED`), and isolated restore rehearsal has not been performed (`NOT TESTED`). Production migration apply remains strictly gated and **BLOCKED** until the human DBA completes the backup, verifies archive integrity, rehearses isolated restore, and formally signs off. Production dry-run is NOT EXECUTED and apply is NOT AUTHORIZED.
