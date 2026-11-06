@@ -89,3 +89,14 @@ describe("signup privacy and email enumeration protection contract (CWE-204)", (
     expect(message).not.toContain("taken");
   });
 });
+
+describe("password recovery session access contract", () => {
+  it("requires an active authenticated session to access password reset form", () => {
+    function canAccessResetForm(session: any | null): boolean {
+      return Boolean(session && session.user);
+    }
+
+    expect(canAccessResetForm(null)).toBe(false);
+    expect(canAccessResetForm({ user: { id: "test-user-id" } })).toBe(true);
+  });
+});

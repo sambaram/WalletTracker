@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
@@ -44,6 +44,28 @@ function AuthPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [submittedSignup, setSubmittedSignup] = useState(false);
+  const [checkingRecoverySession, setCheckingRecoverySession] = useState(isReset);
+  const [hasValidRecoverySession, setHasValidRecoverySession] = useState(false);
+
+  useEffect(() => {
+    if (!isReset) return;
+    let mounted = true;
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!mounted) return;
+      if (error || !data.session) {
+        setHasValidRecoverySession(false);
+        setCheckingRecoverySession(false);
+        toast.error("No active recovery session found. Please request a new password reset link.");
+        navigate({ to: "/auth", search: { mode: "signin" } });
+      } else {
+        setHasValidRecoverySession(true);
+        setCheckingRecoverySession(false);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [isReset, navigate]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -118,46 +140,53 @@ function AuthPage() {
         <Link to="/" className="text-[15px] font-semibold tracking-[0.18em]">CADELYT</Link>
 
         {isReset ? (
-          <div>
-            <h1 className="mt-6 text-2xl font-semibold">Set new password</h1>
-            <p className="mt-2 text-xs text-muted-foreground">
-              Enter your new password below to complete recovery.
-            </p>
-            <form onSubmit={handlePasswordUpdate} className="mt-6 space-y-4">
-              <div>
-                <Label htmlFor="pw">New Password</Label>
-                <Input
-                  id="pw"
-                  type="password"
-                  required
-                  minLength={8}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1.5"
-                />
-              </div>
-              <div>
-                <Label htmlFor="confirm-pw">Confirm Password</Label>
-                <Input
-                  id="confirm-pw"
-                  type="password"
-                  required
-                  minLength={8}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="mt-1.5"
-                />
-              </div>
-              <Button type="submit" disabled={busy} className="press w-full">
-                {busy ? "Updating..." : "Update password"}
-              </Button>
-            </form>
-            <div className="mt-6 text-center text-sm text-muted-foreground">
-              <Link to="/auth" search={{ mode: "signin" }} className="hover:text-foreground">
-                Back to Sign in
-              </Link>
+          checkingRecoverySession ? (
+            <div className="py-8 text-center space-y-3">
+              <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              <p className="text-xs text-muted-foreground">Verifying recovery credentials...</p>
             </div>
-          </div>
+          ) : hasValidRecoverySession ? (
+            <div>
+              <h1 className="mt-6 text-2xl font-semibold">Set new password</h1>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Enter your new password below to complete recovery.
+              </p>
+              <form onSubmit={handlePasswordUpdate} className="mt-6 space-y-4">
+                <div>
+                  <Label htmlFor="pw">New Password</Label>
+                  <Input
+                    id="pw"
+                    type="password"
+                    required
+                    minLength={8}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="mt-1.5"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="confirm-pw">Confirm Password</Label>
+                  <Input
+                    id="confirm-pw"
+                    type="password"
+                    required
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="mt-1.5"
+                  />
+                </div>
+                <Button type="submit" disabled={busy} className="press w-full">
+                  {busy ? "Updating..." : "Update password"}
+                </Button>
+              </form>
+              <div className="mt-6 text-center text-sm text-muted-foreground">
+                <Link to="/auth" search={{ mode: "signin" }} className="hover:text-foreground">
+                  Back to Sign in
+                </Link>
+              </div>
+            </div>
+          ) : null
         ) : (
           <div>
             <h1 className="mt-6 text-2xl font-semibold">{signup ? "Create your account" : "Welcome back"}</h1>
