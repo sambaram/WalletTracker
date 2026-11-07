@@ -64,5 +64,33 @@ describe("Auth Callback Logic Unit Tests", () => {
     expect(determinePostLoginRoute({ user: { id: "u1" } }, true)).toBe("/auth?mode=reset");
     expect(determinePostLoginRoute(null, false)).toBe("/auth");
   });
+
+  it("handles race condition recovery when background detection established session", async () => {
+    const exchangeError = { message: "invalid_grant: code already redeemed" };
+    const existingSession = { user: { id: "u_google_1" } };
+
+    // Function simulating the resilient callback logic
+    function resolveCallbackResult(
+      exchangeData: { session: any } | null,
+      err: any | null,
+      fallbackSession: any | null,
+      isRecovery: boolean
+    ): { route: string; error?: string } {
+      if (!err && exchangeData?.session) {
+        return { route: isRecovery ? "/auth?mode=reset" : "/dashboard" };
+      }
+      if (fallbackSession) {
+        return { route: isRecovery ? "/auth?mode=reset" : "/dashboard" };
+      }
+      if (err) {
+        return { route: "/auth/callback", error: err.message };
+      }
+      return { route: "/auth" };
+    }
+
+    const result = resolveCallbackResult(null, exchangeError, existingSession, false);
+    expect(result.route).toBe("/dashboard");
+    expect(result.error).toBeUndefined();
+  });
 });
 

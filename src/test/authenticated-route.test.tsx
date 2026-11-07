@@ -5,6 +5,7 @@ import { isRedirect } from "@tanstack/react-router";
 const supabaseMock = vi.hoisted(() => ({
   auth: {
     getUser: vi.fn(),
+    getSession: vi.fn(),
   },
 }));
 
@@ -18,6 +19,10 @@ import { Route } from "@/routes/_authenticated/route";
 describe("Authenticated Route Guard (_authenticated/route.tsx)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    supabaseMock.auth.getSession.mockResolvedValue({
+      data: { session: null },
+      error: null,
+    });
   });
 
   it("1. Redirects unauthenticated user (user is null) to /auth", async () => {
@@ -91,5 +96,20 @@ describe("Authenticated Route Guard (_authenticated/route.tsx)", () => {
 
   it("4. Configures ssr: false to prevent leaking authenticated markup in initial SSR HTML", () => {
     expect(Route.options.ssr).toBe(false);
+  });
+
+  it("5. Allows access via fallback session when getUser() has transient network failure but session exists", async () => {
+    supabaseMock.auth.getUser.mockResolvedValue({
+      data: { user: null },
+      error: { message: "Network timeout", status: 504 },
+    });
+    supabaseMock.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: "u_fallback_1" } } },
+      error: null,
+    });
+
+    const beforeLoad = Route.options.beforeLoad;
+    await expect(beforeLoad!({} as any)).resolves.toBeUndefined();
+    expect(supabaseMock.auth.getSession).toHaveBeenCalled();
   });
 });

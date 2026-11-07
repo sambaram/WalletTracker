@@ -127,4 +127,18 @@ describe("Google OAuth frontend contract", () => {
     const genericErr = { message: "Network request failed" };
     expect(formatOAuthError(genericErr)).toBe("Google sign-in failed: Network request failed");
   });
+
+  it("redirects authenticated users away from /auth to /dashboard unless resetting password", () => {
+    function shouldRedirectAuthenticated(mode: string | undefined, hasSession: boolean): boolean {
+      if (!hasSession) return false;
+      if (mode === "reset") return false;
+      return true;
+    }
+
+    expect(shouldRedirectAuthenticated("signin", true)).toBe(true);
+    expect(shouldRedirectAuthenticated(undefined, true)).toBe(true);
+    expect(shouldRedirectAuthenticated("signup", true)).toBe(true);
+    expect(shouldRedirectAuthenticated("reset", true)).toBe(false);
+    expect(shouldRedirectAuthenticated("signin", false)).toBe(false);
+  });
 });

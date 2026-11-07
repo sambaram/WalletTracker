@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -24,6 +24,16 @@ export const GOOGLE_AUTH_ENABLED =
 
 export const Route = createFileRoute("/auth")({
   validateSearch: authSearchSchema,
+  beforeLoad: async ({ search }) => {
+    // If in password recovery / reset mode, allow staying on /auth to complete reset
+    if (search.mode === "reset") return;
+    if (typeof supabase?.auth?.getSession === "function") {
+      const { data } = await supabase.auth.getSession();
+      if (data?.session) {
+        throw redirect({ to: "/dashboard" });
+      }
+    }
+  },
   head: () => ({
     meta: [
       { title: "Authentication — CADELYT" },
@@ -51,22 +61,45 @@ function AuthPage() {
   const [hasValidRecoverySession, setHasValidRecoverySession] = useState(false);
 
   useEffect(() => {
-    if (!isReset) return;
     let mounted = true;
-    supabase.auth.getSession().then(({ data, error }) => {
+    if (isReset) {
+      supabase.auth.getSession().then(({ data, error }) => {
+        if (!mounted) return;
+        if (error || !data.session) {
+          setHasValidRecoverySession(false);
+          setCheckingRecoverySession(false);
+          toast.error("No active recovery session found. Please request a new password reset link.");
+          navigate({ to: "/auth", search: { mode: "signin" } });
+        } else {
+          setHasValidRecoverySession(true);
+          setCheckingRecoverySession(false);
+        }
+      });
+      return () => {
+        mounted = false;
+      };
+    }
+
+    // When not in password recovery, redirect authenticated users to dashboard
+    supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
-      if (error || !data.session) {
-        setHasValidRecoverySession(false);
-        setCheckingRecoverySession(false);
-        toast.error("No active recovery session found. Please request a new password reset link.");
-        navigate({ to: "/auth", search: { mode: "signin" } });
-      } else {
-        setHasValidRecoverySession(true);
-        setCheckingRecoverySession(false);
+      if (data?.session) {
+        navigate({ to: "/dashboard" });
       }
     });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      if (session) {
+        navigate({ to: "/dashboard" });
+      }
+    });
+
     return () => {
       mounted = false;
+      subscription.unsubscribe();
     };
   }, [isReset, navigate]);
 

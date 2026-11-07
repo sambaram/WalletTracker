@@ -53,11 +53,7 @@ function AuthCallbackPage() {
           const code = searchParams.get("code");
           if (code && typeof supabase.auth.exchangeCodeForSession === "function") {
             const { data: exchangeData, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-            if (exchangeError) {
-              if (mounted) setErrorMsg(exchangeError.message);
-              return;
-            }
-            if (exchangeData?.session) {
+            if (!exchangeError && exchangeData?.session) {
               if (mounted) {
                 if (isRecovery) {
                   navigate({ to: "/auth", search: { mode: "reset" } });
@@ -65,6 +61,24 @@ function AuthCallbackPage() {
                   navigate({ to: "/dashboard" });
                 }
               }
+              return;
+            }
+
+            // If exchangeError occurred, verify if the session was already exchanged by background auto-detection
+            const { data: checkSession } = await supabase.auth.getSession();
+            if (checkSession?.session) {
+              if (mounted) {
+                if (isRecovery) {
+                  navigate({ to: "/auth", search: { mode: "reset" } });
+                } else {
+                  navigate({ to: "/dashboard" });
+                }
+              }
+              return;
+            }
+
+            if (exchangeError && mounted) {
+              setErrorMsg(exchangeError.message);
               return;
             }
           }

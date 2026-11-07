@@ -82,9 +82,11 @@ function createSupabaseClient() {
       fetch: createSupabaseFetch(effectiveUrl, effectiveKey),
     },
     auth: {
+      flowType: 'pkce',
       storage: brokeredPreviewStorage(),
-      persistSession: true,
-      autoRefreshToken: true,
+      persistSession: typeof window !== 'undefined',
+      autoRefreshToken: typeof window !== 'undefined',
+      detectSessionInUrl: typeof window !== 'undefined',
     },
   });
 }
