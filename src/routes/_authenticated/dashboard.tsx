@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { WalletActivityPanel } from "@/components/site/WalletActivityPanel";
 import { TelegramSettingsCard } from "@/components/site/TelegramSettingsCard";
 import { BillingStatusCard } from "@/components/site/BillingStatusCard";
+import { BetaOnboardingCard } from "@/components/site/BetaOnboardingCard";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
@@ -31,6 +32,7 @@ function Dashboard() {
   const [tags, setTags] = useState("");
   const [search, setSearch] = useState("");
   const [selectedWalletId, setSelectedWalletId] = useState<string | null>(null);
+  const [showBetaGuide, setShowBetaGuide] = useState<boolean | undefined>(undefined);
 
   const wallets = useQuery({
     queryKey: ["wallets"],
@@ -109,12 +111,32 @@ function Dashboard() {
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-6 py-10">
-        <div className="flex items-end justify-between">
-          <h1 className="text-3xl font-semibold">Watchlist</h1>
-          <div className="tabular text-sm text-muted-foreground">
-            {wallets.data?.length ?? 0} / {limit.data ?? "–"} wallets
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-semibold">Watchlist</h1>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Solana Wallet Intelligence — Track wallets and inspect token deltas.
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowBetaGuide((prev) => !prev)}
+              className="text-xs"
+            >
+              {showBetaGuide ? "Hide Guide" : "Beta Guide"}
+            </Button>
+            <div className="tabular text-sm text-muted-foreground">
+              {wallets.data?.length ?? 0} / {limit.data ?? "–"} wallets
+            </div>
           </div>
         </div>
+
+        <BetaOnboardingCard
+          forceShow={showBetaGuide}
+          onDismiss={() => setShowBetaGuide(false)}
+        />
         <form
           onSubmit={onAdd}
           className="surface mt-6 grid gap-3 p-5 md:grid-cols-[2fr_1fr_1fr_auto]"
