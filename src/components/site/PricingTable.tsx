@@ -10,6 +10,7 @@ export interface PlanItem {
   period: string;
   badge?: string;
   popular?: boolean;
+  disabled?: boolean;
   features: string[];
   cta: string;
   ctaLink: string;
@@ -24,9 +25,9 @@ export const PRICING_PLANS: PlanItem[] = [
     period: "/ month",
     features: [
       "3 tracked wallets",
-      "Basic wallet activity",
-      "Limited history",
-      "No Telegram alerts",
+      "15-minute refresh interval",
+      "Direct on-chain balance & fee tracking",
+      "No credit card required",
     ],
     cta: "Start free",
     ctaLink: "/auth?mode=signup",
@@ -34,37 +35,38 @@ export const PRICING_PLANS: PlanItem[] = [
   },
   {
     id: "pro",
-    name: "Pro",
-    price: "$29",
-    period: "/ month",
-    badge: "Recommended",
+    name: "Pro Pilot",
+    price: "0.05 SOL",
+    period: "/ 30 days",
+    badge: "Live Pilot",
     popular: true,
     features: [
-      "50 tracked wallets",
-      "Smart-money monitoring",
-      "Real-time or near-real-time alerts*",
-      "Telegram notifications",
+      "Up to 25 tracked wallets",
+      "1-minute refresh interval",
+      "Telegram instant transaction alerts",
+      "On-chain Solana payment settlement",
       "30-day activity history",
     ],
-    cta: "Get Pro",
-    ctaLink: "/auth?mode=signup",
+    cta: "Get Pro Pilot",
+    ctaLink: "/dashboard",
     ctaVariant: "default",
   },
   {
     id: "advanced",
     name: "Advanced",
-    price: "$99",
-    period: "/ month",
+    price: "Roadmap",
+    period: "",
+    badge: "In Development",
+    disabled: true,
     features: [
-      "250 tracked wallets",
-      "Advanced wallet analytics",
-      "Custom alert filters",
-      "Priority monitoring",
-      "90-day activity history",
-      "API access*",
+      "100+ tracked wallets",
+      "Sub-minute RPC streaming",
+      "Custom alert webhooks & filters",
+      "Multi-wallet portfolio analytics",
+      "API access",
     ],
-    cta: "Get Advanced",
-    ctaLink: "/auth?mode=signup",
+    cta: "Coming Soon",
+    ctaLink: "#",
     ctaVariant: "outline",
   },
   {
@@ -74,11 +76,9 @@ export const PRICING_PLANS: PlanItem[] = [
     period: "",
     features: [
       "Custom wallet limits",
-      "API integrations",
-      "Team access",
-      "Custom monitoring infrastructure",
-      "Dedicated support",
-      "Custom SLA",
+      "Dedicated RPC infrastructure",
+      "Team access & custom SLA",
+      "Direct engineer support",
     ],
     cta: "Contact us",
     ctaLink: "mailto:support@cadelyt.com",
@@ -99,13 +99,21 @@ export function PricingTable() {
               isFeatured
                 ? "border-primary bg-card text-card-foreground shadow-md ring-1 ring-primary"
                 : "bg-background text-foreground hover:border-border",
+              plan.disabled && "opacity-80",
             )}
           >
             <div>
               <div className="flex items-center justify-between">
                 <h3 className="text-xl font-semibold tracking-tight">{plan.name}</h3>
                 {plan.badge && (
-                  <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+                  <span
+                    className={cn(
+                      "rounded-full px-2.5 py-0.5 text-xs font-medium",
+                      isFeatured
+                        ? "bg-primary/10 text-primary"
+                        : "bg-muted text-muted-foreground",
+                    )}
+                  >
                     {plan.badge}
                   </span>
                 )}
@@ -129,9 +137,23 @@ export function PricingTable() {
             </div>
 
             <div className="mt-8">
-              {plan.ctaLink.startsWith("mailto:") ? (
+              {plan.disabled ? (
+                <Button variant="outline" disabled className="w-full cursor-not-allowed opacity-60">
+                  {plan.cta}
+                </Button>
+              ) : plan.ctaLink.startsWith("mailto:") ? (
                 <Button asChild variant={plan.ctaVariant || "outline"} className="w-full">
                   <a href={plan.ctaLink}>{plan.cta}</a>
+                </Button>
+              ) : plan.ctaLink.startsWith("/dashboard") ? (
+                <Button
+                  asChild
+                  variant={isFeatured ? "default" : (plan.ctaVariant || "outline")}
+                  className={cn("w-full", isFeatured && "shadow-sm")}
+                >
+                  <Link to="/dashboard">
+                    {plan.cta}
+                  </Link>
                 </Button>
               ) : (
                 <Button
