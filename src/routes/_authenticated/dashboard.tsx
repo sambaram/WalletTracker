@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { addWallet, removeWallet, updateWallet } from "@/lib/wallets.functions";
@@ -12,7 +12,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { WalletActivityPanel } from "@/components/site/WalletActivityPanel";
 import { TelegramSettingsCard } from "@/components/site/TelegramSettingsCard";
 import { BillingStatusCard } from "@/components/site/BillingStatusCard";
-import { BetaOnboardingCard } from "@/components/site/BetaOnboardingCard";
+import {
+  BetaOnboardingCard,
+  BETA_ONBOARDING_STORAGE_KEY,
+} from "@/components/site/BetaOnboardingCard";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
@@ -32,7 +35,27 @@ function Dashboard() {
   const [tags, setTags] = useState("");
   const [search, setSearch] = useState("");
   const [selectedWalletId, setSelectedWalletId] = useState<string | null>(null);
-  const [showBetaGuide, setShowBetaGuide] = useState<boolean | undefined>(undefined);
+  const [showBetaGuide, setShowBetaGuide] = useState<boolean>(false);
+
+  useEffect(() => {
+    const dismissed = localStorage.getItem(BETA_ONBOARDING_STORAGE_KEY) === "true";
+    setShowBetaGuide(!dismissed);
+  }, []);
+
+  const handleToggleBetaGuide = () => {
+    setShowBetaGuide((prev) => {
+      const next = !prev;
+      if (!next) {
+        localStorage.setItem(BETA_ONBOARDING_STORAGE_KEY, "true");
+      }
+      return next;
+    });
+  };
+
+  const handleDismissBetaGuide = () => {
+    localStorage.setItem(BETA_ONBOARDING_STORAGE_KEY, "true");
+    setShowBetaGuide(false);
+  };
 
   const wallets = useQuery({
     queryKey: ["wallets"],
@@ -122,7 +145,7 @@ function Dashboard() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setShowBetaGuide((prev) => !prev)}
+              onClick={handleToggleBetaGuide}
               className="text-xs"
             >
               {showBetaGuide ? "Hide Guide" : "Beta Guide"}
@@ -134,8 +157,8 @@ function Dashboard() {
         </div>
 
         <BetaOnboardingCard
-          forceShow={showBetaGuide}
-          onDismiss={() => setShowBetaGuide(false)}
+          isOpen={showBetaGuide}
+          onDismiss={handleDismissBetaGuide}
         />
         <form
           onSubmit={onAdd}

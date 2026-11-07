@@ -1,43 +1,23 @@
-import { useState, useEffect } from "react";
 import { X, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
 export const BETA_ONBOARDING_STORAGE_KEY = "cadelyt_beta_onboarding_dismissed";
 
-interface BetaOnboardingCardProps {
-  forceShow?: boolean | undefined;
-  onDismiss?: (() => void) | undefined;
+export interface BetaOnboardingCardProps {
+  isOpen: boolean;
+  onDismiss: () => void;
 }
 
-export function BetaOnboardingCard({ forceShow, onDismiss }: BetaOnboardingCardProps) {
-  const [isDismissed, setIsDismissed] = useState<boolean>(true); // default true for SSR
-  const [mounted, setMounted] = useState<boolean>(false);
-
-  useEffect(() => {
-    setMounted(true);
-    if (forceShow !== undefined) {
-      setIsDismissed(!forceShow);
-    } else {
-      const dismissed = localStorage.getItem(BETA_ONBOARDING_STORAGE_KEY) === "true";
-      setIsDismissed(dismissed);
-    }
-  }, [forceShow]);
-
-  if (!mounted || isDismissed) {
+export function BetaOnboardingCard({ isOpen, onDismiss }: BetaOnboardingCardProps) {
+  if (!isOpen) {
     return null;
   }
-
-  const handleDismiss = () => {
-    localStorage.setItem(BETA_ONBOARDING_STORAGE_KEY, "true");
-    setIsDismissed(true);
-    onDismiss?.();
-  };
 
   return (
     <div className="surface relative mt-6 border p-6">
       <button
-        onClick={handleDismiss}
+        onClick={onDismiss}
         className="absolute right-4 top-4 rounded-sm p-1 text-muted-foreground transition-colors hover:text-foreground"
         aria-label="Dismiss guide"
       >
@@ -110,7 +90,7 @@ export function BetaOnboardingCard({ forceShow, onDismiss }: BetaOnboardingCardP
           <span>•</span>
           <span className="text-muted-foreground/70">Smart Money & Bot Alerts (In Development)</span>
         </div>
-        <Button size="sm" variant="ghost" onClick={handleDismiss} className="text-xs">
+        <Button size="sm" variant="ghost" onClick={onDismiss} className="text-xs">
           Dismiss Guide
         </Button>
       </div>
