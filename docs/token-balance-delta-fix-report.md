@@ -97,10 +97,36 @@ All 9 scenarios are implemented and validated in [`src/lib/solana-activity.test.
 ## 6. Git Status & Safety
 
 * **Branch:** `migration/vercel-preview-20261029`
-* **Commit SHA:** `4fc48c8`
+* **Commit SHA:** `4fc48c8` (fix), `693cd15` (report)
 * **Commit Message:** `fix(activity): aggregate net token balance deltas per tracked wallet and eliminate float precision artifacts`
 * **Remote Status:** Pushed to `origin/migration/vercel-preview-20261029`
 * **Production Safety:**
-  * `main` branch: Untouched.
+  * `main` branch: Untouched (`21a2c0e`).
   * Production database (`jlocpfuhffavjrnqirnb`): Untouched (0 application tables).
-  * Staging database (`zafbemoqtnhtbccubfgu`): Clean.
+  * Staging database (`zafbemoqtnhtbccubfgu`): Clean and operational.
+
+---
+
+## 7. Live Preview Deployment & Browser Acceptance Verification
+
+* **Deployment ID:** `dpl_5p4C5AxcLNxp4dFWoQs9b2eSTXrT` (commit `693cd15`) / `dpl_XRngDv8hQmfLKetqsHwzSDSd5Lq1` (commit `4fc48c8`)
+* **State:** **`READY`**
+* **Preview URL:** `https://entire-page-pixel-catcher-e7iqgy2pg-sambaram-s-projects.vercel.app`
+* **Active Shareable Link (Bypass Token):**
+  ```
+  https://entire-page-pixel-catcher-e7iqgy2pg-sambaram-s-projects.vercel.app/?_vercel_share=inlC1a4XYqZPVItRprGMVbezrOZpNLFc
+  ```
+
+### Live End-to-End Verification Steps Completed
+1. **Authenticated Session & Dashboard:** Logged in as test user `beta-tester-1793974335658@example.com` on the live Vercel Preview deployment.
+2. **Tracked Wallet Ingestion:** Added Raydium Trader Bot (`5wJGoVtqi94wM19GZSGjZYsYz7FbJyLhM95Wz7e4v4eV`) and triggered a manual on-chain refresh against live Solana Mainnet.
+3. **Confirmed Net Token Balance Deltas:**
+   * Ingested 10 live transactions from Solana Mainnet.
+   * Every single transaction with token activity displayed exactly **`(1 token delta)`** representing only the tracked wallet's change.
+   * Opposing liquidity pool and bonding curve deltas were **100% eliminated**.
+   * Exact integer values (`amountDelta`) and decimals were cleanly preserved without scientific notation or float inaccuracies.
+4. **Captured Visual Artifacts:**
+   * [step36-raydium-vault-active.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step36-raydium-vault-active.png): Activity table showing authority wallet `5Q544fKr...` with 0 phantom pool token deltas.
+   * [step38-trader-bot-synced.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step38-trader-bot-synced.png): Dashboard with `Raydium Trader Bot` synced live on 11/7/2026.
+   * [step39-trader-bot-deltas-expanded.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step39-trader-bot-deltas-expanded.png): Expanded token delta table displaying `Token Balance Deltas (Net)` and `Net Amount Delta` with exact single net values.
+
