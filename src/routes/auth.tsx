@@ -1,4 +1,11 @@
-import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  useNavigate,
+  redirect,
+  Outlet,
+  useRouterState,
+} from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -24,7 +31,11 @@ export const GOOGLE_AUTH_ENABLED =
 
 export const Route = createFileRoute("/auth")({
   validateSearch: authSearchSchema,
-  beforeLoad: async ({ search }) => {
+  beforeLoad: async ({ search, location }) => {
+    // If navigating to /auth/callback or other child routes, do not intercept or redirect
+    if (location.pathname.startsWith("/auth/callback")) {
+      return;
+    }
     // If in password recovery / reset mode, allow staying on /auth to complete reset
     if (search.mode === "reset") return;
     if (typeof supabase?.auth?.getSession === "function") {
@@ -44,8 +55,16 @@ export const Route = createFileRoute("/auth")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: AuthPage,
+  component: AuthLayout,
 });
+
+function AuthLayout() {
+  const routerState = useRouterState();
+  if (routerState.location.pathname.startsWith("/auth/callback")) {
+    return <Outlet />;
+  }
+  return <AuthPage />;
+}
 
 function AuthPage() {
   const { mode } = Route.useSearch();
