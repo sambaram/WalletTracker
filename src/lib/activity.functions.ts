@@ -314,47 +314,119 @@ export async function runSync(
     };
   }
 
-  let signatures;
-  try {
-    signatures = await services.getSignaturesForAddress(config, wallet.address, limit);
-  } catch (error) {
-    if (error instanceof SolanaRpcError) {
-      console.error("syncWalletActivity:rpc", error.kind, error.status);
-      return { ok: false, error: clientMessageForRpcError(error.kind), code: error.kind };
+  // Backward signature pagination:
+  // If a wallet has more than `limit` transactions between syncs, paginate backwards
+  // up to MAX_PAGES (4 pages, max 100 signatures) until the stored checkpoint is reached.
+  const MAX_PAGES = 4;
+  const checkpoint = wallet.checkpoint_signature;
+  const pending: SignatureInfo[] = [];
+  let beforeCursor: string | undefined = undefined;
+
+  for (let pageNum = 0; pageNum < MAX_PAGES; pageNum++) {
+    let pageSignatures: SignatureInfo[];
+    try {
+      pageSignatures = await services.getSignaturesForAddress(
+        config,
+        wallet.address,
+        limit,
+        fetch,
+        beforeCursor ? { before: beforeCursor } : undefined,
+      );
+    } catch (error) {
+      if (error instanceof SolanaRpcError) {
+        console.error("syncWalletActivity:rpc", error.kind, error.status);
+        return { ok: false, error: clientMessageForRpcError(error.kind), code: error.kind };
+      }
+      console.error("syncWalletActivity:rpc", "unknown");
+      return { ok: false, error: "Solana RPC request failed.", code: "unknown" };
     }
-    console.error("syncWalletActivity:rpc", "unknown");
-    return { ok: false, error: "Solana RPC request failed.", code: "unknown" };
+
+    if (!pageSignatures || pageSignatures.length === 0) break;
+
+    const { pending: pagePending, reachedCheckpoint } = sliceNewSignatures(
+      pageSignatures,
+      checkpoint,
+      limit,
+    );
+    pending.push(...pagePending);
+
+    // Stop if we hit the checkpoint, reached end of available history, or if there is no checkpoint (first sync)
+    if (reachedCheckpoint || checkpoint === null || pageSignatures.length < limit) {
+      break;
+    }
+
+    // Continue backward from the oldest signature on the current page
+    beforeCursor = pageSignatures[pageSignatures.length - 1]?.signature;
+    if (!beforeCursor) break;
   }
 
-  // Fetch details, tolerating individual failures.
-  //
-  // Checkpoint semantics: signatures are newest-first, so we walk until we
-  // meet the signature stored at the last successful sync. Everything before
-  // it is new. See solana-checkpoint.ts for the pure stop rules.
+  // Deduplicate pending signatures by signature string
+  const uniquePending: SignatureInfo[] = [];
+  const seenSignatures = new Set<string>();
+  for (const info of pending) {
+    if (!seenSignatures.has(info.signature)) {
+      seenSignatures.add(info.signature);
+      uniquePending.push(info);
+    }
+  }
+
+  // Fetch transaction details with bounded concurrency (5 parallel requests)
+  // Bounded pool prevents overloading RPC, eliminates serverless timeout, and halts cleanly on rate limit.
+  const CONCURRENCY = 5;
   const normalized: NormalizedActivity[] = [];
   let unavailable = 0;
   let detailFailures = 0;
   let stoppedOnRateLimit = false;
 
-  const checkpoint = wallet.checkpoint_signature;
-  const { pending } = sliceNewSignatures(signatures, checkpoint, limit);
+  type TxResult = {
+    info: SignatureInfo;
+    tx: RawTransaction | null;
+    detailFailed: boolean;
+    rateLimited: boolean;
+  };
+  const txResults: TxResult[] = new Array(uniquePending.length);
 
-  for (const info of pending) {
-    let tx = null;
-    let detailFailed = false;
-    try {
-      tx = await services.getTransaction(config, info.signature);
-    } catch (error) {
-      // A single bad/slow transaction must not fail the whole refresh.
-      detailFailed = true;
-      detailFailures += 1;
-      if (error instanceof SolanaRpcError && error.kind === "rate_limited") {
-        stoppedOnRateLimit = true;
-        break;
+  let nextIdx = 0;
+  async function worker() {
+    while (nextIdx < uniquePending.length) {
+      if (stoppedOnRateLimit) break;
+      const current = nextIdx++;
+      const info = uniquePending[current];
+      let tx = null;
+      let detailFailed = false;
+      let rateLimited = false;
+      try {
+        tx = await services.getTransaction(config, info.signature);
+      } catch (error) {
+        detailFailed = true;
+        if (error instanceof SolanaRpcError && error.kind === "rate_limited") {
+          rateLimited = true;
+          stoppedOnRateLimit = true;
+        }
       }
+      txResults[current] = { info, tx, detailFailed, rateLimited };
     }
-    if (tx === null && !detailFailed) unavailable += 1;
-    const row = normalizeActivity(info, tx, wallet.address);
+  }
+
+  const workerCount = Math.min(CONCURRENCY, uniquePending.length);
+  if (workerCount > 0) {
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  }
+
+  // Assemble in deterministic newest-first order. Halt if rate-limited so checkpoint never advances over gaps.
+  for (let i = 0; i < uniquePending.length; i++) {
+    const res = txResults[i];
+    if (!res || res.rateLimited) {
+      stoppedOnRateLimit = true;
+      detailFailures += 1;
+      break;
+    }
+    if (res.detailFailed) {
+      detailFailures += 1;
+    } else if (res.tx === null) {
+      unavailable += 1;
+    }
+    const row = normalizeActivity(res.info, res.tx, wallet.address);
     if (row) normalized.push(row);
   }
 

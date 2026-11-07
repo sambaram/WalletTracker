@@ -265,20 +265,55 @@ async function callRpc(
 }
 
 /**
+ * Executes a call with bounded exponential backoff on retryable transient errors (429 rate limit or network).
+ */
+export async function callRpcWithRetry(
+  config: RpcConfig,
+  method: string,
+  params: unknown[],
+  fetchImpl: typeof fetch = fetch,
+  maxRetries = 2,
+): Promise<unknown> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await callRpc(config, method, params, fetchImpl);
+    } catch (error) {
+      attempt++;
+      if (
+        attempt <= maxRetries &&
+        error instanceof SolanaRpcError &&
+        (error.kind === "rate_limited" || error.kind === "network")
+      ) {
+        const delay = 200 * Math.pow(2, attempt - 1) + Math.random() * 50;
+        await new Promise((res) => setTimeout(res, delay));
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
+/**
  * Fetches recent confirmed signatures for one address, newest first.
- * `limit` is clamped; the RPC call is bounded to a single page.
+ * `limit` is clamped; the RPC call supports backward pagination via `options.before` and checkpoint stop via `options.until`.
  */
 export async function getSignaturesForAddress(
   config: RpcConfig,
   address: string,
   limit: number,
   fetchImpl: typeof fetch = fetch,
+  options?: { before?: string; until?: string },
 ): Promise<SignatureInfo[]> {
   const bounded = Math.max(1, Math.min(Math.floor(limit), MAX_SIGNATURES_PER_PAGE));
-  const result = await callRpc(
+  const rpcOptions: Record<string, unknown> = { limit: bounded, commitment: "confirmed" };
+  if (options?.before) rpcOptions.before = options.before;
+  if (options?.until) rpcOptions.until = options.until;
+
+  const result = await callRpcWithRetry(
     config,
     "getSignaturesForAddress",
-    [address, { limit: bounded, commitment: "confirmed" }],
+    [address, rpcOptions],
     fetchImpl,
   );
 
@@ -298,7 +333,7 @@ export async function getTransaction(
   signature: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<RawTransaction | null> {
-  const result = await callRpc(
+  const result = await callRpcWithRetry(
     config,
     "getTransaction",
     [
