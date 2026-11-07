@@ -3,14 +3,27 @@ import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async () => {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data?.user) {
-      if (typeof supabase.auth.getSession === "function") {
-        const sessionRes = await supabase.auth.getSession();
-        if (sessionRes?.data?.session?.user) return;
+  beforeLoad: async ({ location }) => {
+    try {
+      const { data, error } = await supabase.auth.getUser();
+      if (error || !data?.user) {
+        throw redirect({
+          to: "/auth",
+          search: {
+            redirect: location.href,
+          },
+        });
       }
-      throw redirect({ to: "/auth" });
+    } catch (err) {
+      if (err && typeof err === "object" && "to" in err) {
+        throw err;
+      }
+      throw redirect({
+        to: "/auth",
+        search: {
+          redirect: location.href,
+        },
+      });
     }
   },
   component: () => <Outlet />,
