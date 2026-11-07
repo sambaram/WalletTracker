@@ -139,6 +139,7 @@ export type Database = {
       wallet_activity: {
         Row: {
           address: string
+          attempts: number
           block_time: string | null
           classification: string
           created_at: string
@@ -154,6 +155,7 @@ export type Database = {
         }
         Insert: {
           address: string
+          attempts?: number
           block_time?: string | null
           classification?: string
           created_at?: string
@@ -169,6 +171,7 @@ export type Database = {
         }
         Update: {
           address?: string
+          attempts?: number
           block_time?: string | null
           classification?: string
           created_at?: string
@@ -192,12 +195,244 @@ export type Database = {
           },
         ]
       }
+      invoices: {
+        Row: {
+          amount_lamports: number
+          created_at: string
+          expires_at: string
+          id: string
+          network: string
+          paid_at: string | null
+          payment_signature: string | null
+          plan_id: string
+          recipient_address: string
+          settlement_status: string
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          amount_lamports: number
+          created_at?: string
+          expires_at?: string
+          id?: string
+          network?: string
+          paid_at?: string | null
+          payment_signature?: string | null
+          plan_id: string
+          recipient_address: string
+          settlement_status?: string
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount_lamports?: number
+          created_at?: string
+          expires_at?: string
+          id?: string
+          network?: string
+          paid_at?: string | null
+          payment_signature?: string | null
+          plan_id?: string
+          recipient_address?: string
+          settlement_status?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoices_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      billing_payment_signatures: {
+        Row: {
+          amount_lamports: number
+          block_time: string | null
+          created_at: string
+          invoice_id: string
+          recipient_address: string
+          signature: string
+          slot: number | null
+          source_address: string | null
+          user_id: string
+        }
+        Insert: {
+          amount_lamports: number
+          block_time?: string | null
+          created_at?: string
+          invoice_id: string
+          recipient_address: string
+          signature: string
+          slot?: number | null
+          source_address?: string | null
+          user_id: string
+        }
+        Update: {
+          amount_lamports?: number
+          block_time?: string | null
+          created_at?: string
+          invoice_id?: string
+          recipient_address?: string
+          signature?: string
+          slot?: number | null
+          source_address?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "billing_payment_signatures_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: true
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      telegram_link_tokens: {
+        Row: {
+          consumed_at: string | null
+          created_at: string
+          expires_at: string
+          token_hash: string
+          user_id: string
+        }
+        Insert: {
+          consumed_at?: string | null
+          created_at?: string
+          expires_at: string
+          token_hash: string
+          user_id: string
+        }
+        Update: {
+          consumed_at?: string | null
+          created_at?: string
+          expires_at?: string
+          token_hash?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      telegram_links: {
+        Row: {
+          chat_id: string
+          linked_at: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          chat_id: string
+          linked_at?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          chat_id?: string
+          linked_at?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      telegram_alert_deliveries: {
+        Row: {
+          activity_id: string
+          attempts: number
+          chat_id: string
+          claim_version: number
+          created_at: string
+          delivered_at: string | null
+          id: string
+          last_attempt_at: string | null
+          last_error: string | null
+          leased_until: string | null
+          status: string
+          updated_at: string
+          user_id: string
+          wallet_id: string
+        }
+        Insert: {
+          activity_id: string
+          attempts?: number
+          chat_id: string
+          claim_version?: number
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          last_attempt_at?: string | null
+          last_error?: string | null
+          leased_until?: string | null
+          status: string
+          updated_at?: string
+          user_id: string
+          wallet_id: string
+        }
+        Update: {
+          activity_id?: string
+          attempts?: number
+          chat_id?: string
+          claim_version?: number
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          last_attempt_at?: string | null
+          last_error?: string | null
+          leased_until?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+          wallet_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "telegram_alert_deliveries_activity_id_fkey"
+            columns: ["activity_id"]
+            isOneToOne: true
+            referencedRelation: "wallet_activity"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "telegram_alert_deliveries_wallet_id_fkey"
+            columns: ["wallet_id"]
+            isOneToOne: false
+            referencedRelation: "tracked_wallets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
       user_wallet_limit: { Args: { _user: string }; Returns: number }
+      telegram_consume_and_link: {
+        Args: { _token_hash: string; _chat_id: string }
+        Returns: Json
+      }
+      telegram_mark_alert_delivered: {
+        Args: { _activity_id: string; _expected_claim_version: number }
+        Returns: boolean
+      }
+      telegram_mark_alert_failed: {
+        Args: {
+          _activity_id: string
+          _expected_claim_version: number
+          _error_reason: string
+          _attempts: number
+        }
+        Returns: boolean
+      }
+      telegram_release_claimed_alert: {
+        Args: { _activity_id: string; _expected_claim_version: number }
+        Returns: boolean
+      }
     }
     Enums: {
       [_ in never]: never
