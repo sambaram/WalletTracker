@@ -10,6 +10,9 @@ import {
   getSignaturesForAddress,
   getTransaction,
   readRpcConfig,
+  type RpcConfig,
+  type SignatureInfo,
+  type RawTransaction,
 } from "./solana-rpc.server";
 import { normalizeActivity, type NormalizedActivity, type TokenDelta } from "./solana-activity";
 import { nextCheckpoint, sliceNewSignatures } from "./solana-checkpoint";
@@ -295,7 +298,7 @@ export async function runSync(
   }
 
   // Configuration must be explicit: never fabricate activity when unset.
-  let config;
+  let config: RpcConfig | null = null;
   try {
     config = readConfig();
   } catch (error) {
@@ -384,6 +387,7 @@ export async function runSync(
     detailFailed: boolean;
     rateLimited: boolean;
   };
+  const activeConfig = config;
   const txResults: TxResult[] = new Array(uniquePending.length);
 
   let nextIdx = 0;
@@ -392,11 +396,12 @@ export async function runSync(
       if (stoppedOnRateLimit) break;
       const current = nextIdx++;
       const info = uniquePending[current];
-      let tx = null;
+      if (!info) continue;
+      let tx: RawTransaction | null = null;
       let detailFailed = false;
       let rateLimited = false;
       try {
-        tx = await services.getTransaction(config, info.signature);
+        tx = await services.getTransaction(activeConfig, info.signature);
       } catch (error) {
         detailFailed = true;
         if (error instanceof SolanaRpcError && error.kind === "rate_limited") {

@@ -307,8 +307,8 @@ export async function getSignaturesForAddress(
 ): Promise<SignatureInfo[]> {
   const bounded = Math.max(1, Math.min(Math.floor(limit), MAX_SIGNATURES_PER_PAGE));
   const rpcOptions: Record<string, unknown> = { limit: bounded, commitment: "confirmed" };
-  if (options?.before) rpcOptions.before = options.before;
-  if (options?.until) rpcOptions.until = options.until;
+  if (options?.before) rpcOptions["before"] = options.before;
+  if (options?.until) rpcOptions["until"] = options.until;
 
   const result = await callRpcWithRetry(
     config,

@@ -6,14 +6,14 @@ describe("Dashboard Null Safety & Authorization (SEC-02)", () => {
     const mockSupabase = {
       auth: {
         getUser: vi.fn(async () => ({
-          data: { user: null },
+          data: { user: null as { id: string } | null },
           error: { message: "No active session" },
         })),
       },
-      rpc: vi.fn(async () => ({ data: 10, error: null })),
+      rpc: vi.fn(async (_fn: string, _params: any) => ({ data: 10, error: null })),
     };
 
-    async function resolveWalletLimit(client: typeof mockSupabase) {
+    async function resolveWalletLimit(client: any) {
       const { data: u, error } = await client.auth.getUser();
       const userId = u?.user?.id;
       if (error || !userId) {
@@ -37,10 +37,10 @@ describe("Dashboard Null Safety & Authorization (SEC-02)", () => {
           error: null,
         })),
       },
-      rpc: vi.fn(async (fn: string, params: { _user: string }) => ({ data: 25, error: null })),
+      rpc: vi.fn(async (_fn: string, _params: any) => ({ data: 25, error: null })),
     };
 
-    async function resolveWalletLimit(client: typeof mockSupabase) {
+    async function resolveWalletLimit(client: any) {
       const { data: u, error } = await client.auth.getUser();
       const userId = u?.user?.id;
       if (error || !userId) {

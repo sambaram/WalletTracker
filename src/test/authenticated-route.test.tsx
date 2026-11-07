@@ -41,7 +41,7 @@ describe("Authenticated Route Guard (_authenticated/route.tsx) — Security Hard
     expect(isRedirect(thrownError)).toBe(true);
     expect((thrownError as any).options).toMatchObject({
       to: "/auth",
-      search: { redirect: "/dashboard" },
+      search: { mode: "signin" },
     });
   });
 
@@ -87,7 +87,7 @@ describe("Authenticated Route Guard (_authenticated/route.tsx) — Security Hard
     expect(isRedirect(thrownError)).toBe(true);
     expect((thrownError as any).options).toMatchObject({
       to: "/auth",
-      search: { redirect: "/dashboard" },
+      search: { mode: "signin" },
     });
   });
 

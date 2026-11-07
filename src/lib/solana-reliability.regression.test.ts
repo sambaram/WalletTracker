@@ -47,7 +47,7 @@ describe("Solana Reliability & Ingestion Regressions", () => {
       getSignaturesForAddress,
       getTransaction,
       readTelegramConfig: () => null,
-      sendTelegramMessage: async () => false,
+      sendTelegramMessage: (async () => ({ ok: false, error: "disabled" })) as any,
     };
 
     let upsertedRows: any[] = [];
@@ -71,7 +71,9 @@ describe("Solana Reliability & Ingestion Regressions", () => {
             }),
             update: () => ({
               eq: () => ({
-                eq: async () => ({ error: null, count: 1, status: 200 }),
+                eq: () => ({
+                  select: async () => ({ data: [{ id: WALLET_ID }], error: null }),
+                }),
               }),
             }),
           };
@@ -118,7 +120,7 @@ describe("Solana Reliability & Ingestion Regressions", () => {
       getSignaturesForAddress: async () => pageWithDups,
       getTransaction: async (cfg, sig) => makeFakeTx(sig),
       readTelegramConfig: () => null,
-      sendTelegramMessage: async () => false,
+      sendTelegramMessage: (async () => ({ ok: false, error: "disabled" })) as any,
     };
 
     let insertedRowsCount = 0;
@@ -135,7 +137,11 @@ describe("Solana Reliability & Ingestion Regressions", () => {
               }),
             }),
             update: () => ({
-              eq: () => ({ eq: async () => ({ error: null, count: 1 }) }),
+              eq: () => ({
+                eq: () => ({
+                  select: async () => ({ data: [{ id: WALLET_ID }], error: null }),
+                }),
+              }),
             }),
           };
         }
@@ -178,7 +184,7 @@ describe("Solana Reliability & Ingestion Regressions", () => {
         return makeFakeTx(sig);
       },
       readTelegramConfig: () => null,
-      sendTelegramMessage: async () => false,
+      sendTelegramMessage: (async () => ({ ok: false, error: "disabled" })) as any,
     };
 
     let inserted: any[] = [];
@@ -195,7 +201,11 @@ describe("Solana Reliability & Ingestion Regressions", () => {
               }),
             }),
             update: () => ({
-              eq: () => ({ eq: async () => ({ error: null, count: 1 }) }),
+              eq: () => ({
+                eq: () => ({
+                  select: async () => ({ data: [{ id: WALLET_ID }], error: null }),
+                }),
+              }),
             }),
           };
         }
@@ -217,7 +227,7 @@ describe("Solana Reliability & Ingestion Regressions", () => {
     );
 
     expect(result.ok).toBe(true);
-    expect(result.partial).toBe(true);
+    if (result.ok) { expect(result.partial).toBe(true); }
     expect(inserted).toHaveLength(3); // All 3 rows stored (sig-bad-500 stored with status=unknown)
   });
 
