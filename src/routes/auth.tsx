@@ -15,9 +15,12 @@ export const authSearchSchema = z.object({
     .transform((val) => (val === "login" ? ("signin" as const) : val)),
 });
 
-// Google OAuth is disabled until credentials (Client ID & Secret) are configured in
-// Google Cloud Console and Supabase Dashboard (Authentication > Providers > Google).
-const GOOGLE_AUTH_ENABLED = false;
+// Google OAuth connects to Supabase Auth with provider: "google" and environment-aware redirectTo.
+// Can be toggled via VITE_GOOGLE_AUTH_ENABLED if needed.
+export const GOOGLE_AUTH_ENABLED =
+  typeof import.meta !== "undefined" && import.meta.env
+    ? import.meta.env["VITE_GOOGLE_AUTH_ENABLED"] !== "false"
+    : true;
 
 export const Route = createFileRoute("/auth")({
   validateSearch: authSearchSchema,
@@ -112,15 +115,28 @@ function AuthPage() {
 
   async function google() {
     if (!GOOGLE_AUTH_ENABLED) {
-      toast.error("Google sign-in is not configured yet. Please sign in with email and password.");
+      toast.error("Google sign-in is disabled. Please sign in with email and password.");
       return;
     }
+    setBusy(true);
+    const callbackUrl = getAuthCallbackUrl();
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: getAuthCallbackUrl() },
+      options: { redirectTo: callbackUrl },
     });
+    setBusy(false);
     if (error) {
-      toast.error("Google sign-in failed: " + error.message);
+      if (
+        error.message?.toLowerCase().includes("not enabled") ||
+        (error as any).code === "validation_failed" ||
+        (error as any).status === 400
+      ) {
+        toast.error(
+          "Google sign-in is not enabled in Supabase project settings. Please sign in with email and password."
+        );
+      } else {
+        toast.error("Google sign-in failed: " + error.message);
+      }
     }
   }
 
@@ -240,7 +256,13 @@ function AuthPage() {
             )}
 
             {GOOGLE_AUTH_ENABLED && (
-              <Button variant="outline" onClick={google} className="press mt-3 w-full">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={google}
+                disabled={busy}
+                className="press mt-3 w-full"
+              >
                 Continue with Google
               </Button>
             )}

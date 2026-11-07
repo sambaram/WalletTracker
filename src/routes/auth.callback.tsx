@@ -52,9 +52,19 @@ function AuthCallbackPage() {
           // 2. PKCE code exchange check (if code is in search query)
           const code = searchParams.get("code");
           if (code && typeof supabase.auth.exchangeCodeForSession === "function") {
-            const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+            const { data: exchangeData, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
             if (exchangeError) {
               if (mounted) setErrorMsg(exchangeError.message);
+              return;
+            }
+            if (exchangeData?.session) {
+              if (mounted) {
+                if (isRecovery) {
+                  navigate({ to: "/auth", search: { mode: "reset" } });
+                } else {
+                  navigate({ to: "/dashboard" });
+                }
+              }
               return;
             }
           }

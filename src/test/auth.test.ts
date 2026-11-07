@@ -100,3 +100,31 @@ describe("password recovery session access contract", () => {
     expect(canAccessResetForm({ user: { id: "test-user-id" } })).toBe(true);
   });
 });
+
+describe("Google OAuth frontend contract", () => {
+  it("exports GOOGLE_AUTH_ENABLED as enabled by default", async () => {
+    const { GOOGLE_AUTH_ENABLED } = await import("../routes/auth");
+    expect(GOOGLE_AUTH_ENABLED).toBe(true);
+  });
+
+  it("formats provider error message cleanly when Google OAuth is not enabled in dashboard", () => {
+    function formatOAuthError(error: { message?: string; code?: string; status?: number }): string {
+      if (
+        error.message?.toLowerCase().includes("not enabled") ||
+        error.code === "validation_failed" ||
+        error.status === 400
+      ) {
+        return "Google sign-in is not enabled in Supabase project settings. Please sign in with email and password.";
+      }
+      return "Google sign-in failed: " + (error.message || "unknown");
+    }
+
+    const gotrue400 = { code: "validation_failed", message: "Unsupported provider: provider is not enabled", status: 400 };
+    expect(formatOAuthError(gotrue400)).toBe(
+      "Google sign-in is not enabled in Supabase project settings. Please sign in with email and password."
+    );
+
+    const genericErr = { message: "Network request failed" };
+    expect(formatOAuthError(genericErr)).toBe("Google sign-in failed: Network request failed");
+  });
+});

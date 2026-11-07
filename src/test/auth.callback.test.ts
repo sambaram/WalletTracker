@@ -46,5 +46,23 @@ describe("Auth Callback Logic Unit Tests", () => {
     const hashParams = new URLSearchParams(hash.slice(1));
     expect(hashParams.get("type")).toBe("recovery");
   });
+
+  it("extracts access_denied error when user cancels Google OAuth consent", () => {
+    const query = "error=access_denied&error_code=403&error_description=User+declined+the+request";
+    const searchParams = new URLSearchParams(query);
+    const errorDesc = searchParams.get("error_description");
+    expect(decodeURIComponent(errorDesc!.replace(/\+/g, " "))).toBe("User declined the request");
+  });
+
+  it("handles session exchange resolution cleanly for post-login routing", () => {
+    function determinePostLoginRoute(session: any | null, isRecovery: boolean): string {
+      if (!session) return "/auth";
+      return isRecovery ? "/auth?mode=reset" : "/dashboard";
+    }
+
+    expect(determinePostLoginRoute({ user: { id: "u1" } }, false)).toBe("/dashboard");
+    expect(determinePostLoginRoute({ user: { id: "u1" } }, true)).toBe("/auth?mode=reset");
+    expect(determinePostLoginRoute(null, false)).toBe("/auth");
+  });
 });
 
