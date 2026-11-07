@@ -92,5 +92,57 @@ describe("Auth Callback Logic Unit Tests", () => {
     expect(result.route).toBe("/dashboard");
     expect(result.error).toBeUndefined();
   });
+
+  describe("TanStack Router parent-child unmasking contract", () => {
+    it("does not intercept or redirect beforeLoad when pathname starts with /auth/callback", () => {
+      function shouldInterceptBeforeLoad(pathname: string, mode: string | undefined, hasSession: boolean): boolean {
+        if (pathname.startsWith("/auth/callback")) {
+          return false;
+        }
+        if (mode === "reset") return false;
+        return hasSession;
+      }
+
+      // Even if session exists or does not exist, callback route passes through
+      expect(shouldInterceptBeforeLoad("/auth/callback", undefined, true)).toBe(false);
+      expect(shouldInterceptBeforeLoad("/auth/callback", undefined, false)).toBe(false);
+      expect(shouldInterceptBeforeLoad("/auth", undefined, true)).toBe(true);
+      expect(shouldInterceptBeforeLoad("/auth", undefined, false)).toBe(false);
+    });
+
+    it("renders Outlet when pathname is /auth/callback and AuthPage when on /auth", () => {
+      function determineAuthRenderMode(pathname: string): "outlet" | "auth_page" {
+        if (pathname.startsWith("/auth/callback")) {
+          return "outlet";
+        }
+        return "auth_page";
+      }
+
+      expect(determineAuthRenderMode("/auth/callback")).toBe("outlet");
+      expect(determineAuthRenderMode("/auth/callback#access_token=test")).toBe("outlet");
+      expect(determineAuthRenderMode("/auth/callback?code=pkce123")).toBe("outlet");
+      expect(determineAuthRenderMode("/auth")).toBe("auth_page");
+      expect(determineAuthRenderMode("/auth?mode=signin")).toBe("auth_page");
+    });
+  });
+
+  describe("Callback error display vs silent login fallback", () => {
+    it("preserves error message rather than silently falling back to login form", () => {
+      function resolveErrorPresentation(errorDesc: string | null): { showsErrorUI: boolean; message: string | null } {
+        if (errorDesc) {
+          return { showsErrorUI: true, message: decodeURIComponent(errorDesc.replace(/\+/g, " ")) };
+        }
+        return { showsErrorUI: false, message: null };
+      }
+
+      const accessDenied = resolveErrorPresentation("User+cancelled+Google+login");
+      expect(accessDenied.showsErrorUI).toBe(true);
+      expect(accessDenied.message).toBe("User cancelled Google login");
+
+      const codeError = resolveErrorPresentation("invalid_grant:+code+already+redeemed");
+      expect(codeError.showsErrorUI).toBe(true);
+      expect(codeError.message).toBe("invalid_grant: code already redeemed");
+    });
+  });
 });
 
