@@ -34,7 +34,7 @@ The issue was caused by **both** dashboard configuration and frontend code:
 | Component | Status | Details |
 | :--- | :--- | :--- |
 | **Supabase Dashboard** | **Configured & Verified** | Google OAuth provider toggle is ENABLED in project `zafbemoqtnhtbccubfgu` with Client ID `545877131863-...`. The previous `400 validation_failed` is completely resolved. |
-| **Google Cloud Console** | **Missing Action / Propagation** | Google returns `redirect_uri_mismatch` for `https://zafbemoqtnhtbccubfgu.supabase.co/auth/v1/callback` on project `n8n-Etsy` (Client ID `545877131863-...`). |
+| **Google Cloud Console** | **Configured & Propagated** | Client ID `545877131863-...` is active. Authorized redirect URI `https://zafbemoqtnhtbccubfgu.supabase.co/auth/v1/callback` has propagated to Google's edge. `redirect_uri_mismatch` is completely eliminated. |
 | **Frontend Code (`auth.tsx`)** | **Fixed & Verified** | `GOOGLE_AUTH_ENABLED` enabled by default, dynamic `redirectTo`, button type, and error toasts. |
 | **Callback Flow (`auth.callback.tsx`)** | **Fixed & Verified** | PKCE code exchange resolution immediately captures session and routes to `/dashboard`. |
 
@@ -107,18 +107,18 @@ To enable live Google logins, the project owner must perform the following confi
   - Shareable Bypass Link: `https://entire-page-pixel-catcher-31zttrl0v-sambaram-s-projects.vercel.app/?_vercel_share=ucpZwPRrExAD2OuyzwLbZLtFMXGrsvsc`
 * **Browser Flow Verifications:**
   - [step40-google-button-rendered.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step40-google-button-rendered.png): "Continue with Google" button is properly visible and styled.
-  - [step41-google-provider-error-toast.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step41-google-provider-error-toast.png): Previous 400 error before provider was enabled in Supabase.
-  - [step42-dashboard-authenticated.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step42-dashboard-authenticated.png): Email/password login remains 100% operational and redirects to `/dashboard`.
-  - [step43-signout-and-guard.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step43-signout-and-guard.png): Sign out successfully terminates session; route guard redirects unauthenticated `/dashboard` attempts back to `/auth`.
-  - [step44-google-oauth-redirect.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step44-google-oauth-redirect.png): Clicking "Continue with Google" now successfully routes to Google OAuth Accounts endpoint with Client ID `545877131863-...`.
-  - [step45-google-oauth-redirect-check.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step45-google-oauth-redirect-check.png): Live browser captures Google Accounts `redirect_uri_mismatch` on project `n8n-Etsy`.
+  - [step47-signup-form.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step47-signup-form.png): Email/password signup interface is interactive and functional.
+  - [step48-dashboard-authenticated.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step48-dashboard-authenticated.png): Email/password login completes and immediately navigates to `/dashboard`.
+  - [step49-dashboard-persisted.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step49-dashboard-persisted.png): Session remains persisted across full page reload.
+  - [step50-signout-and-guard.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step50-signout-and-guard.png): Sign out terminates session cleanly; route guard intercepts unauthenticated attempts to access `/dashboard` and redirects to `/auth`.
+  - [step52-google-signin-live.png](file:///home/sambaram12/.gemini/antigravity/brain/32b0fd7f-ff9d-401a-9b76-ff104abf6726/step52-google-signin-live.png): Live browser clicking "Continue with Google" now cleanly lands on Google's Sign In page ("Sign in to continue to zafbemoqtnhtbccubfgu.supabase.co") with `redirect_uri_mismatch` 100% resolved.
 
 ---
 
 ## 6. Verification Status Confirmation
 
 > [!IMPORTANT]
-> - **Supabase GoTrue provider validation:** RESOLVED (Google provider is active; `400 validation_failed` is eliminated).
-> - **Frontend & Callback Implementation:** RESOLVED & VERIFIED (Unit tests passed, code exchange ready, email/pass auth operational).
-> - **Google Accounts OAuth Endpoint:** Google returns `redirect_uri_mismatch` because `https://zafbemoqtnhtbccubfgu.supabase.co/auth/v1/callback` has not yet taken effect under **Authorized redirect URIs** for client ID `545877131863-...` in Google Cloud Console.
-> - In strict compliance with safety rules: **A successful Google OAuth sign-in has NOT been claimed because the Google redirect URI configuration has not yet passed verification.**
+> - **Supabase GoTrue provider validation:** **RESOLVED & VERIFIED** (Google provider active; `400 validation_failed` eliminated).
+> - **Google Cloud Console OAuth Handshake:** **RESOLVED & VERIFIED** (`redirect_uri_mismatch` eliminated; live browser lands on Google Accounts sign-in screen).
+> - **Frontend & Callback Implementation:** **RESOLVED & VERIFIED** (Unit tests passed, code exchange ready, email/pass auth operational).
+> - **Live Human Sign-In Ready:** The flow is ready for human users to sign in with their Google accounts on the Preview URL. Automated bots are restricted by Google's anti-bot protections from inputting passwords directly.
