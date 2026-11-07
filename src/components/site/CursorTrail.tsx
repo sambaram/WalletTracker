@@ -1,10 +1,14 @@
 import { useEffect, useRef } from "react";
 
 /**
- * OpenAI Codex-style ASCII Character Trail Effect
+ * OpenAI Codex-style ASCII Character Cursor Trail
  *
- * Renders a fixed grid of monospace ASCII characters (`_`, `-`, `>`, `o`, `+`, `~`, `/`, `\`)
- * that subtly illuminate, morph, and fade behind the cursor as it moves across the screen.
+ * Replicates the exact OpenAI Codex interactive effect:
+ * - Fine, small monospace ASCII glyph grid (`-`, `_`, `>`, `o`, `·`)
+ * - Thin, narrow trail along cursor path (1-2 characters wide)
+ * - Noticeable delay before decay (~400ms hold, then smooth fade-out over ~1.8s)
+ * - Renders at z-[1] so it naturally flows UNDER UI cards, boards, and surfaces (z-10+)
+ *   and seamlessly re-appears when moving out of the board.
  */
 export function CursorTrail() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -20,18 +24,21 @@ export function CursorTrail() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Grid sizing
-    const charWidth = 14;
-    const charHeight = 18;
-    const font = "11px 'Geist Mono', monospace, ui-monospace";
+    // Small, crisp monospace grid sizing (matching Codex)
+    const charWidth = 10;
+    const charHeight = 15;
+    const font = "10px 'Geist Mono', monospace, ui-monospace";
 
     let cols = 0;
     let rows = 0;
-    let grid: Float32Array; // Stores energy/opacity (0.0 to 1.0)
-    let charIndices: Uint8Array; // Which char to show
+    let totalCells = 0;
 
-    // Characters commonly used in OpenAI Codex / Terminal art
-    const glyphs = ["_", "-", "-", ">", ">", "o", "x", "+", "~", "·"];
+    // State per cell
+    let activeAt: Float64Array; // Timestamp when cell was energized (ms)
+    let glyphIndex: Uint8Array; // Character displayed
+
+    // Codex glyph set
+    const glyphs = ["-", "_", ">", ">", "-", "_", "o", "·"];
 
     const initGrid = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -42,18 +49,15 @@ export function CursorTrail() {
       canvas.height = h * dpr;
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.scale(dpr, dpr);
 
       cols = Math.ceil(w / charWidth);
       rows = Math.ceil(h / charHeight);
+      totalCells = cols * rows;
 
-      grid = new Float32Array(cols * rows);
-      charIndices = new Uint8Array(cols * rows);
-
-      for (let i = 0; i < cols * rows; i++) {
-        grid[i] = 0;
-        charIndices[i] = Math.floor(Math.random() * glyphs.length);
-      }
+      activeAt = new Float64Array(totalCells);
+      glyphIndex = new Uint8Array(totalCells);
     };
 
     initGrid();
@@ -61,36 +65,62 @@ export function CursorTrail() {
     let animId: number;
     let lastX = -1000;
     let lastY = -1000;
+    let hasMoved = false;
 
-    const onMouseMove = (e: MouseEvent) => {
-      const x = e.clientX;
-      const y = e.clientY;
+    // Energize a small cell radius around a point
+    const energizeAt = (x: number, y: number, now: number, speed: number) => {
+      const centerCol = Math.floor(x / charWidth);
+      const centerRow = Math.floor(y / charHeight);
 
-      // Calculate grid coordinate
-      const currentCol = Math.floor(x / charWidth);
-      const currentRow = Math.floor(y / charHeight);
-
-      // Radius in grid cells
-      const radius = 4;
+      // Tight, small radius: 1 cell radius (only immediate 1-neighbor cells)
+      const radius = 1;
       for (let r = -radius; r <= radius; r++) {
         for (let c = -radius; c <= radius; c++) {
-          const col = currentCol + c;
-          const row = currentRow + r;
+          const col = centerCol + c;
+          const row = centerRow + r;
 
           if (col >= 0 && col < cols && row >= 0 && row < rows) {
             const dist = Math.hypot(c, r);
-            if (dist <= radius) {
+            if (dist <= 1.25) {
               const idx = row * cols + col;
-              // Strongest at center, falloff at edge
-              const intensity = (1 - dist / radius) * 0.95;
-              if (intensity > grid[idx]!) {
-                grid[idx] = intensity;
-                // Morph character randomly when energized
-                charIndices[idx] = Math.floor(Math.random() * glyphs.length);
+              activeAt[idx] = now;
+
+              // When moving quickly, prefer directional glyphs (-, _, >)
+              // When moving slowly, mix in (o, ·)
+              if (speed > 4) {
+                glyphIndex[idx] = Math.random() > 0.4 ? 2 : Math.random() > 0.5 ? 0 : 1; // >, -, _
+              } else {
+                glyphIndex[idx] = Math.floor(Math.random() * glyphs.length);
               }
             }
           }
         }
+      }
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      const now = performance.now();
+      const x = e.clientX;
+      const y = e.clientY;
+
+      if (!hasMoved || lastX < 0) {
+        lastX = x;
+        lastY = y;
+        hasMoved = true;
+      }
+
+      const dx = x - lastX;
+      const dy = y - lastY;
+      const dist = Math.hypot(dx, dy);
+
+      // Interpolate along movement path so fast swipes leave a continuous unbroken fine line
+      const step = 6; // px per sample
+      const steps = Math.max(1, Math.floor(dist / step));
+
+      for (let i = 1; i <= steps; i++) {
+        const interpX = lastX + (dx * i) / steps;
+        const interpY = lastY + (dy * i) / steps;
+        energizeAt(interpX, interpY, now, dist);
       }
 
       lastX = x;
@@ -100,12 +130,14 @@ export function CursorTrail() {
     window.addEventListener("mousemove", onMouseMove, { passive: true });
     window.addEventListener("resize", initGrid);
 
-    let lastTime = performance.now();
+    // Timing parameters:
+    // 1. delayMs: stays fully energized and visible for ~400ms
+    // 2. fadeMs: then smoothly fades out over ~1800ms (total ~2.2s persistence)
+    const delayMs = 400;
+    const fadeMs = 1800;
+    const totalDuration = delayMs + fadeMs;
 
     const render = (now: number) => {
-      const delta = Math.min((now - lastTime) / 1000, 0.1);
-      lastTime = now;
-
       const w = window.innerWidth;
       const h = window.innerHeight;
       ctx.clearRect(0, 0, w, h);
@@ -113,28 +145,35 @@ export function CursorTrail() {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
-      // Fade factor per second (fade out smoothly over ~1.2s)
-      const decay = Math.exp(-2.2 * delta);
-
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const idx = r * cols + c;
-          let val = grid[idx]!;
+          const birth = activeAt[idx]!;
 
-          if (val > 0.01) {
-            val *= decay;
-            grid[idx] = val;
+          if (birth > 0) {
+            const elapsed = now - birth;
 
-            const char = glyphs[charIndices[idx]!]!;
-            const posX = c * charWidth + charWidth / 2;
-            const posY = r * charHeight + charHeight / 2;
+            if (elapsed >= totalDuration) {
+              activeAt[idx] = 0;
+              continue;
+            }
 
-            // Opacity curve: crisp and clean
-            const alpha = Math.min(val * 0.85, 0.75);
+            let alpha = 0.7;
+            if (elapsed > delayMs) {
+              // Fade curve after the delay
+              const progress = (elapsed - delayMs) / fadeMs;
+              alpha = 0.7 * (1 - progress);
+            }
 
-            // Subtle color tint (pure crisp white / faint cyan glow like OpenAI Codex)
-            ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-            ctx.fillText(char, posX, posY);
+            if (alpha > 0.02) {
+              const char = glyphs[glyphIndex[idx]!]!;
+              const posX = c * charWidth + charWidth / 2;
+              const posY = r * charHeight + charHeight / 2;
+
+              // Soft white translucent character (Codex style)
+              ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+              ctx.fillText(char, posX, posY);
+            }
           }
         }
       }
@@ -154,7 +193,7 @@ export function CursorTrail() {
   return (
     <canvas
       ref={canvasRef}
-      className="pointer-events-none fixed inset-0 z-50 h-full w-full"
+      className="pointer-events-none fixed inset-0 z-[1] h-full w-full"
       aria-hidden="true"
     />
   );

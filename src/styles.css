@@ -114,6 +114,10 @@
     font-family: var(--font-sans);
     font-feature-settings: "ss01", "cv11";
   }
+  header {
+    position: relative;
+    z-index: 20;
+  }
   h1, h2, h3 {
     letter-spacing: -0.035em;
   }
@@ -131,6 +135,8 @@
 }
 
 @utility surface {
+  position: relative;
+  z-index: 10;
   background: var(--color-card);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
