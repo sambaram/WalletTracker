@@ -303,7 +303,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                               {row.token_deltas.length > 0 && (
                                 <div>
                                   <h4 className="font-medium text-foreground mb-2">
-                                    Token Balance Deltas
+                                    Token Balance Deltas (Net)
                                   </h4>
                                   <div className="rounded border bg-background overflow-hidden">
                                     <table className="w-full text-xs">
@@ -313,7 +313,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                             Token Mint
                                           </th>
                                           <th className="px-3 py-1.5 text-right font-normal">
-                                            Amount Delta
+                                            Net Amount Delta
                                           </th>
                                           <th className="px-3 py-1.5 text-right font-normal">
                                             Decimals
@@ -323,9 +323,13 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                       <tbody>
                                         {row.token_deltas.map((delta, idx) => {
                                           const isPositive =
-                                            delta.uiAmountDelta !== null && delta.uiAmountDelta > 0;
+                                            delta.uiAmountDelta !== null
+                                              ? delta.uiAmountDelta > 0
+                                              : !delta.amountDelta.startsWith("-") && delta.amountDelta !== "0";
                                           const isNegative =
-                                            delta.uiAmountDelta !== null && delta.uiAmountDelta < 0;
+                                            delta.uiAmountDelta !== null
+                                              ? delta.uiAmountDelta < 0
+                                              : delta.amountDelta.startsWith("-");
                                           return (
                                             <tr
                                               key={idx}
@@ -343,7 +347,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                               >
                                                 {delta.uiAmountDelta !== null
                                                   ? `${delta.uiAmountDelta > 0 ? "+" : ""}${delta.uiAmountDelta}`
-                                                  : delta.amountDelta}
+                                                  : `${isPositive ? "+" : ""}${delta.amountDelta}`}
                                               </td>
                                               <td className="tabular px-3 py-2 text-right text-muted-foreground font-mono">
                                                 {delta.decimals}

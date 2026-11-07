@@ -107,7 +107,7 @@ describe("computeTokenDeltas", () => {
     expect(deltas).toEqual([]);
   });
 
-  it("keeps the same mint separate across account indexes", () => {
+  it("aggregates the same mint across multiple account indexes into a net delta", () => {
     const deltas = computeTokenDeltas({
       preTokenBalances: [
         { accountIndex: 1, mint: "MintAAA", uiTokenAmount: { amount: "100", decimals: 0, uiAmount: 100 } },
@@ -118,8 +118,435 @@ describe("computeTokenDeltas", () => {
         { accountIndex: 2, mint: "MintAAA", uiTokenAmount: { amount: "50", decimals: 0, uiAmount: 50 } },
       ],
     });
-    expect(deltas).toHaveLength(2);
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0]).toMatchObject({ mint: "MintAAA", amountDelta: "-50", decimals: 0, uiAmountDelta: -50 });
   });
+
+describe("computeTokenDeltas — tracked wallet net accuracy & regression suite", () => {
+  const TRACKED_WALLET = "TrackedWallet111111111111111111111111111111";
+  const EXTERNAL_WALLET = "ExternalWallet22222222222222222222222222222";
+  const MINT_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const MINT_BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+
+  it("1. Transfer between two token accounts owned by the same tracked wallet (zero net change)", () => {
+    const meta = {
+      preTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "100000000", decimals: 6, uiAmount: 100 },
+        },
+        {
+          accountIndex: 2,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "20000000", decimals: 6, uiAmount: 20 },
+        },
+      ],
+      postTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "60000000", decimals: 6, uiAmount: 60 },
+        },
+        {
+          accountIndex: 2,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "60000000", decimals: 6, uiAmount: 60 },
+        },
+      ],
+    };
+
+    const deltas = computeTokenDeltas(meta, TRACKED_WALLET);
+    expect(deltas).toEqual([]);
+  });
+
+  it("2. Transfer from the tracked wallet to an external wallet", () => {
+    const meta = {
+      preTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "100000000", decimals: 6, uiAmount: 100 },
+        },
+        {
+          accountIndex: 2,
+          mint: MINT_USDC,
+          owner: EXTERNAL_WALLET,
+          uiTokenAmount: { amount: "0", decimals: 6, uiAmount: 0 },
+        },
+      ],
+      postTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "70000000", decimals: 6, uiAmount: 70 },
+        },
+        {
+          accountIndex: 2,
+          mint: MINT_USDC,
+          owner: EXTERNAL_WALLET,
+          uiTokenAmount: { amount: "30000000", decimals: 6, uiAmount: 30 },
+        },
+      ],
+    };
+
+    const deltas = computeTokenDeltas(meta, TRACKED_WALLET);
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0]).toEqual({
+      mint: MINT_USDC,
+      amountDelta: "-30000000",
+      decimals: 6,
+      uiAmountDelta: -30,
+    });
+  });
+
+  it("3. Transfer from an external wallet to the tracked wallet", () => {
+    const meta = {
+      preTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: EXTERNAL_WALLET,
+          uiTokenAmount: { amount: "50000000", decimals: 6, uiAmount: 50 },
+        },
+        {
+          accountIndex: 2,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "10000000", decimals: 6, uiAmount: 10 },
+        },
+      ],
+      postTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: EXTERNAL_WALLET,
+          uiTokenAmount: { amount: "20000000", decimals: 6, uiAmount: 20 },
+        },
+        {
+          accountIndex: 2,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "40000000", decimals: 6, uiAmount: 40 },
+        },
+      ],
+    };
+
+    const deltas = computeTokenDeltas(meta, TRACKED_WALLET);
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0]).toEqual({
+      mint: MINT_USDC,
+      amountDelta: "30000000",
+      decimals: 6,
+      uiAmountDelta: 30,
+    });
+  });
+
+  it("4. Swap involving two different mints (excludes opposing liquidity pool deltas)", () => {
+    const POOL_WALLET = "PoolWallet333333333333333333333333333333333";
+    const meta = {
+      preTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "100000000", decimals: 6, uiAmount: 100 },
+        },
+        {
+          accountIndex: 2,
+          mint: MINT_BONK,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "0", decimals: 5, uiAmount: 0 },
+        },
+        {
+          accountIndex: 3,
+          mint: MINT_USDC,
+          owner: POOL_WALLET,
+          uiTokenAmount: { amount: "100000000000", decimals: 6, uiAmount: 100000 },
+        },
+        {
+          accountIndex: 4,
+          mint: MINT_BONK,
+          owner: POOL_WALLET,
+          uiTokenAmount: { amount: "500000000000", decimals: 5, uiAmount: 5000000 },
+        },
+      ],
+      postTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "0", decimals: 6, uiAmount: 0 },
+        },
+        {
+          accountIndex: 2,
+          mint: MINT_BONK,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "500000000", decimals: 5, uiAmount: 5000 },
+        },
+        {
+          accountIndex: 3,
+          mint: MINT_USDC,
+          owner: POOL_WALLET,
+          uiTokenAmount: { amount: "100100000000", decimals: 6, uiAmount: 100100 },
+        },
+        {
+          accountIndex: 4,
+          mint: MINT_BONK,
+          owner: POOL_WALLET,
+          uiTokenAmount: { amount: "499500000000", decimals: 5, uiAmount: 4995000 },
+        },
+      ],
+    };
+
+    const deltas = computeTokenDeltas(meta, TRACKED_WALLET);
+    expect(deltas).toHaveLength(2);
+    expect(deltas).toContainEqual({
+      mint: MINT_USDC,
+      amountDelta: "-100000000",
+      decimals: 6,
+      uiAmountDelta: -100,
+    });
+    expect(deltas).toContainEqual({
+      mint: MINT_BONK,
+      amountDelta: "500000000",
+      decimals: 5,
+      uiAmountDelta: 5000,
+    });
+  });
+
+  it("5. Newly created token account (absent in preTokenBalances)", () => {
+    const meta = {
+      preTokenBalances: [],
+      postTokenBalances: [
+        {
+          accountIndex: 8,
+          mint: MINT_BONK,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "685027163990", decimals: 6, uiAmount: 685027.16399 },
+        },
+      ],
+    };
+
+    const deltas = computeTokenDeltas(meta, TRACKED_WALLET);
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0]).toEqual({
+      mint: MINT_BONK,
+      amountDelta: "685027163990",
+      decimals: 6,
+      uiAmountDelta: 685027.16399,
+    });
+  });
+
+  it("6. Closed token account (absent in postTokenBalances)", () => {
+    const meta = {
+      preTokenBalances: [
+        {
+          accountIndex: 4,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "50000000", decimals: 6, uiAmount: 50 },
+        },
+      ],
+      postTokenBalances: [],
+    };
+
+    const deltas = computeTokenDeltas(meta, TRACKED_WALLET);
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0]).toEqual({
+      mint: MINT_USDC,
+      amountDelta: "-50000000",
+      decimals: 6,
+      uiAmountDelta: -50,
+    });
+  });
+
+  it("7. Multiple accounts holding the same mint (aggregated net amount)", () => {
+    const meta = {
+      preTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "100000000", decimals: 6, uiAmount: 100 },
+        },
+        {
+          accountIndex: 2,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "20000000", decimals: 6, uiAmount: 20 },
+        },
+        {
+          accountIndex: 3,
+          mint: MINT_USDC,
+          owner: EXTERNAL_WALLET,
+          uiTokenAmount: { amount: "0", decimals: 6, uiAmount: 0 },
+        },
+      ],
+      postTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "50000000", decimals: 6, uiAmount: 50 },
+        },
+        {
+          accountIndex: 2,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "40000000", decimals: 6, uiAmount: 40 },
+        },
+        {
+          accountIndex: 3,
+          mint: MINT_USDC,
+          owner: EXTERNAL_WALLET,
+          uiTokenAmount: { amount: "30000000", decimals: 6, uiAmount: 30 },
+        },
+      ],
+    };
+
+    const deltas = computeTokenDeltas(meta, TRACKED_WALLET);
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0]).toEqual({
+      mint: MINT_USDC,
+      amountDelta: "-30000000",
+      decimals: 6,
+      uiAmountDelta: -30,
+    });
+  });
+
+  it("8. Missing pre/post token balance entries or corrupt amounts", () => {
+    expect(computeTokenDeltas(undefined, TRACKED_WALLET)).toEqual([]);
+    expect(computeTokenDeltas(null, TRACKED_WALLET)).toEqual([]);
+    expect(computeTokenDeltas({}, TRACKED_WALLET)).toEqual([]);
+
+    const corruptMeta = {
+      preTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "not-a-number", decimals: 6, uiAmount: 1 },
+        },
+      ],
+      postTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "50000000", decimals: 6, uiAmount: 50 },
+        },
+      ],
+    };
+    expect(computeTokenDeltas(corruptMeta, TRACKED_WALLET)).toEqual([]);
+  });
+
+  it("9. Zero net wallet-level balance change across unchanged and offsetting accounts", () => {
+    const meta = {
+      preTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "50000000", decimals: 6, uiAmount: 50 },
+        },
+        {
+          accountIndex: 2,
+          mint: MINT_BONK,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "10000000", decimals: 5, uiAmount: 100 },
+        },
+        {
+          accountIndex: 3,
+          mint: MINT_BONK,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "0", decimals: 5, uiAmount: 0 },
+        },
+      ],
+      postTokenBalances: [
+        {
+          accountIndex: 1,
+          mint: MINT_USDC,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "50000000", decimals: 6, uiAmount: 50 },
+        },
+        {
+          accountIndex: 2,
+          mint: MINT_BONK,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "0", decimals: 5, uiAmount: 0 },
+        },
+        {
+          accountIndex: 3,
+          mint: MINT_BONK,
+          owner: TRACKED_WALLET,
+          uiTokenAmount: { amount: "10000000", decimals: 5, uiAmount: 100 },
+        },
+      ],
+    };
+
+    const deltas = computeTokenDeltas(meta, TRACKED_WALLET);
+    expect(deltas).toEqual([]);
+  });
+
+  it("10. Prevents opposing pool deltas from real Mainnet Pump/Raydium swap transaction", () => {
+    const TRADER_WALLET = "5wJGoVtqi94wM19GZSGjZYsYz7FbJyLhM95Wz7e4v4eV";
+    const POOL_WALLET = "9kYprBfpTgyiFFBcdWimh7zbkask3nh9XB9uAtDyi1CE";
+    const PUMP_MINT = "48tB3zWseNAs2xwTg3WuLcghTcy9WWRYYNdCVkCFpump";
+
+    const realMeta = {
+      preTokenBalances: [
+        {
+          accountIndex: 16,
+          mint: PUMP_MINT,
+          owner: POOL_WALLET,
+          uiTokenAmount: { amount: "980989186742591", decimals: 6, uiAmount: 980989186.742591 },
+        },
+      ],
+      postTokenBalances: [
+        {
+          accountIndex: 8,
+          mint: PUMP_MINT,
+          owner: TRADER_WALLET,
+          uiTokenAmount: { amount: "685027163990", decimals: 6, uiAmount: 685027.16399 },
+        },
+        {
+          accountIndex: 16,
+          mint: PUMP_MINT,
+          owner: POOL_WALLET,
+          uiTokenAmount: { amount: "980304159578601", decimals: 6, uiAmount: 980304159.578601 },
+        },
+      ],
+    };
+
+    const traderDeltas = computeTokenDeltas(realMeta, TRADER_WALLET);
+    expect(traderDeltas).toEqual([
+      {
+        mint: PUMP_MINT,
+        amountDelta: "685027163990",
+        decimals: 6,
+        uiAmountDelta: 685027.16399,
+      },
+    ]);
+
+    const poolDeltas = computeTokenDeltas(realMeta, POOL_WALLET);
+    expect(poolDeltas).toEqual([
+      {
+        mint: PUMP_MINT,
+        amountDelta: "-685027163990",
+        decimals: 6,
+        uiAmountDelta: -685027.16399,
+      },
+    ]);
+  });
+});
+
 
   it("handles u64-scale amounts without precision loss", () => {
     const deltas = computeTokenDeltas({

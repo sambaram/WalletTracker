@@ -354,7 +354,7 @@ export async function runSync(
       }
     }
     if (tx === null && !detailFailed) unavailable += 1;
-    const row = normalizeActivity(info, tx);
+    const row = normalizeActivity(info, tx, wallet.address);
     if (row) normalized.push(row);
   }
 

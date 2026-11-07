@@ -70,49 +70,160 @@ function toBigInt(value: string): bigint | null {
 }
 
 /**
- * Computes per-mint token balance changes from pre/post token balances.
- *
- * Only reports a delta when the RPC gave us a matching (accountIndex, mint)
- * pair with a parseable raw amount. Anything ambiguous is dropped rather than
- * guessed. Returns an empty array when token balances are unavailable.
+ * Converts a raw BigInt delta to a floating-point ui amount using exact decimal arithmetic,
+ * avoiding IEEE-754 precision artifacts.
+ * Returns null if the amount exceeds safe integer bounds or decimals is invalid.
  */
-export function computeTokenDeltas(meta: RawTransaction["meta"]): TokenDelta[] {
+export function rawToUiAmount(raw: bigint, decimals: number): number | null {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18) return null;
+
+  const isNegative = raw < 0n;
+  const abs = isNegative ? -raw : raw;
+  const divisor = 10n ** BigInt(decimals);
+  const integerPart = abs / divisor;
+  const fractionalPart = abs % divisor;
+
+  if (integerPart > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return null;
+  }
+
+  let fracStr = fractionalPart.toString().padStart(decimals, "0");
+  fracStr = fracStr.replace(/0+$/, "");
+
+  const str = fracStr.length > 0
+    ? `${isNegative ? "-" : ""}${integerPart.toString()}.${fracStr}`
+    : `${isNegative ? "-" : ""}${integerPart.toString()}`;
+
+  const num = Number(str);
+  return Number.isFinite(num) ? num : null;
+}
+
+function getAccountKey(
+  accountKeys: (string | { pubkey: string })[] | null | undefined,
+  index: number,
+): string | null {
+  if (!accountKeys || index < 0 || index >= accountKeys.length) return null;
+  const entry = accountKeys[index];
+  if (typeof entry === "string") return entry;
+  if (entry && typeof entry === "object" && "pubkey" in entry && typeof entry.pubkey === "string") {
+    return entry.pubkey;
+  }
+  return null;
+}
+
+function isAccountOwnedByWallet(
+  entry: { accountIndex: number; owner?: string | undefined } | undefined,
+  walletAddress: string,
+  accountKeys?: (string | { pubkey: string })[] | null,
+): boolean {
+  if (!entry) return false;
+  if (entry.owner && entry.owner === walletAddress) return true;
+  const pubkey = getAccountKey(accountKeys, entry.accountIndex);
+  if (pubkey && pubkey === walletAddress) return true;
+  return false;
+}
+
+/**
+ * Computes net token balance changes for a tracked wallet, grouped by token mint.
+ *
+ * Requirements enforced:
+ *  - When walletAddress is provided, only token accounts owned by the tracked wallet
+ *    are considered. External token account movements are excluded.
+ *  - Changes across multiple accounts owned by the tracked wallet for the same mint
+ *    are summed together into a single net delta.
+ *  - Transfers between accounts owned by the same tracked wallet result in 0 net change
+ *    and are omitted.
+ *  - Newly created and closed token accounts are handled seamlessly.
+ *  - Exact integer arithmetic preserves precision; rawToUiAmount avoids float subtraction artifacts.
+ */
+export function computeTokenDeltas(
+  meta: RawTransaction["meta"],
+  walletAddress?: string | null,
+  accountKeys?: (string | { pubkey: string })[] | null,
+): TokenDelta[] {
   if (!meta) return [];
   const pre = meta.preTokenBalances ?? [];
   const post = meta.postTokenBalances ?? [];
   if (pre.length === 0 && post.length === 0) return [];
 
-  // Key on accountIndex+mint: the same mint can appear at multiple indexes.
-  const keyOf = (b: { accountIndex: number; mint: string }) => `${b.accountIndex}:${b.mint}`;
-  const preMap = new Map(pre.map((b) => [keyOf(b), b]));
-  const postMap = new Map(post.map((b) => [keyOf(b), b]));
+  // Group balances by accountIndex
+  const accountIndices = new Set<number>();
+  for (const b of pre) accountIndices.add(b.accountIndex);
+  for (const b of post) accountIndices.add(b.accountIndex);
 
-  const keys = new Set([...preMap.keys(), ...postMap.keys()]);
-  const deltas: TokenDelta[] = [];
+  const preByAccount = new Map<number, (typeof pre)[number]>();
+  for (const b of pre) preByAccount.set(b.accountIndex, b);
 
-  for (const key of keys) {
-    const before = preMap.get(key);
-    const after = postMap.get(key);
-    const reference = after ?? before;
-    if (!reference) continue;
+  const postByAccount = new Map<number, (typeof post)[number]>();
+  for (const b of post) postByAccount.set(b.accountIndex, b);
 
-    const beforeRaw = before ? toBigInt(before.uiTokenAmount.amount) : 0n;
-    const afterRaw = after ? toBigInt(after.uiTokenAmount.amount) : 0n;
+  // Group by mint, aggregating net raw deltas for accounts belonging to the tracked wallet
+  type MintAccumulator = {
+    mint: string;
+    decimals: number;
+    netRaw: bigint;
+    hasNullUi: boolean;
+  };
+  const mintMap = new Map<string, MintAccumulator>();
+
+  for (const idx of accountIndices) {
+    const before = preByAccount.get(idx);
+    const after = postByAccount.get(idx);
+    const ref = after ?? before;
+    if (!ref) continue;
+
+    const beforeBelongs = !walletAddress || isAccountOwnedByWallet(before, walletAddress, accountKeys);
+    const afterBelongs = !walletAddress || isAccountOwnedByWallet(after, walletAddress, accountKeys);
+
+    // If this account does not belong to the target wallet in either pre or post, ignore it
+    if (!beforeBelongs && !afterBelongs) continue;
+
+    const beforeRaw = beforeBelongs && before ? toBigInt(before.uiTokenAmount.amount) : 0n;
+    const afterRaw = afterBelongs && after ? toBigInt(after.uiTokenAmount.amount) : 0n;
+
+    // If an amount was present but unparseable, skip this account
     if (beforeRaw === null || afterRaw === null) continue;
 
-    const delta = afterRaw - beforeRaw;
-    if (delta === 0n) continue;
+    const deltaRaw = afterRaw - beforeRaw;
 
-    // A mint with no pre-balance started at zero, so a ui delta is only
-    // unknowable when the *post* side is missing or unusable.
-    const beforeUi = before ? (before.uiTokenAmount.uiAmount ?? null) : 0;
-    const afterUi = after ? (after.uiTokenAmount.uiAmount ?? null) : 0;
-    const uiAmountDelta = beforeUi === null || afterUi === null ? null : afterUi - beforeUi;
+    const mint = ref.mint;
+    const decimals = ref.uiTokenAmount.decimals;
+
+    // Check if any participating balance had null uiAmount
+    const beforeNull =
+      beforeBelongs &&
+      before !== undefined &&
+      (before.uiTokenAmount.uiAmount === null || before.uiTokenAmount.uiAmount === undefined);
+    const afterNull =
+      afterBelongs &&
+      after !== undefined &&
+      (after.uiTokenAmount.uiAmount === null || after.uiTokenAmount.uiAmount === undefined);
+    const hasNull = beforeNull || afterNull;
+
+    const existing = mintMap.get(mint);
+    if (existing) {
+      existing.netRaw += deltaRaw;
+      if (hasNull) existing.hasNullUi = true;
+    } else {
+      mintMap.set(mint, {
+        mint,
+        decimals,
+        netRaw: deltaRaw,
+        hasNullUi: hasNull,
+      });
+    }
+  }
+
+  const deltas: TokenDelta[] = [];
+  for (const acc of mintMap.values()) {
+    if (acc.netRaw === 0n) continue;
+
+    const uiAmountDelta = acc.hasNullUi ? null : rawToUiAmount(acc.netRaw, acc.decimals);
 
     deltas.push({
-      mint: reference.mint,
-      amountDelta: delta.toString(),
-      decimals: reference.uiTokenAmount.decimals,
+      mint: acc.mint,
+      amountDelta: acc.netRaw.toString(),
+      decimals: acc.decimals,
       uiAmountDelta,
     });
   }
@@ -168,13 +279,15 @@ function normalizeFee(fee: number | null | undefined): number | null {
 export function normalizeActivity(
   info: SignatureInfo,
   tx: RawTransaction | null,
+  walletAddress?: string | null,
 ): NormalizedActivity | null {
   const signature = typeof info.signature === "string" ? info.signature.trim() : "";
   if (!signature) return null;
 
   const meta = tx?.meta ?? null;
   const status = normalizeStatus(meta, info.err);
-  const tokenDeltas = computeTokenDeltas(meta);
+  const accountKeys = tx?.transaction?.message?.accountKeys ?? null;
+  const tokenDeltas = computeTokenDeltas(meta, walletAddress, accountKeys);
 
   return {
     signature,
