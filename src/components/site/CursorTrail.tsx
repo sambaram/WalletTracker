@@ -1,20 +1,15 @@
 import { useEffect, useRef } from "react";
 
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  size: number;
-  alpha: number;
-  hue: number;
-}
-
+/**
+ * OpenAI Codex-style ASCII Character Trail Effect
+ *
+ * Renders a fixed grid of monospace ASCII characters (`_`, `-`, `>`, `o`, `+`, `~`, `/`, `\`)
+ * that subtly illuminate, morph, and fade behind the cursor as it moves across the screen.
+ */
 export function CursorTrail() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    // Only run on clients with a fine pointer (desktop mouse/trackpad) and no reduced-motion preference
     if (typeof window === "undefined") return;
     const isTouch = window.matchMedia("(pointer: coarse)").matches;
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -25,82 +20,123 @@ export function CursorTrail() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    let animId: number;
-    let width = (canvas.width = window.innerWidth);
-    let height = (canvas.height = window.innerHeight);
+    // Grid sizing
+    const charWidth = 14;
+    const charHeight = 18;
+    const font = "11px 'Geist Mono', monospace, ui-monospace";
 
-    const handleResize = () => {
-      if (!canvas) return;
-      width = canvas.width = window.innerWidth;
-      height = canvas.height = window.innerHeight;
-    };
-    window.addEventListener("resize", handleResize);
+    let cols = 0;
+    let rows = 0;
+    let grid: Float32Array; // Stores energy/opacity (0.0 to 1.0)
+    let charIndices: Uint8Array; // Which char to show
 
-    const particles: Particle[] = [];
-    const maxParticles = 65;
-    let mouse = { x: -100, y: -100 };
-    let lastMouse = { x: -100, y: -100 };
+    // Characters commonly used in OpenAI Codex / Terminal art
+    const glyphs = ["_", "-", "-", ">", ">", "o", "x", "+", "~", "·"];
 
-    const handleMouseMove = (e: MouseEvent) => {
-      mouse.x = e.clientX;
-      mouse.y = e.clientY;
+    const initGrid = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
 
-      const dx = mouse.x - lastMouse.x;
-      const dy = mouse.y - lastMouse.y;
-      const dist = Math.hypot(dx, dy);
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      ctx.scale(dpr, dpr);
 
-      // Spawn subtle particles along the mouse movement path
-      if (dist > 3) {
-        const count = Math.min(Math.floor(dist / 5) + 1, 3);
-        for (let i = 0; i < count; i++) {
-          if (particles.length >= maxParticles) {
-            particles.shift();
-          }
-          const interpX = lastMouse.x + dx * (i / count);
-          const interpY = lastMouse.y + dy * (i / count);
+      cols = Math.ceil(w / charWidth);
+      rows = Math.ceil(h / charHeight);
 
-          particles.push({
-            x: interpX + (Math.random() - 0.5) * 4,
-            y: interpY + (Math.random() - 0.5) * 4,
-            vx: (Math.random() - 0.5) * 0.8 + dx * 0.05,
-            vy: (Math.random() - 0.5) * 0.8 + dy * 0.05,
-            size: Math.random() * 2.2 + 1.2,
-            alpha: 0.75,
-            // Subtle cool Solana purple/cyan/silver hues
-            hue: Math.random() > 0.5 ? 265 + Math.random() * 25 : 175 + Math.random() * 20,
-          });
-        }
-        lastMouse.x = mouse.x;
-        lastMouse.y = mouse.y;
+      grid = new Float32Array(cols * rows);
+      charIndices = new Uint8Array(cols * rows);
+
+      for (let i = 0; i < cols * rows; i++) {
+        grid[i] = 0;
+        charIndices[i] = Math.floor(Math.random() * glyphs.length);
       }
     };
 
-    window.addEventListener("mousemove", handleMouseMove, { passive: true });
+    initGrid();
 
-    const render = () => {
-      ctx.clearRect(0, 0, width, height);
+    let animId: number;
+    let lastX = -1000;
+    let lastY = -1000;
 
-      // Draw subtle glow connecting the most recent points if close
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i]!;
-        p.x += p.vx;
-        p.y += p.vy;
-        p.alpha *= 0.94;
-        p.size *= 0.97;
+    const onMouseMove = (e: MouseEvent) => {
+      const x = e.clientX;
+      const y = e.clientY;
 
-        if (p.alpha <= 0.02 || p.size <= 0.3) {
-          particles.splice(i, 1);
-          continue;
+      // Calculate grid coordinate
+      const currentCol = Math.floor(x / charWidth);
+      const currentRow = Math.floor(y / charHeight);
+
+      // Radius in grid cells
+      const radius = 4;
+      for (let r = -radius; r <= radius; r++) {
+        for (let c = -radius; c <= radius; c++) {
+          const col = currentCol + c;
+          const row = currentRow + r;
+
+          if (col >= 0 && col < cols && row >= 0 && row < rows) {
+            const dist = Math.hypot(c, r);
+            if (dist <= radius) {
+              const idx = row * cols + col;
+              // Strongest at center, falloff at edge
+              const intensity = (1 - dist / radius) * 0.95;
+              if (intensity > grid[idx]!) {
+                grid[idx] = intensity;
+                // Morph character randomly when energized
+                charIndices[idx] = Math.floor(Math.random() * glyphs.length);
+              }
+            }
+          }
         }
+      }
 
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fillStyle = `hsla(${p.hue}, 85%, 65%, ${p.alpha})`;
-        ctx.shadowColor = `hsla(${p.hue}, 85%, 65%, ${p.alpha * 0.8})`;
-        ctx.shadowBlur = 8;
-        ctx.fill();
-        ctx.restore();
+      lastX = x;
+      lastY = y;
+    };
+
+    window.addEventListener("mousemove", onMouseMove, { passive: true });
+    window.addEventListener("resize", initGrid);
+
+    let lastTime = performance.now();
+
+    const render = (now: number) => {
+      const delta = Math.min((now - lastTime) / 1000, 0.1);
+      lastTime = now;
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      ctx.clearRect(0, 0, w, h);
+      ctx.font = font;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      // Fade factor per second (fade out smoothly over ~1.2s)
+      const decay = Math.exp(-2.2 * delta);
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const idx = r * cols + c;
+          let val = grid[idx]!;
+
+          if (val > 0.01) {
+            val *= decay;
+            grid[idx] = val;
+
+            const char = glyphs[charIndices[idx]!]!;
+            const posX = c * charWidth + charWidth / 2;
+            const posY = r * charHeight + charHeight / 2;
+
+            // Opacity curve: crisp and clean
+            const alpha = Math.min(val * 0.85, 0.75);
+
+            // Subtle color tint (pure crisp white / faint cyan glow like OpenAI Codex)
+            ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+            ctx.fillText(char, posX, posY);
+          }
+        }
       }
 
       animId = requestAnimationFrame(render);
@@ -109,8 +145,8 @@ export function CursorTrail() {
     animId = requestAnimationFrame(render);
 
     return () => {
-      window.removeEventListener("resize", handleResize);
-      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("resize", initGrid);
       cancelAnimationFrame(animId);
     };
   }, []);
