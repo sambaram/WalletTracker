@@ -16,13 +16,9 @@ vi.mock("@/integrations/supabase/client", () => ({
 // Import the actual Route object from _authenticated/route
 import { Route } from "@/routes/_authenticated/route";
 
-describe("Authenticated Route Guard (_authenticated/route.tsx)", () => {
+describe("Authenticated Route Guard (_authenticated/route.tsx) — Security Hardening", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    supabaseMock.auth.getSession.mockResolvedValue({
-      data: { session: null },
-      error: null,
-    });
   });
 
   it("1. Redirects unauthenticated user (user is null) to /auth", async () => {
@@ -36,7 +32,7 @@ describe("Authenticated Route Guard (_authenticated/route.tsx)", () => {
 
     let thrownError: unknown;
     try {
-      await beforeLoad!({} as any);
+      await beforeLoad!({ location: { href: "/dashboard" } } as any);
     } catch (err) {
       thrownError = err;
     }
@@ -45,6 +41,7 @@ describe("Authenticated Route Guard (_authenticated/route.tsx)", () => {
     expect(isRedirect(thrownError)).toBe(true);
     expect((thrownError as any).options).toMatchObject({
       to: "/auth",
+      search: { redirect: "/dashboard" },
     });
   });
 
@@ -66,15 +63,14 @@ describe("Authenticated Route Guard (_authenticated/route.tsx)", () => {
     const beforeLoad = Route.options.beforeLoad;
     expect(beforeLoad).toBeDefined();
 
-    // Calling beforeLoad with authenticated user should complete cleanly without throwing redirect
-    await expect(beforeLoad!({} as any)).resolves.toBeUndefined();
+    await expect(beforeLoad!({ location: { href: "/dashboard" } } as any)).resolves.toBeUndefined();
     expect(supabaseMock.auth.getUser).toHaveBeenCalledTimes(1);
   });
 
-  it("3. Redirects safely to /auth when getUser() returns an authentication error with no user", async () => {
+  it("3. Redirects safely to /auth when getUser() returns an authentication error (SEC-01 Fail Closed)", async () => {
     supabaseMock.auth.getUser.mockResolvedValue({
       data: { user: null },
-      error: { message: "Invalid JWT token", status: 401 },
+      error: { message: "Invalid or expired JWT token", status: 401 },
     });
 
     const beforeLoad = Route.options.beforeLoad;
@@ -82,7 +78,7 @@ describe("Authenticated Route Guard (_authenticated/route.tsx)", () => {
 
     let thrownError: unknown;
     try {
-      await beforeLoad!({} as any);
+      await beforeLoad!({ location: { href: "/dashboard" } } as any);
     } catch (err) {
       thrownError = err;
     }
@@ -91,25 +87,41 @@ describe("Authenticated Route Guard (_authenticated/route.tsx)", () => {
     expect(isRedirect(thrownError)).toBe(true);
     expect((thrownError as any).options).toMatchObject({
       to: "/auth",
+      search: { redirect: "/dashboard" },
     });
   });
 
-  it("4. Configures ssr: false to prevent leaking authenticated markup in initial SSR HTML", () => {
-    expect(Route.options.ssr).toBe(false);
-  });
-
-  it("5. Allows access via fallback session when getUser() has transient network failure but session exists", async () => {
+  it("4. SEC-01 Regression: Does NOT trust unverified local session when getUser() fails", async () => {
+    // Attack scenario: User is banned or session revoked on server, but local storage has a stale session
     supabaseMock.auth.getUser.mockResolvedValue({
       data: { user: null },
-      error: { message: "Network timeout", status: 504 },
+      error: { message: "Session revoked", status: 401 },
     });
     supabaseMock.auth.getSession.mockResolvedValue({
-      data: { session: { user: { id: "u_fallback_1" } } },
+      data: { session: { user: { id: "stale-revoked-user" } } },
       error: null,
     });
 
     const beforeLoad = Route.options.beforeLoad;
-    await expect(beforeLoad!({} as any)).resolves.toBeUndefined();
-    expect(supabaseMock.auth.getSession).toHaveBeenCalled();
+
+    let thrownError: unknown;
+    try {
+      await beforeLoad!({ location: { href: "/dashboard" } } as any);
+    } catch (err) {
+      thrownError = err;
+    }
+
+    // Must fail closed and redirect to /auth despite local session existence!
+    expect(thrownError).toBeDefined();
+    expect(isRedirect(thrownError)).toBe(true);
+    expect((thrownError as any).options).toMatchObject({
+      to: "/auth",
+    });
+    // getSession must not even be used to bypass authentication
+    expect(supabaseMock.auth.getSession).not.toHaveBeenCalled();
+  });
+
+  it("5. Configures ssr: false to prevent leaking authenticated markup in initial SSR HTML", () => {
+    expect(Route.options.ssr).toBe(false);
   });
 });

@@ -46,8 +46,12 @@ function Dashboard() {
   const limit = useQuery({
     queryKey: ["limit"],
     queryFn: async () => {
-      const { data: u } = await supabase.auth.getUser();
-      const { data } = await supabase.rpc("user_wallet_limit", { _user: u.user!.id });
+      const { data: u, error } = await supabase.auth.getUser();
+      const userId = u?.user?.id;
+      if (error || !userId) {
+        return 3;
+      }
+      const { data } = await supabase.rpc("user_wallet_limit", { _user: userId });
       return data ?? 3;
     },
   });
