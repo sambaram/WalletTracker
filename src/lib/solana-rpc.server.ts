@@ -283,7 +283,7 @@ export async function callRpcWithRetry(
       if (
         attempt <= maxRetries &&
         error instanceof SolanaRpcError &&
-        (error.kind === "rate_limited" || error.kind === "network")
+        error.kind === "network"
       ) {
         const delay = 200 * Math.pow(2, attempt - 1) + Math.random() * 50;
         await new Promise((res) => setTimeout(res, delay));

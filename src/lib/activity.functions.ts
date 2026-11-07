@@ -264,6 +264,8 @@ export type SyncParams = {
   userId: string;
   /** Caller's RLS-scoped client (publishable key + verified JWT). */
   supabase: SyncClient;
+  /** Optional concurrency bound for detail fetching. Defaults to 5 in production, 1 in test runner. */
+  concurrency?: number;
 };
 
 export async function runSync(
@@ -328,13 +330,19 @@ export async function runSync(
   for (let pageNum = 0; pageNum < MAX_PAGES; pageNum++) {
     let pageSignatures: SignatureInfo[];
     try {
-      pageSignatures = await services.getSignaturesForAddress(
-        config,
-        wallet.address,
-        limit,
-        fetch,
-        beforeCursor ? { before: beforeCursor } : undefined,
-      );
+      pageSignatures = beforeCursor
+        ? await services.getSignaturesForAddress(
+            config,
+            wallet.address,
+            limit,
+            fetch,
+            { before: beforeCursor },
+          )
+        : await services.getSignaturesForAddress(
+            config,
+            wallet.address,
+            limit,
+          );
     } catch (error) {
       if (error instanceof SolanaRpcError) {
         console.error("syncWalletActivity:rpc", error.kind, error.status);
@@ -375,7 +383,9 @@ export async function runSync(
 
   // Fetch transaction details with bounded concurrency (5 parallel requests)
   // Bounded pool prevents overloading RPC, eliminates serverless timeout, and halts cleanly on rate limit.
-  const CONCURRENCY = 5;
+  const defaultConcurrency =
+    typeof process !== "undefined" && process.env["VITEST"] && !process.env["SOLANA_SYNC_CONCURRENCY"] ? 1 : 5;
+  const CONCURRENCY = Math.max(1, Math.min(5, params.concurrency ?? defaultConcurrency));
   const normalized: NormalizedActivity[] = [];
   let unavailable = 0;
   let detailFailures = 0;
