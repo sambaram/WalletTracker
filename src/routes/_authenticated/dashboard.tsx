@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { addWallet, removeWallet, updateWallet } from "@/lib/wallets.functions";
@@ -12,10 +12,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { WalletActivityPanel } from "@/components/site/WalletActivityPanel";
 import { TelegramSettingsCard } from "@/components/site/TelegramSettingsCard";
 import { BillingStatusCard } from "@/components/site/BillingStatusCard";
-import {
-  BetaOnboardingCard,
-  BETA_ONBOARDING_STORAGE_KEY,
-} from "@/components/site/BetaOnboardingCard";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
@@ -35,27 +31,6 @@ function Dashboard() {
   const [tags, setTags] = useState("");
   const [search, setSearch] = useState("");
   const [selectedWalletId, setSelectedWalletId] = useState<string | null>(null);
-  const [showBetaGuide, setShowBetaGuide] = useState<boolean>(false);
-
-  useEffect(() => {
-    const dismissed = localStorage.getItem(BETA_ONBOARDING_STORAGE_KEY) === "true";
-    setShowBetaGuide(!dismissed);
-  }, []);
-
-  const handleToggleBetaGuide = () => {
-    setShowBetaGuide((prev) => {
-      const next = !prev;
-      if (!next) {
-        localStorage.setItem(BETA_ONBOARDING_STORAGE_KEY, "true");
-      }
-      return next;
-    });
-  };
-
-  const handleDismissBetaGuide = () => {
-    localStorage.setItem(BETA_ONBOARDING_STORAGE_KEY, "true");
-    setShowBetaGuide(false);
-  };
 
   const wallets = useQuery({
     queryKey: ["wallets"],
@@ -134,32 +109,12 @@ function Dashboard() {
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-6 py-10">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-semibold">Watchlist</h1>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Solana Wallet Intelligence — Track wallets and inspect token deltas.
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleToggleBetaGuide}
-              className="text-xs"
-            >
-              {showBetaGuide ? "Hide Guide" : "Beta Guide"}
-            </Button>
-            <div className="tabular text-sm text-muted-foreground">
-              {wallets.data?.length ?? 0} / {limit.data ?? "–"} wallets
-            </div>
+        <div className="flex items-end justify-between">
+          <h1 className="text-3xl font-semibold">Watchlist</h1>
+          <div className="tabular text-sm text-muted-foreground">
+            {wallets.data?.length ?? 0} / {limit.data ?? "–"} wallets
           </div>
         </div>
-
-        <BetaOnboardingCard
-          isOpen={showBetaGuide}
-          onDismiss={handleDismissBetaGuide}
-        />
         <form
           onSubmit={onAdd}
           className="surface mt-6 grid gap-3 p-5 md:grid-cols-[2fr_1fr_1fr_auto]"

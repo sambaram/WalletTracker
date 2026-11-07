@@ -28,25 +28,9 @@ const metrics = ["Number of classifiable trades", "Observation history", "Estima
 function Page() {
   return (
     <MarketingLayout>
-      <PageIntro eyebrow="Smart Money Discovery (Roadmap Preview)" title="Skill is a claim. We look for evidence.">
-        CADELYT ranks wallets only on what can be verified on-chain. Automated clustering and discovery are currently in development for Q1 2027.
+      <PageIntro eyebrow="Smart Money Discovery" title="Skill is a claim. We look for evidence.">
+        CADELYT ranks wallets only on what can be verified on-chain, and tells you how sure it is.
       </PageIntro>
-
-      {/* Closed Beta Status Notice */}
-      <div className="mx-auto max-w-4xl px-6 pb-6">
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 text-sm text-amber-500">
-          <div className="flex items-center gap-2 font-semibold">
-            <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs uppercase tracking-wider">
-              Roadmap Feature
-            </span>
-            <span>Smart Money Discovery Engine is in active development</span>
-          </div>
-          <p className="mt-2 text-xs text-muted-foreground">
-            The current CADELYT Closed Beta focuses on core single-wallet monitoring, on-chain transaction ingestion, and in-app activity inspection (Telegram alert integration requires bot setup). Automated smart-money discovery algorithms and leaderboards will roll out to Pro accounts in Q1 2027.
-          </p>
-        </div>
-      </div>
-
       <section className="bg-ink text-ink-foreground">
         <div className="mx-auto grid max-w-7xl gap-14 px-6 py-24 md:grid-cols-2">
           <Reveal>

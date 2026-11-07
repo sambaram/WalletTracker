@@ -9,10 +9,10 @@ import { Reveal } from "@/components/site/Reveal";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "CADELYT — Solana Wallet Intelligence" },
-      { name: "description", content: "Track wallets. Decode the chain. Solana wallet intelligence, on-chain activity ingestion, and token balance deltas." },
-      { property: "og:title", content: "CADELYT — Solana Wallet Intelligence" },
-      { property: "og:description", content: "Track wallets. Decode the chain. Public Solana wallet tracking, transaction decoding, and token balance deltas." },
+      { title: "CADELYT — See the wallets moving Solana" },
+      { name: "description", content: "Track Solana wallets, investigate on-chain behavior, and get alerts when the wallets you follow make a move." },
+      { property: "og:title", content: "CADELYT — See the wallets moving Solana" },
+      { property: "og:description", content: "Solana wallet tracking, smart money research and transaction alerts." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -22,7 +22,7 @@ export const Route = createFileRoute("/")({
 
 const capabilities = [
   ["Wallet tracking", "Add any public Solana address, label it, tag it, and keep a clean watchlist."],
-  ["Smart money analytics (Roadmap)", "Sample-size aware metrics and methodology in development for post-beta rollout."],
+  ["Smart money analytics", "Sample-size aware metrics with a transparent, documented methodology."],
   ["Transaction alerts", "In-app notifications for new qualifying activity, with optional Telegram."],
   ["Token intelligence", "See which tokens a wallet touches, classified from token-flow evidence."],
   ["Historical activity", "Browse prior transactions with explorer links and classification confidence."],
@@ -40,12 +40,9 @@ function Home() {
     <MarketingLayout>
       <section className="mx-auto max-w-7xl px-6 pb-20 pt-20 md:pt-28">
         <div className="mx-auto max-w-4xl text-center">
-          <div className="rise mb-4 inline-flex items-center rounded-full border bg-secondary/50 px-3 py-1 text-xs font-medium tracking-wide text-muted-foreground">
-            Solana Wallet Intelligence
-          </div>
-          <h1 className="display rise">Track wallets. Decode the chain.</h1>
+          <h1 className="display rise">See the wallets moving Solana.</h1>
           <p className="rise mx-auto mt-7 max-w-xl text-lg text-muted-foreground" style={{ animationDelay: "100ms" }}>
-            Monitor public Solana wallets, inspect on-chain activity, and decode net token balance deltas — with zero keys or seed phrases required.
+            Track on-chain activity, investigate wallet behavior, and receive alerts when the wallets you follow make a move.
           </p>
           <div className="rise mt-10 flex justify-center gap-3" style={{ animationDelay: "200ms" }}>
             <Button asChild size="lg" className="press"><Link to="/auth" search={{ mode: "signup" }}>Start Tracking</Link></Button>

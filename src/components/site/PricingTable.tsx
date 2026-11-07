@@ -23,50 +23,48 @@ export const PRICING_PLANS: PlanItem[] = [
     price: "$0",
     period: "/ month",
     features: [
-      "Up to 3 tracked Solana wallets",
-      "Manual on-chain activity refresh",
-      "Transaction & token flow inspection",
-      "In-app activity history",
+      "3 tracked wallets",
+      "Basic wallet activity",
+      "Limited history",
+      "No Telegram alerts",
     ],
-    cta: "Start Free",
+    cta: "Start free",
     ctaLink: "/auth?mode=signup",
     ctaVariant: "outline",
   },
   {
     id: "pro",
-    name: "Pro Pilot",
-    price: "0.05 SOL",
-    period: "/ 30 days (~$10)",
-    badge: "Beta Pilot",
+    name: "Pro",
+    price: "$29",
+    period: "/ month",
+    badge: "Recommended",
     popular: true,
     features: [
-      "Up to 25 tracked Solana wallets",
-      "On-demand & scheduled batch activity syncing",
-      "Telegram alert notifications (Setup required in beta)",
-      "Full token balance delta parsing",
-      "Direct on-chain SOL settlement",
-      "Priority beta founder support",
+      "50 tracked wallets",
+      "Smart-money monitoring",
+      "Real-time or near-real-time alerts*",
+      "Telegram notifications",
+      "30-day activity history",
     ],
-    cta: "Join Pro Pilot",
+    cta: "Get Pro",
     ctaLink: "/auth?mode=signup",
     ctaVariant: "default",
   },
   {
     id: "advanced",
     name: "Advanced",
-    price: "In Development",
-    period: "Q1 2027 Roadmap",
-    badge: "Post-Beta",
-    popular: false,
+    price: "$99",
+    period: "/ month",
     features: [
-      "Up to 250 tracked Solana wallets",
-      "Automated smart-money leaderboards",
-      "Custom multi-condition alert filters",
-      "Automated whale wallet tracking",
-      "Developer API access",
+      "250 tracked wallets",
+      "Advanced wallet analytics",
+      "Custom alert filters",
+      "Priority monitoring",
+      "90-day activity history",
+      "API access*",
     ],
-    cta: "Planned for Q1 2027",
-    ctaLink: "#",
+    cta: "Get Advanced",
+    ctaLink: "/auth?mode=signup",
     ctaVariant: "outline",
   },
   {
@@ -74,16 +72,15 @@ export const PRICING_PLANS: PlanItem[] = [
     name: "Enterprise",
     price: "Custom",
     period: "",
-    badge: "Roadmap",
-    popular: false,
     features: [
-      "Custom wallet volume & retention",
-      "Dedicated RPC nodes & priority SLA",
-      "Direct institutional API feeds",
-      "Multi-seat team access",
-      "Custom contract & invoice billing",
+      "Custom wallet limits",
+      "API integrations",
+      "Team access",
+      "Custom monitoring infrastructure",
+      "Dedicated support",
+      "Custom SLA",
     ],
-    cta: "Contact Team",
+    cta: "Contact us",
     ctaLink: "mailto:support@cadelyt.com",
     ctaVariant: "outline",
   },
@@ -132,11 +129,7 @@ export function PricingTable() {
             </div>
 
             <div className="mt-8">
-              {plan.ctaLink === "#" ? (
-                <Button variant="outline" disabled className="w-full cursor-not-allowed opacity-60">
-                  {plan.cta}
-                </Button>
-              ) : plan.ctaLink.startsWith("mailto:") ? (
+              {plan.ctaLink.startsWith("mailto:") ? (
                 <Button asChild variant={plan.ctaVariant || "outline"} className="w-full">
                   <a href={plan.ctaLink}>{plan.cta}</a>
                 </Button>
