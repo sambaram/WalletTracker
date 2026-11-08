@@ -54,11 +54,13 @@ Options:
   --help, -h                   Print this help message.
 
 Production Backup Attestation Options (Required when --environment=production --apply):
-  --backup-type <PITR|LOGICAL> Type of verified backup (PITR or LOGICAL)
-  --recovery-time <time>       PITR earliest recovery time or logical snapshot timestamp (ISO 8601 or text)
+  --backup-type <PITR|LOGICAL|DAILY> Type of verified backup (PITR, LOGICAL, or DAILY)
+  --recovery-time <time>       PITR earliest recovery time, logical snapshot timestamp, or daily backup completion timestamp
   --operator <name>            Operator identity attesting backup readiness
   --ticket <ref>               Change management ticket reference (e.g. CADELYT-PROD-MIGRATE-001)
   --attested-at <timestamp>    Attestation timestamp in ms (default: Date.now())
+  --backup-status <status>     (Optional for DAILY) Backup status (e.g. COMPLETED)
+  --evidence-source <source>   (Optional) Evidence source (e.g. SUPABASE_DASHBOARD)
 
 Staging Environment Allow-List Configuration:
   CADELYT_STAGING_ALLOWED_HOSTS       Comma-separated host:port or host allow-list (e.g. "db.zafbemoqtnhtbccubfgu.supabase.co:5432")
@@ -212,6 +214,8 @@ async function main() {
   let operatorArg: string | undefined;
   let ticketArg: string | undefined;
   let attestedAtArg: number | undefined;
+  let backupStatusArg: string | undefined;
+  let evidenceSourceArg: string | undefined;
 
   for (let i = 0; i < argv.length; i++) {
     const val = argv[i + 1];
@@ -250,6 +254,12 @@ async function main() {
     } else if (argv[i] === "--attested-at" && val) {
       attestedAtArg = parseInt(val, 10);
       i++;
+    } else if (argv[i] === "--backup-status" && val) {
+      backupStatusArg = val;
+      i++;
+    } else if (argv[i] === "--evidence-source" && val) {
+      evidenceSourceArg = val;
+      i++;
     }
   }
 
@@ -274,6 +284,8 @@ async function main() {
         (process.env.CADELYT_PRODUCTION_ATTESTED_AT
           ? parseInt(process.env.CADELYT_PRODUCTION_ATTESTED_AT, 10)
           : Date.now()),
+      backupStatus: backupStatusArg ?? process.env.CADELYT_PRODUCTION_BACKUP_STATUS,
+      evidenceSource: evidenceSourceArg ?? process.env.CADELYT_PRODUCTION_EVIDENCE_SOURCE,
     };
 
     const attestationValidation = validateBackupAttestation(backupAttestation);

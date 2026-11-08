@@ -44,11 +44,13 @@ export interface TargetDatabaseIdentity {
 
 export interface BackupAttestation {
   projectRef: string;
-  backupType: "PITR" | "LOGICAL";
+  backupType: "PITR" | "LOGICAL" | "DAILY";
   recoveryWindowOrSnapshotTime: string;
   operatorIdentity: string;
   changeTicket: string;
   attestedAt: number; // Unix timestamp in milliseconds
+  backupStatus?: string | undefined;
+  evidenceSource?: string | undefined;
 }
 
 export interface TargetAllowListConfig {
@@ -372,7 +374,24 @@ export function validatePreConnectionTarget(
  * 4. operatorIdentity and changeTicket are non-empty strings
  * 5. Attestation timestamp is within the maximum freshness window (60 minutes).
  */
+/**
+ * Maximum permitted age of the attestation itself (operator sign-off freshness: 60 minutes).
+ */
 export const MAX_BACKUP_ATTESTATION_AGE_MS = 60 * 60 * 1000; // 60 minutes
+
+/**
+ * Maximum permitted age of a Supabase Pro scheduled daily physical backup (36 hours).
+ * This accommodates the 24-hour daily backup interval plus a 12-hour operational window.
+ */
+export const MAX_DAILY_BACKUP_AGE_MS = 36 * 60 * 60 * 1000; // 36 hours
+
+/**
+ * Permitted authoritative evidence sources for DAILY backup attestations.
+ */
+export const PERMITTED_DAILY_EVIDENCE_SOURCES = [
+  "SUPABASE_DASHBOARD",
+  "SUPABASE_MANAGEMENT_API",
+] as const;
 
 export function validateBackupAttestation(
   attestation?: BackupAttestation,
@@ -393,10 +412,14 @@ export function validateBackupAttestation(
     };
   }
 
-  if (attestation.backupType !== "PITR" && attestation.backupType !== "LOGICAL") {
+  if (
+    attestation.backupType !== "PITR" &&
+    attestation.backupType !== "LOGICAL" &&
+    attestation.backupType !== "DAILY"
+  ) {
     return {
       valid: false,
-      reason: `Invalid backupType '${attestation.backupType}'. Must be 'PITR' or 'LOGICAL'.`,
+      reason: `Invalid backupType '${attestation.backupType}'. Must be 'PITR', 'LOGICAL', or 'DAILY'.`,
     };
   }
 
@@ -408,6 +431,94 @@ export function validateBackupAttestation(
       valid: false,
       reason: "Backup attestation requires a valid non-empty recoveryWindowOrSnapshotTime.",
     };
+  }
+
+  // Hardened validation specific to DAILY backup type
+  if (attestation.backupType === "DAILY") {
+    // 1. backupStatus MUST be explicitly provided
+    if (!attestation.backupStatus || attestation.backupStatus.trim() === "") {
+      return {
+        valid: false,
+        reason: "DAILY backup attestation requires backupStatus to be explicitly provided.",
+      };
+    }
+
+    // 2. backupStatus MUST equal COMPLETED (case-insensitive)
+    if (attestation.backupStatus.trim().toUpperCase() !== "COMPLETED") {
+      return {
+        valid: false,
+        reason: `DAILY backup attestation requires backupStatus to be 'COMPLETED' (got '${attestation.backupStatus}').`,
+      };
+    }
+
+    // 3. evidenceSource MUST be explicitly provided
+    if (!attestation.evidenceSource || attestation.evidenceSource.trim() === "") {
+      return {
+        valid: false,
+        reason: "DAILY backup attestation requires evidenceSource to be explicitly provided.",
+      };
+    }
+
+    // 4. evidenceSource must identify a permitted authoritative source
+    const normalizedSource = attestation.evidenceSource.trim().toUpperCase();
+    if (
+      !PERMITTED_DAILY_EVIDENCE_SOURCES.includes(
+        normalizedSource as (typeof PERMITTED_DAILY_EVIDENCE_SOURCES)[number],
+      )
+    ) {
+      return {
+        valid: false,
+        reason: `DAILY backup attestation evidenceSource '${attestation.evidenceSource}' is not permitted. Permitted sources: ${PERMITTED_DAILY_EVIDENCE_SOURCES.join(", ")}.`,
+      };
+    }
+
+    // 5. recoveryWindowOrSnapshotTime MUST be a valid ISO-8601 timestamp
+    const rawTime = attestation.recoveryWindowOrSnapshotTime.trim();
+    const iso8601Regex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
+    if (!iso8601Regex.test(rawTime)) {
+      return {
+        valid: false,
+        reason: `DAILY backup attestation recoveryWindowOrSnapshotTime must be a valid ISO-8601 timestamp (e.g. '2026-11-08T07:45:00Z'), got '${rawTime}'.`,
+      };
+    }
+
+    const backupDate = new Date(rawTime);
+    const backupTimestampMs = backupDate.getTime();
+    if (Number.isNaN(backupTimestampMs)) {
+      return {
+        valid: false,
+        reason: `DAILY backup attestation timestamp '${rawTime}' is an invalid date.`,
+      };
+    }
+
+    // 6. Reject future timestamps
+    if (backupTimestampMs > currentTimeMs + 60000) {
+      return {
+        valid: false,
+        reason: `DAILY backup completion timestamp cannot be in the future (got '${rawTime}').`,
+      };
+    }
+
+    // 7. Enforce explicit backup freshness policy (36 hours)
+    const backupAgeMs = currentTimeMs - backupTimestampMs;
+    if (backupAgeMs > MAX_DAILY_BACKUP_AGE_MS) {
+      return {
+        valid: false,
+        reason: `DAILY backup is stale: completed ${Math.round(backupAgeMs / (3600 * 1000))} hours ago (maximum allowed age: 36 hours).`,
+      };
+    }
+
+    // 8. Require backup timestamp to precede attestation timestamp
+    if (
+      typeof attestation.attestedAt === "number" &&
+      !Number.isNaN(attestation.attestedAt) &&
+      backupTimestampMs > attestation.attestedAt
+    ) {
+      return {
+        valid: false,
+        reason: "DAILY backup completion timestamp must precede the attestation timestamp.",
+      };
+    }
   }
 
   if (!attestation.operatorIdentity || attestation.operatorIdentity.trim() === "") {

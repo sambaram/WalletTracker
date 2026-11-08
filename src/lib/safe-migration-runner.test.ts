@@ -574,6 +574,191 @@ describe("safe-migration-runner unit logic", () => {
         expect(res.valid).toBe(true);
       });
 
+      describe("DAILY backup attestation hardening", () => {
+        const now = Date.now();
+        const validDailyAttestation: BackupAttestation = {
+          projectRef: EXPECTED_PRODUCTION_PROJECT_REF,
+          backupType: "DAILY",
+          recoveryWindowOrSnapshotTime: new Date(now - 2 * 60 * 60 * 1000).toISOString(), // 2h ago
+          operatorIdentity: "infra-operator-alice",
+          changeTicket: "CADELYT-PROD-MIGRATE-001",
+          attestedAt: now - 5 * 60 * 1000, // 5m ago
+          backupStatus: "COMPLETED",
+          evidenceSource: "SUPABASE_DASHBOARD",
+        };
+
+        it("passes valid completed DAILY backup", () => {
+          const res = validateBackupAttestation(validDailyAttestation, now);
+          expect(res.valid).toBe(true);
+        });
+
+        it("passes valid completed DAILY backup with lowercase completed and SUPABASE_MANAGEMENT_API source", () => {
+          const res = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              backupStatus: "completed",
+              evidenceSource: "supabase_management_api",
+            },
+            now,
+          );
+          expect(res.valid).toBe(true);
+        });
+
+        it("fails closed when DAILY backupStatus is missing", () => {
+          const res = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              backupStatus: undefined,
+            },
+            now,
+          );
+          expect(res.valid).toBe(false);
+          expect(res.reason).toContain("requires backupStatus to be explicitly provided");
+
+          const emptyRes = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              backupStatus: "   ",
+            },
+            now,
+          );
+          expect(emptyRes.valid).toBe(false);
+          expect(emptyRes.reason).toContain("requires backupStatus to be explicitly provided");
+        });
+
+        it("fails closed when DAILY backupStatus is FAILED", () => {
+          const res = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              backupStatus: "FAILED",
+            },
+            now,
+          );
+          expect(res.valid).toBe(false);
+          expect(res.reason).toContain("requires backupStatus to be 'COMPLETED'");
+        });
+
+        it("fails closed when DAILY backupStatus is IN_PROGRESS", () => {
+          const res = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              backupStatus: "IN_PROGRESS",
+            },
+            now,
+          );
+          expect(res.valid).toBe(false);
+          expect(res.reason).toContain("requires backupStatus to be 'COMPLETED'");
+        });
+
+        it("fails closed when DAILY evidenceSource is missing", () => {
+          const res = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              evidenceSource: undefined,
+            },
+            now,
+          );
+          expect(res.valid).toBe(false);
+          expect(res.reason).toContain("requires evidenceSource to be explicitly provided");
+
+          const emptyRes = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              evidenceSource: "  ",
+            },
+            now,
+          );
+          expect(emptyRes.valid).toBe(false);
+          expect(emptyRes.reason).toContain("requires evidenceSource to be explicitly provided");
+        });
+
+        it("fails closed when DAILY evidenceSource is unsupported", () => {
+          const res = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              evidenceSource: "EXTERNAL_BLOG_POST",
+            },
+            now,
+          );
+          expect(res.valid).toBe(false);
+          expect(res.reason).toContain("evidenceSource 'EXTERNAL_BLOG_POST' is not permitted");
+        });
+
+        it("fails closed when DAILY timestamp is invalid or PREFLIGHT-CHECK", () => {
+          const preflightRes = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              recoveryWindowOrSnapshotTime: "PREFLIGHT-CHECK",
+            },
+            now,
+          );
+          expect(preflightRes.valid).toBe(false);
+          expect(preflightRes.reason).toContain("must be a valid ISO-8601 timestamp");
+
+          const arbitraryRes = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              recoveryWindowOrSnapshotTime: "yesterday-morning",
+            },
+            now,
+          );
+          expect(arbitraryRes.valid).toBe(false);
+          expect(arbitraryRes.reason).toContain("must be a valid ISO-8601 timestamp");
+        });
+
+        it("fails closed when DAILY timestamp is in the future", () => {
+          const futureRes = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              recoveryWindowOrSnapshotTime: new Date(now + 2 * 60 * 60 * 1000).toISOString(),
+              attestedAt: now + 3 * 60 * 60 * 1000,
+            },
+            now,
+          );
+          expect(futureRes.valid).toBe(false);
+          expect(futureRes.reason).toContain("completion timestamp cannot be in the future");
+        });
+
+        it("fails closed when DAILY backup is stale (> 36 hours old)", () => {
+          const staleBackupTime = new Date(now - 40 * 60 * 60 * 1000).toISOString(); // 40h ago
+          const staleRes = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              recoveryWindowOrSnapshotTime: staleBackupTime,
+              attestedAt: now - 10 * 60 * 1000,
+            },
+            now,
+          );
+          expect(staleRes.valid).toBe(false);
+          expect(staleRes.reason).toContain("DAILY backup is stale");
+        });
+
+        it("fails closed when DAILY backup timestamp is after attestation timestamp", () => {
+          const invalidSequenceRes = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              recoveryWindowOrSnapshotTime: new Date(now - 5 * 60 * 1000).toISOString(), // 5m ago
+              attestedAt: now - 10 * 60 * 1000, // 10m ago (before backup was supposedly taken)
+            },
+            now,
+          );
+          expect(invalidSequenceRes.valid).toBe(false);
+          expect(invalidSequenceRes.reason).toContain("must precede the attestation timestamp");
+        });
+
+        it("fails closed when DAILY projectRef does not match production", () => {
+          const wrongProjectRes = validateBackupAttestation(
+            {
+              ...validDailyAttestation,
+              projectRef: "staging-project-ref",
+            },
+            now,
+          );
+          expect(wrongProjectRes.valid).toBe(false);
+          expect(wrongProjectRes.reason).toContain("projectRef mismatch");
+        });
+      });
+
       it("fails closed when attestation is omitted", () => {
         const res = validateBackupAttestation(undefined);
         expect(res.valid).toBe(false);
