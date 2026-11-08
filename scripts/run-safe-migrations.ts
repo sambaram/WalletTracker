@@ -21,6 +21,8 @@
  */
 
 import readline from "node:readline";
+import fs from "node:fs";
+import crypto from "node:crypto";
 import postgres from "postgres";
 import {
   executeMigrations,
@@ -216,6 +218,11 @@ async function main() {
   let attestedAtArg: number | undefined;
   let backupStatusArg: string | undefined;
   let evidenceSourceArg: string | undefined;
+  let artifactPathArg: string | undefined;
+  let artifactSha256Arg: string | undefined;
+  let dumpVersionArg: string | undefined;
+  let restoreTestStatusArg: string | undefined;
+  let restoreTestTimeArg: string | undefined;
 
   for (let i = 0; i < argv.length; i++) {
     const val = argv[i + 1];
@@ -260,6 +267,21 @@ async function main() {
     } else if (argv[i] === "--evidence-source" && val) {
       evidenceSourceArg = val;
       i++;
+    } else if (argv[i] === "--artifact-path" && val) {
+      artifactPathArg = val;
+      i++;
+    } else if (argv[i] === "--artifact-sha256" && val) {
+      artifactSha256Arg = val;
+      i++;
+    } else if (argv[i] === "--dump-version" && val) {
+      dumpVersionArg = val;
+      i++;
+    } else if (argv[i] === "--restore-test-status" && val) {
+      restoreTestStatusArg = val;
+      i++;
+    } else if (argv[i] === "--restore-test-time" && val) {
+      restoreTestTimeArg = val;
+      i++;
     }
   }
 
@@ -271,10 +293,50 @@ async function main() {
 
   let backupAttestation: BackupAttestation | undefined;
   if (environment === "production") {
+    const resolvedBackupType = (backupTypeArg ?? process.env.CADELYT_PRODUCTION_BACKUP_TYPE) as any;
+
+    let computedSha256: string | undefined;
+    let computedSizeBytes: number | undefined;
+
+    if (resolvedBackupType === "LOGICAL") {
+      const resolvedArtifactPath = artifactPathArg ?? process.env.CADELYT_PRODUCTION_BACKUP_ARTIFACT_PATH;
+      if (resolvedArtifactPath) {
+        if (!fs.existsSync(resolvedArtifactPath)) {
+          console.error(
+            `\n[FATAL] Production LOGICAL backup artifact not found at '${resolvedArtifactPath}'.`,
+          );
+          process.exit(1);
+        }
+        const stats = fs.statSync(resolvedArtifactPath);
+        if (stats.size <= 0) {
+          console.error(
+            `\n[FATAL] Production LOGICAL backup artifact is empty (${stats.size} bytes).`,
+          );
+          process.exit(1);
+        }
+        computedSizeBytes = stats.size;
+        const fileBuffer = fs.readFileSync(resolvedArtifactPath);
+        computedSha256 = crypto.createHash("sha256").update(fileBuffer).digest("hex");
+
+        const expectedSha = artifactSha256Arg ?? process.env.CADELYT_PRODUCTION_BACKUP_SHA256;
+        if (expectedSha && expectedSha.trim().toLowerCase() !== computedSha256.toLowerCase()) {
+          console.error(
+            `\n[FATAL] Artifact SHA-256 mismatch:\n  Expected: ${expectedSha}\n  Computed: ${computedSha256}`,
+          );
+          process.exit(1);
+        }
+      } else {
+        console.error(
+          "\n[FATAL] Production LOGICAL backup attestation requires --artifact-path (or CADELYT_PRODUCTION_BACKUP_ARTIFACT_PATH) to verify file existence, compute SHA-256 digest, and calculate file size.",
+        );
+        process.exit(1);
+      }
+    }
+
     // Check backup attestation
     backupAttestation = {
       projectRef: EXPECTED_PRODUCTION_PROJECT_REF,
-      backupType: (backupTypeArg ?? process.env.CADELYT_PRODUCTION_BACKUP_TYPE) as any,
+      backupType: resolvedBackupType,
       recoveryWindowOrSnapshotTime:
         recoveryTimeArg ?? process.env.CADELYT_PRODUCTION_RECOVERY_TIME ?? "",
       operatorIdentity: operatorArg ?? process.env.CADELYT_PRODUCTION_OPERATOR ?? "",
@@ -286,6 +348,11 @@ async function main() {
           : Date.now()),
       backupStatus: backupStatusArg ?? process.env.CADELYT_PRODUCTION_BACKUP_STATUS,
       evidenceSource: evidenceSourceArg ?? process.env.CADELYT_PRODUCTION_EVIDENCE_SOURCE,
+      artifactSha256: computedSha256 ?? artifactSha256Arg ?? process.env.CADELYT_PRODUCTION_BACKUP_SHA256,
+      artifactSizeBytes: computedSizeBytes,
+      dumpVersion: dumpVersionArg ?? process.env.CADELYT_PRODUCTION_BACKUP_DUMP_VERSION,
+      restoreTestStatus: restoreTestStatusArg ?? process.env.CADELYT_PRODUCTION_RESTORE_TEST_STATUS,
+      restoreTestTimestamp: restoreTestTimeArg ?? process.env.CADELYT_PRODUCTION_RESTORE_TEST_TIME,
     };
 
     const attestationValidation = validateBackupAttestation(backupAttestation);

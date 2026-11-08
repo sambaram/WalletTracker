@@ -566,12 +566,225 @@ describe("safe-migration-runner unit logic", () => {
         expect(res.valid).toBe(true);
       });
 
-      it("passes valid fresh LOGICAL backup attestation", () => {
-        const res = validateBackupAttestation({
-          ...validBackupAttestation,
+      describe("LOGICAL backup attestation hardening", () => {
+        const now = Date.now();
+        const validLogicalAttestation: BackupAttestation = {
+          projectRef: EXPECTED_PRODUCTION_PROJECT_REF,
           backupType: "LOGICAL",
+          recoveryWindowOrSnapshotTime: new Date(now - 30 * 60 * 1000).toISOString(), // 30m ago
+          operatorIdentity: "infra-operator-alice",
+          changeTicket: "CADELYT-LAUNCH-001",
+          attestedAt: now - 5 * 60 * 1000, // 5m ago
+          backupStatus: "COMPLETED",
+          evidenceSource: "LOCAL_PG_DUMP",
+          artifactSha256: "da379ffac7f706543d2c663d2290374c29888d55c4bafd82d0d85b4d7a28f08d",
+          artifactSizeBytes: 40960,
+          dumpVersion: "17.11",
+          restoreTestStatus: "PASSED",
+          restoreTestTimestamp: new Date(now - 15 * 60 * 1000).toISOString(), // 15m ago
+        };
+
+        it("passes valid complete LOGICAL backup attestation", () => {
+          const res = validateBackupAttestation(validLogicalAttestation, now);
+          expect(res.valid).toBe(true);
         });
-        expect(res.valid).toBe(true);
+
+        it("passes with alternate permitted sources (SUPABASE_CLI_EXPORT, ENCRYPTED_LOGICAL_ARCHIVE)", () => {
+          const res1 = validateBackupAttestation(
+            { ...validLogicalAttestation, evidenceSource: "SUPABASE_CLI_EXPORT" },
+            now,
+          );
+          expect(res1.valid).toBe(true);
+
+          const res2 = validateBackupAttestation(
+            { ...validLogicalAttestation, evidenceSource: "ENCRYPTED_LOGICAL_ARCHIVE" },
+            now,
+          );
+          expect(res2.valid).toBe(true);
+        });
+
+        it("fails closed when LOGICAL backupStatus is missing or invalid", () => {
+          const missingRes = validateBackupAttestation(
+            { ...validLogicalAttestation, backupStatus: undefined },
+            now,
+          );
+          expect(missingRes.valid).toBe(false);
+          expect(missingRes.reason).toContain("requires backupStatus to be explicitly provided");
+
+          const failedRes = validateBackupAttestation(
+            { ...validLogicalAttestation, backupStatus: "FAILED" },
+            now,
+          );
+          expect(failedRes.valid).toBe(false);
+          expect(failedRes.reason).toContain("requires backupStatus to be 'COMPLETED'");
+        });
+
+        it("fails closed when LOGICAL evidenceSource is missing or unpermitted", () => {
+          const missingRes = validateBackupAttestation(
+            { ...validLogicalAttestation, evidenceSource: undefined },
+            now,
+          );
+          expect(missingRes.valid).toBe(false);
+          expect(missingRes.reason).toContain("requires evidenceSource to be explicitly provided");
+
+          const unpermittedRes = validateBackupAttestation(
+            { ...validLogicalAttestation, evidenceSource: "UNVERIFIED_S3_BUCKET" },
+            now,
+          );
+          expect(unpermittedRes.valid).toBe(false);
+          expect(unpermittedRes.reason).toContain("evidenceSource 'UNVERIFIED_S3_BUCKET' is not permitted");
+        });
+
+        it("fails closed when LOGICAL timestamp is invalid or PREFLIGHT-CHECK", () => {
+          const preflightRes = validateBackupAttestation(
+            { ...validLogicalAttestation, recoveryWindowOrSnapshotTime: "PREFLIGHT-CHECK" },
+            now,
+          );
+          expect(preflightRes.valid).toBe(false);
+          expect(preflightRes.reason).toContain("must be a valid ISO-8601 timestamp");
+        });
+
+        it("fails closed when LOGICAL timestamp is in the future", () => {
+          const futureRes = validateBackupAttestation(
+            {
+              ...validLogicalAttestation,
+              recoveryWindowOrSnapshotTime: new Date(now + 2 * 60 * 60 * 1000).toISOString(),
+              attestedAt: now + 3 * 60 * 60 * 1000,
+            },
+            now,
+          );
+          expect(futureRes.valid).toBe(false);
+          expect(futureRes.reason).toContain("completion timestamp cannot be in the future");
+        });
+
+        it("fails closed when LOGICAL backup is stale (> 6 hours old)", () => {
+          const staleRes = validateBackupAttestation(
+            {
+              ...validLogicalAttestation,
+              recoveryWindowOrSnapshotTime: new Date(now - 7 * 60 * 60 * 1000).toISOString(), // 7h ago
+            },
+            now,
+          );
+          expect(staleRes.valid).toBe(false);
+          expect(staleRes.reason).toContain("LOGICAL backup is stale");
+        });
+
+        it("fails closed when LOGICAL backup timestamp is after attestation timestamp", () => {
+          const sequenceRes = validateBackupAttestation(
+            {
+              ...validLogicalAttestation,
+              recoveryWindowOrSnapshotTime: new Date(now - 5 * 60 * 1000).toISOString(), // 5m ago
+              attestedAt: now - 10 * 60 * 1000, // 10m ago
+            },
+            now,
+          );
+          expect(sequenceRes.valid).toBe(false);
+          expect(sequenceRes.reason).toContain("must precede the attestation timestamp");
+        });
+
+        it("fails closed when LOGICAL artifactSha256 is missing or not 64-hex", () => {
+          const missingShaRes = validateBackupAttestation(
+            { ...validLogicalAttestation, artifactSha256: undefined },
+            now,
+          );
+          expect(missingShaRes.valid).toBe(false);
+          expect(missingShaRes.reason).toContain("requires artifactSha256 to be explicitly provided");
+
+          const invalidShaRes = validateBackupAttestation(
+            { ...validLogicalAttestation, artifactSha256: "not-a-valid-sha256-hash" },
+            now,
+          );
+          expect(invalidShaRes.valid).toBe(false);
+          expect(invalidShaRes.reason).toContain("must be a valid 64-character hexadecimal SHA-256 digest");
+        });
+
+        it("fails closed when LOGICAL artifactSizeBytes is missing, zero, or negative", () => {
+          const missingSizeRes = validateBackupAttestation(
+            { ...validLogicalAttestation, artifactSizeBytes: undefined },
+            now,
+          );
+          expect(missingSizeRes.valid).toBe(false);
+          expect(missingSizeRes.reason).toContain("requires a positive non-zero artifactSizeBytes");
+
+          const zeroSizeRes = validateBackupAttestation(
+            { ...validLogicalAttestation, artifactSizeBytes: 0 },
+            now,
+          );
+          expect(zeroSizeRes.valid).toBe(false);
+          expect(zeroSizeRes.reason).toContain("requires a positive non-zero artifactSizeBytes");
+        });
+
+        it("fails closed when LOGICAL dumpVersion is missing or not PG 17", () => {
+          const missingVerRes = validateBackupAttestation(
+            { ...validLogicalAttestation, dumpVersion: undefined },
+            now,
+          );
+          expect(missingVerRes.valid).toBe(false);
+          expect(missingVerRes.reason).toContain("requires dumpVersion to be explicitly provided");
+
+          const wrongVerRes = validateBackupAttestation(
+            { ...validLogicalAttestation, dumpVersion: "15.4" },
+            now,
+          );
+          expect(wrongVerRes.valid).toBe(false);
+          expect(wrongVerRes.reason).toContain("must match PostgreSQL 17 engine version");
+        });
+
+        it("fails closed when LOGICAL restoreTestStatus is missing or not PASSED", () => {
+          const missingStatusRes = validateBackupAttestation(
+            { ...validLogicalAttestation, restoreTestStatus: undefined },
+            now,
+          );
+          expect(missingStatusRes.valid).toBe(false);
+          expect(missingStatusRes.reason).toContain("requires restoreTestStatus to be explicitly provided");
+
+          const failedStatusRes = validateBackupAttestation(
+            { ...validLogicalAttestation, restoreTestStatus: "FAILED" },
+            now,
+          );
+          expect(failedStatusRes.valid).toBe(false);
+          expect(failedStatusRes.reason).toContain("requires restoreTestStatus to be 'PASSED'");
+        });
+
+        it("fails closed when LOGICAL restoreTestTimestamp is invalid, future, or out of sequence", () => {
+          const missingTimeRes = validateBackupAttestation(
+            { ...validLogicalAttestation, restoreTestTimestamp: undefined },
+            now,
+          );
+          expect(missingTimeRes.valid).toBe(false);
+          expect(missingTimeRes.reason).toContain("requires restoreTestTimestamp to be explicitly provided");
+
+          const futureRestoreRes = validateBackupAttestation(
+            {
+              ...validLogicalAttestation,
+              restoreTestTimestamp: new Date(now + 2 * 60 * 60 * 1000).toISOString(),
+              attestedAt: now + 3 * 60 * 60 * 1000,
+            },
+            now,
+          );
+          expect(futureRestoreRes.valid).toBe(false);
+          expect(futureRestoreRes.reason).toContain("cannot be in the future");
+
+          const restoreBeforeBackupRes = validateBackupAttestation(
+            {
+              ...validLogicalAttestation,
+              recoveryWindowOrSnapshotTime: new Date(now - 20 * 60 * 1000).toISOString(), // 20m ago
+              restoreTestTimestamp: new Date(now - 30 * 60 * 1000).toISOString(), // 30m ago (before backup was created)
+            },
+            now,
+          );
+          expect(restoreBeforeBackupRes.valid).toBe(false);
+          expect(restoreBeforeBackupRes.reason).toContain("cannot precede the backup completion timestamp");
+        });
+
+        it("fails closed when LOGICAL projectRef does not match production", () => {
+          const wrongProjRes = validateBackupAttestation(
+            { ...validLogicalAttestation, projectRef: "staging-project" },
+            now,
+          );
+          expect(wrongProjRes.valid).toBe(false);
+          expect(wrongProjRes.reason).toContain("projectRef mismatch");
+        });
       });
 
       describe("DAILY backup attestation hardening", () => {

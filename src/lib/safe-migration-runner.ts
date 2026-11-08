@@ -51,6 +51,11 @@ export interface BackupAttestation {
   attestedAt: number; // Unix timestamp in milliseconds
   backupStatus?: string | undefined;
   evidenceSource?: string | undefined;
+  artifactSha256?: string | undefined;
+  artifactSizeBytes?: number | undefined;
+  dumpVersion?: string | undefined;
+  restoreTestStatus?: string | undefined;
+  restoreTestTimestamp?: string | undefined;
 }
 
 export interface TargetAllowListConfig {
@@ -393,6 +398,20 @@ export const PERMITTED_DAILY_EVIDENCE_SOURCES = [
   "SUPABASE_MANAGEMENT_API",
 ] as const;
 
+/**
+ * Maximum permitted age of a local pre-migration logical export (6 hours).
+ */
+export const MAX_LOGICAL_BACKUP_AGE_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+/**
+ * Permitted authoritative evidence sources for LOGICAL backup attestations.
+ */
+export const PERMITTED_LOGICAL_EVIDENCE_SOURCES = [
+  "LOCAL_PG_DUMP",
+  "SUPABASE_CLI_EXPORT",
+  "ENCRYPTED_LOGICAL_ARCHIVE",
+] as const;
+
 export function validateBackupAttestation(
   attestation?: BackupAttestation,
   currentTimeMs: number = Date.now(),
@@ -517,6 +536,194 @@ export function validateBackupAttestation(
       return {
         valid: false,
         reason: "DAILY backup completion timestamp must precede the attestation timestamp.",
+      };
+    }
+  }
+
+  // Hardened validation specific to LOGICAL backup type
+  if (attestation.backupType === "LOGICAL") {
+    // 1. backupStatus MUST be explicitly provided
+    if (!attestation.backupStatus || attestation.backupStatus.trim() === "") {
+      return {
+        valid: false,
+        reason: "LOGICAL backup attestation requires backupStatus to be explicitly provided.",
+      };
+    }
+
+    // 2. backupStatus MUST equal COMPLETED (case-insensitive)
+    if (attestation.backupStatus.trim().toUpperCase() !== "COMPLETED") {
+      return {
+        valid: false,
+        reason: `LOGICAL backup attestation requires backupStatus to be 'COMPLETED' (got '${attestation.backupStatus}').`,
+      };
+    }
+
+    // 3. evidenceSource MUST be explicitly provided
+    if (!attestation.evidenceSource || attestation.evidenceSource.trim() === "") {
+      return {
+        valid: false,
+        reason: "LOGICAL backup attestation requires evidenceSource to be explicitly provided.",
+      };
+    }
+
+    // 4. evidenceSource must identify a permitted authoritative source
+    const normalizedSource = attestation.evidenceSource.trim().toUpperCase();
+    if (
+      !PERMITTED_LOGICAL_EVIDENCE_SOURCES.includes(
+        normalizedSource as (typeof PERMITTED_LOGICAL_EVIDENCE_SOURCES)[number],
+      )
+    ) {
+      return {
+        valid: false,
+        reason: `LOGICAL backup attestation evidenceSource '${attestation.evidenceSource}' is not permitted. Permitted sources: ${PERMITTED_LOGICAL_EVIDENCE_SOURCES.join(", ")}.`,
+      };
+    }
+
+    // 5. recoveryWindowOrSnapshotTime MUST be a valid ISO-8601 timestamp
+    const rawTime = attestation.recoveryWindowOrSnapshotTime.trim();
+    const iso8601Regex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
+    if (!iso8601Regex.test(rawTime)) {
+      return {
+        valid: false,
+        reason: `LOGICAL backup attestation recoveryWindowOrSnapshotTime must be a valid ISO-8601 timestamp (e.g. '2026-11-08T18:46:00Z'), got '${rawTime}'.`,
+      };
+    }
+
+    const backupDate = new Date(rawTime);
+    const backupTimestampMs = backupDate.getTime();
+    if (Number.isNaN(backupTimestampMs)) {
+      return {
+        valid: false,
+        reason: `LOGICAL backup attestation timestamp '${rawTime}' is an invalid date.`,
+      };
+    }
+
+    // 6. Reject future timestamps
+    if (backupTimestampMs > currentTimeMs + 60000) {
+      return {
+        valid: false,
+        reason: `LOGICAL backup completion timestamp cannot be in the future (got '${rawTime}').`,
+      };
+    }
+
+    // 7. Enforce maximum age freshness (6 hours)
+    const backupAgeMs = currentTimeMs - backupTimestampMs;
+    if (backupAgeMs > MAX_LOGICAL_BACKUP_AGE_MS) {
+      return {
+        valid: false,
+        reason: `LOGICAL backup is stale: completed ${Math.round(backupAgeMs / (3600 * 1000))} hours ago (maximum allowed age: 6 hours).`,
+      };
+    }
+
+    // 8. Require backup timestamp to precede or equal attestation timestamp
+    if (
+      typeof attestation.attestedAt === "number" &&
+      !Number.isNaN(attestation.attestedAt) &&
+      backupTimestampMs > attestation.attestedAt
+    ) {
+      return {
+        valid: false,
+        reason: "LOGICAL backup completion timestamp must precede the attestation timestamp.",
+      };
+    }
+
+    // 9. Mandatory artifactSha256 (64-character hex string)
+    if (!attestation.artifactSha256 || attestation.artifactSha256.trim() === "") {
+      return {
+        valid: false,
+        reason: "LOGICAL backup attestation requires artifactSha256 to be explicitly provided.",
+      };
+    }
+    const shaRegex = /^[a-f0-9]{64}$/i;
+    if (!shaRegex.test(attestation.artifactSha256.trim())) {
+      return {
+        valid: false,
+        reason: `LOGICAL backup artifactSha256 must be a valid 64-character hexadecimal SHA-256 digest (got '${attestation.artifactSha256}').`,
+      };
+    }
+
+    // 10. Mandatory positive artifactSizeBytes
+    if (
+      typeof attestation.artifactSizeBytes !== "number" ||
+      Number.isNaN(attestation.artifactSizeBytes) ||
+      attestation.artifactSizeBytes <= 0
+    ) {
+      return {
+        valid: false,
+        reason: `LOGICAL backup attestation requires a positive non-zero artifactSizeBytes (got ${attestation.artifactSizeBytes}).`,
+      };
+    }
+
+    // 11. Mandatory dumpVersion (PostgreSQL dump version, matching ^17\.)
+    if (!attestation.dumpVersion || attestation.dumpVersion.trim() === "") {
+      return {
+        valid: false,
+        reason: "LOGICAL backup attestation requires dumpVersion to be explicitly provided.",
+      };
+    }
+    if (!/^17\./.test(attestation.dumpVersion.trim())) {
+      return {
+        valid: false,
+        reason: `LOGICAL backup dumpVersion must match PostgreSQL 17 engine version (got '${attestation.dumpVersion}').`,
+      };
+    }
+
+    // 12. Mandatory restoreTestStatus === "PASSED"
+    if (!attestation.restoreTestStatus || attestation.restoreTestStatus.trim() === "") {
+      return {
+        valid: false,
+        reason: "LOGICAL backup attestation requires restoreTestStatus to be explicitly provided.",
+      };
+    }
+    if (attestation.restoreTestStatus.trim().toUpperCase() !== "PASSED") {
+      return {
+        valid: false,
+        reason: `LOGICAL backup attestation requires restoreTestStatus to be 'PASSED' (got '${attestation.restoreTestStatus}').`,
+      };
+    }
+
+    // 13. Mandatory restoreTestTimestamp
+    if (!attestation.restoreTestTimestamp || attestation.restoreTestTimestamp.trim() === "") {
+      return {
+        valid: false,
+        reason: "LOGICAL backup attestation requires restoreTestTimestamp to be explicitly provided.",
+      };
+    }
+    const rawRestoreTime = attestation.restoreTestTimestamp.trim();
+    if (!iso8601Regex.test(rawRestoreTime)) {
+      return {
+        valid: false,
+        reason: `LOGICAL backup restoreTestTimestamp must be a valid ISO-8601 timestamp, got '${rawRestoreTime}'.`,
+      };
+    }
+    const restoreDate = new Date(rawRestoreTime);
+    const restoreTimestampMs = restoreDate.getTime();
+    if (Number.isNaN(restoreTimestampMs)) {
+      return {
+        valid: false,
+        reason: `LOGICAL backup restoreTestTimestamp '${rawRestoreTime}' is an invalid date.`,
+      };
+    }
+    if (restoreTimestampMs > currentTimeMs + 60000) {
+      return {
+        valid: false,
+        reason: `LOGICAL backup restoreTestTimestamp cannot be in the future (got '${rawRestoreTime}').`,
+      };
+    }
+    if (
+      typeof attestation.attestedAt === "number" &&
+      !Number.isNaN(attestation.attestedAt) &&
+      restoreTimestampMs > attestation.attestedAt
+    ) {
+      return {
+        valid: false,
+        reason: "LOGICAL backup restore-test timestamp must precede the attestation timestamp.",
+      };
+    }
+    if (restoreTimestampMs < backupTimestampMs) {
+      return {
+        valid: false,
+        reason: "LOGICAL backup restore-test timestamp cannot precede the backup completion timestamp.",
       };
     }
   }
