@@ -93,17 +93,22 @@ const signatureInfoSchema = z.object({
 
 const signaturesResultSchema = z.array(signatureInfoSchema);
 
-const tokenBalanceSchema = z.object({
-  accountIndex: z.number(),
-  mint: z.string(),
-  owner: z.string().optional(),
-  uiTokenAmount: z.object({
-    amount: z.string(),
-    decimals: z.number(),
-    uiAmount: z.number().nullable().optional(),
-    uiAmountString: z.string().optional(),
-  }),
-});
+const tokenBalanceSchema = z
+  .object({
+    accountIndex: z.number(),
+    mint: z.string(),
+    owner: z.string().optional(),
+    programId: z.string().optional(),
+    uiTokenAmount: z
+      .object({
+        amount: z.string(),
+        decimals: z.number(),
+        uiAmount: z.number().nullable().optional(),
+        uiAmountString: z.string().optional(),
+      })
+      .passthrough(),
+  })
+  .passthrough();
 
 /**
  * One entry of `message.instructions` under `encoding: "jsonParsed"`.
@@ -141,7 +146,19 @@ const transactionResultSchema = z.object({
     .object({
       message: z
         .object({
-          accountKeys: z.array(z.union([z.string(), z.object({ pubkey: z.string() })])),
+          accountKeys: z.array(
+            z.union([
+              z.string(),
+              z
+                .object({
+                  pubkey: z.string(),
+                  signer: z.boolean().optional(),
+                  writable: z.boolean().optional(),
+                  source: z.string().optional(),
+                })
+                .passthrough(),
+            ]),
+          ),
           instructions: z.array(z.unknown()).optional(),
           recentBlockhash: z.string().optional(),
           /**
@@ -176,7 +193,7 @@ const transactionResultSchema = z.object({
     .passthrough()
     .nullable()
     .optional(),
-});
+}).passthrough();
 
 export type SignatureInfo = z.infer<typeof signatureInfoSchema>;
 export type RawTransaction = z.infer<typeof transactionResultSchema>;

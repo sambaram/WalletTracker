@@ -38,9 +38,15 @@ function formatTime(iso: string | null) {
   return d.toLocaleString();
 }
 
-function formatFee(lamports: number | null) {
-  if (lamports === null) return null;
+function formatFee(lamports: number | null | undefined) {
+  if (lamports === null || lamports === undefined) return null;
+  if (lamports === 0) return "0 SOL";
   return `${(lamports / LAMPORTS_PER_SOL).toFixed(9)} SOL`;
+}
+
+function formatSolAmount(lamports: number): string {
+  const sol = lamports / LAMPORTS_PER_SOL;
+  return parseFloat(sol.toFixed(9)).toString();
 }
 
 /**
@@ -202,9 +208,16 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
               <tbody>
                 {rows.map((row) => {
                   const status = statusLabel(row.status);
-                  const fee = formatFee(row.fee_lamports);
+                  const fee = formatFee(row.wallet_fee_lamports ?? row.fee_lamports);
                   const isExpanded = expandedRowId === row.id;
-                  const hasDetails = row.token_deltas.length > 0 || row.slot !== null;
+                  const hasDetails =
+                    row.token_deltas.length > 0 ||
+                    row.slot !== null ||
+                    row.involvement === "OBSERVED_ONLY" ||
+                    row.status === "failed" ||
+                    Boolean(row.mev_tip) ||
+                    Boolean(row.failure_message) ||
+                    Boolean(row.intelligence);
 
                   return (
                     <React.Fragment key={row.id}>
@@ -246,7 +259,14 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                           <Badge variant={status.variant}>{status.text}</Badge>
                         </td>
                         <td className="hidden px-3 py-3 text-xs text-muted-foreground md:table-cell">
-                          {classificationLabel(row.classification)}
+                          <div>{classificationLabel(row.classification)}</div>
+                          {row.involvement === "OBSERVED_ONLY" && (
+                            <div className="mt-0.5">
+                              <Badge variant="outline" className="text-[10px] text-muted-foreground font-normal">
+                                Observed Only
+                              </Badge>
+                            </div>
+                          )}
                         </td>
                         <td className="tabular hidden px-3 py-3 text-xs text-muted-foreground lg:table-cell">
                           {fee ?? "—"}
@@ -267,6 +287,12 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                         <tr className="border-b bg-secondary/15 last:border-0">
                           <td colSpan={7} className="px-6 py-4">
                             <div className="space-y-3 text-xs">
+                              {row.involvement === "OBSERVED_ONLY" && (
+                                <div className="rounded border border-border/70 bg-secondary/60 px-3.5 py-2.5 text-xs text-muted-foreground">
+                                  Observed in transaction — no wallet action or balance impact.
+                                </div>
+                              )}
+
                               <div className="grid grid-cols-2 gap-4 border-b border-border/50 pb-3 md:grid-cols-4">
                                 <div>
                                   <span className="text-subtle font-mono uppercase text-[10px] tracking-wider">
@@ -286,9 +312,40 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                 </div>
                                 <div>
                                   <span className="text-subtle font-mono uppercase text-[10px] tracking-wider">
-                                    Transaction Fee
+                                    Fee Details
                                   </span>
-                                  <p className="font-mono mt-0.5">{fee ?? "0 SOL"}</p>
+                                  <div className="font-mono mt-0.5 space-y-0.5 text-xs">
+                                    {row.is_fee_payer === false ||
+                                    row.involvement === "OBSERVED_ONLY" ||
+                                    (row.wallet_fee_lamports === 0 &&
+                                      row.transaction_fee_lamports &&
+                                      row.transaction_fee_lamports > 0) ? (
+                                      <>
+                                        <p>Tracked Wallet Fee: 0 SOL</p>
+                                        <p className="text-subtle text-[11px]">
+                                          Transaction Network Fee:{" "}
+                                          {formatFee(
+                                            row.transaction_fee_lamports ?? row.fee_lamports,
+                                          ) ?? "0 SOL"}
+                                        </p>
+                                      </>
+                                    ) : row.transaction_fee_lamports !== undefined &&
+                                      row.transaction_fee_lamports !== null ? (
+                                      <>
+                                        <p>
+                                          Tracked Wallet Fee:{" "}
+                                          {formatFee(row.wallet_fee_lamports ?? row.fee_lamports) ??
+                                            "0 SOL"}
+                                        </p>
+                                        <p className="text-subtle text-[11px]">
+                                          Transaction Network Fee:{" "}
+                                          {formatFee(row.transaction_fee_lamports) ?? "0 SOL"}
+                                        </p>
+                                      </>
+                                    ) : (
+                                      <p>{fee ?? "0 SOL"}</p>
+                                    )}
+                                  </div>
                                 </div>
                                 <div>
                                   <span className="text-subtle font-mono uppercase text-[10px] tracking-wider">
@@ -299,6 +356,74 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                   </p>
                                 </div>
                               </div>
+
+                              {Boolean(
+                                row.status === "failed" ||
+                                  row.failure_message ||
+                                  row.intelligence?.failure,
+                              ) && (
+                                <div className="rounded border border-destructive/40 bg-destructive/10 p-3 space-y-1 text-xs">
+                                  <span className="text-destructive font-mono uppercase text-[10px] tracking-wider font-semibold block">
+                                    Failure Details
+                                  </span>
+                                  {(row.failure_message || row.intelligence?.failure?.message) && (
+                                    <p className="text-destructive font-medium">
+                                      {row.failure_message || row.intelligence?.failure?.message}
+                                    </p>
+                                  )}
+                                  {((row.failure_instruction_index !== null &&
+                                    row.failure_instruction_index !== undefined) ||
+                                    row.failure_program_id ||
+                                    (row.intelligence?.failure?.instruction_index !== null &&
+                                      row.intelligence?.failure?.instruction_index !==
+                                        undefined) ||
+                                    row.intelligence?.failure?.program_id) && (
+                                    <div className="flex flex-wrap gap-4 text-muted-foreground font-mono text-[11px] pt-1">
+                                      {(row.failure_instruction_index !== null &&
+                                        row.failure_instruction_index !== undefined) ||
+                                      (row.intelligence?.failure?.instruction_index !== null &&
+                                        row.intelligence?.failure?.instruction_index !==
+                                          undefined) ? (
+                                        <span>
+                                          Instruction index:{" "}
+                                          {row.failure_instruction_index ??
+                                            row.intelligence?.failure?.instruction_index}
+                                        </span>
+                                      ) : null}
+                                      {row.failure_program_id ||
+                                      row.intelligence?.failure?.program_id ? (
+                                        <span>
+                                          Program ID:{" "}
+                                          {row.failure_program_id ??
+                                            row.intelligence?.failure?.program_id}
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {row.mev_tip && (
+                                <div className="rounded border border-border/50 bg-secondary/30 p-2.5 font-mono text-xs">
+                                  <span className="text-subtle font-mono uppercase text-[10px] tracking-wider block mb-1">
+                                    MEV Tip Details
+                                  </span>
+                                  {row.status === "failed" ||
+                                  row.mev_tip.status === "ATTEMPTED_REVERTED" ? (
+                                    <p className="text-amber-500/90">
+                                      Attempted MEV tip:{" "}
+                                      {formatSolAmount(row.mev_tip.amount_lamports)} SOL to{" "}
+                                      {row.mev_tip.provider} (reverted with transaction)
+                                    </p>
+                                  ) : (
+                                    <p className="text-foreground">
+                                      Committed MEV tip:{" "}
+                                      {formatSolAmount(row.mev_tip.amount_lamports)} SOL to{" "}
+                                      {row.mev_tip.provider}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
 
                               {row.token_deltas.length > 0 && (
                                 <div>

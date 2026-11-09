@@ -207,4 +207,178 @@ describe("WalletActivityPanel Component", () => {
       await screen.findByText(activityFunctions.CHECKPOINT_SAVE_FAILED_MESSAGE),
     ).toBeInTheDocument();
   });
+
+  it("8. Renders 'Observed Only' badge and 0 SOL fee for observed transactions", async () => {
+    const observedRow: activityFunctions.ActivityRow = {
+      id: "row-obs-1",
+      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      slot: 123456,
+      block_time: "2026-10-26T12:00:00.000Z",
+      status: "success",
+      classification: "swap",
+      fee_lamports: 0,
+      token_deltas: [],
+      created_at: "2026-10-26T12:00:00.000Z",
+      involvement: "OBSERVED_ONLY",
+      is_signer: false,
+      is_fee_payer: false,
+      is_writable: false,
+      wallet_fee_lamports: 0,
+      transaction_fee_lamports: 5000,
+    };
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [observedRow],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    expect(await screen.findByText("Observed Only")).toBeInTheDocument();
+    expect(screen.getByText("0 SOL")).toBeInTheDocument();
+  });
+
+  it("9. Displays mandated callout banner and fee details when OBSERVED_ONLY row is expanded", async () => {
+    const observedRow: activityFunctions.ActivityRow = {
+      id: "row-obs-details",
+      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      slot: 123456,
+      block_time: "2026-10-26T12:00:00.000Z",
+      status: "success",
+      classification: "swap",
+      fee_lamports: 0,
+      token_deltas: [],
+      created_at: "2026-10-26T12:00:00.000Z",
+      involvement: "OBSERVED_ONLY",
+      is_signer: false,
+      is_fee_payer: false,
+      is_writable: false,
+      wallet_fee_lamports: 0,
+      transaction_fee_lamports: 5000,
+    };
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [observedRow],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    const rowClickable = await screen.findByText("Swap");
+    fireEvent.click(rowClickable);
+
+    expect(
+      screen.getByText("Observed in transaction — no wallet action or balance impact."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Tracked Wallet Fee: 0 SOL")).toBeInTheDocument();
+    expect(screen.getByText("Transaction Network Fee: 0.000005000 SOL")).toBeInTheDocument();
+  });
+
+  it("10. Displays failure reason, instruction index, and program ID when failed row is expanded", async () => {
+    const failedRow: activityFunctions.ActivityRow = {
+      id: "row-failed-1",
+      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      slot: 123456,
+      block_time: "2026-10-26T12:00:00.000Z",
+      status: "failed",
+      classification: "swap",
+      fee_lamports: 5000,
+      token_deltas: [],
+      created_at: "2026-10-26T12:00:00.000Z",
+      failure_message: "Too much slippage / Slippage exceeded",
+      failure_instruction_index: 2,
+      failure_program_id: "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",
+    };
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [failedRow],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    const rowClickable = await screen.findByText("Failed");
+    fireEvent.click(rowClickable);
+
+    expect(screen.getByText("Failure Details")).toBeInTheDocument();
+    expect(screen.getByText("Too much slippage / Slippage exceeded")).toBeInTheDocument();
+    expect(screen.getByText(/Instruction index: 2/)).toBeInTheDocument();
+    expect(screen.getByText(/Program ID: 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P/)).toBeInTheDocument();
+  });
+
+  it("11. Displays MEV tip details correctly for attempted reverted vs committed tips", async () => {
+    const mevRow: activityFunctions.ActivityRow = {
+      id: "row-mev-1",
+      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      slot: 123456,
+      block_time: "2026-10-26T12:00:00.000Z",
+      status: "failed",
+      classification: "swap",
+      fee_lamports: 5000,
+      token_deltas: [],
+      created_at: "2026-10-26T12:00:00.000Z",
+      mev_tip: {
+        provider: "jito",
+        recipient: "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5",
+        amount_lamports: 10_000_000,
+        status: "ATTEMPTED_REVERTED",
+      },
+    };
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [mevRow],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    const rowClickable = await screen.findByText("Failed");
+    fireEvent.click(rowClickable);
+
+    expect(screen.getByText("MEV Tip Details")).toBeInTheDocument();
+    expect(
+      screen.getByText("Attempted MEV tip: 0.01 SOL to jito (reverted with transaction)"),
+    ).toBeInTheDocument();
+  });
+
+  it("12. A failed transaction with MEV tip never displays a successfully paid tip", async () => {
+    const failedMevRow: activityFunctions.ActivityRow = {
+      id: "row-failed-mev-never-committed",
+      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      slot: 123456,
+      block_time: "2026-10-26T12:00:00.000Z",
+      status: "failed",
+      classification: "swap",
+      fee_lamports: 5000,
+      token_deltas: [],
+      created_at: "2026-10-26T12:00:00.000Z",
+      // Even if status says COMMITTED in raw data, failed transaction must revert it
+      mev_tip: {
+        provider: "helius",
+        recipient: "3KCKozbAaF75qEU33jtzozcJ29yJuaLJTy2jFdzUY8bT",
+        amount_lamports: 250_000,
+        status: "COMMITTED",
+      },
+    };
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [failedMevRow],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    const rowClickable = await screen.findByText("Failed");
+    fireEvent.click(rowClickable);
+
+    expect(
+      screen.getByText("Attempted MEV tip: 0.00025 SOL to helius (reverted with transaction)"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Committed MEV tip/)).not.toBeInTheDocument();
+  });
 });

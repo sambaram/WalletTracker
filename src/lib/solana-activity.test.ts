@@ -2,9 +2,18 @@ import { describe, expect, it } from "vitest";
 import {
   classifyActivity,
   computeTokenDeltas,
+  decodeFailureIntelligence,
+  deriveWalletInvolvement,
+  detectMevTip,
+  DEX_PROGRAM_IDS,
+  HELIUS_TIP_ACCOUNTS,
+  JITO_TIP_ACCOUNTS,
   normalizeActivity,
   normalizeBlockTime,
   normalizeStatus,
+  PUMPFUN_PROGRAM_ID,
+  SYSTEM_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
 } from "./solana-activity";
 import type { RawTransaction, SignatureInfo } from "./solana-rpc.server";
 
@@ -715,3 +724,775 @@ describe("normalizeActivity — missing metadata regression", () => {
 
 });
 
+
+describe("Activity Intelligence — Wallet Involvement Detection", () => {
+  const WALLET_A = "WalletA1111111111111111111111111111111111";
+  const WALLET_B = "WalletB2222222222222222222222222222222222";
+  const WALLET_C = "WalletC3333333333333333333333333333333333";
+  const MINT_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
+  it("identifies tracked wallet as SIGNER_FEE_PAYER when at accountKeys[0]", () => {
+    const rawTx: RawTransaction = {
+      slot: 100,
+      transaction: {
+        message: {
+          accountKeys: [
+            { pubkey: WALLET_A, signer: true, writable: true },
+            { pubkey: WALLET_B, signer: false, writable: true },
+          ],
+          instructions: [],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000, 500_000],
+        postBalances: [995_000, 500_000], // Only paid fee 5000
+        preTokenBalances: [],
+        postTokenBalances: [],
+      },
+    };
+
+    const inv = deriveWalletInvolvement({
+      tx: rawTx,
+      walletAddress: WALLET_A,
+      tokenDeltas: [],
+    });
+
+    expect(inv.is_fee_payer).toBe(true);
+    expect(inv.is_signer).toBe(true);
+    expect(inv.is_writable).toBe(true);
+    expect(inv.wallet_fee_lamports).toBe(5000);
+    expect(inv.transaction_fee_lamports).toBe(5000);
+    expect(inv.has_sol_balance_change).toBe(false); // Fee excluded
+    expect(inv.has_token_balance_change).toBe(false);
+    expect(inv.involvement).toBe("SIGNER_FEE_PAYER");
+  });
+
+  it("detects pure SOL balance change when fee payer transfers SOL", () => {
+    const rawTx: RawTransaction = {
+      slot: 100,
+      transaction: {
+        message: {
+          accountKeys: [WALLET_A, WALLET_B],
+          header: {
+            numRequiredSignatures: 1,
+            numReadonlySignedAccounts: 0,
+            numReadonlyUnsignedAccounts: 0,
+          },
+          instructions: [],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000, 500_000],
+        postBalances: [895_000, 600_000], // 100_000 sent + 5000 fee
+      },
+    };
+
+    const inv = deriveWalletInvolvement({
+      tx: rawTx,
+      walletAddress: WALLET_A,
+      tokenDeltas: [],
+    });
+
+    expect(inv.is_fee_payer).toBe(true);
+    expect(inv.has_sol_balance_change).toBe(true);
+    expect(inv.involvement).toBe("SIGNER_FEE_PAYER");
+  });
+
+  it("identifies tracked wallet as SIGNER_NON_PAYER when co-signer", () => {
+    const rawTx: RawTransaction = {
+      slot: 100,
+      transaction: {
+        message: {
+          accountKeys: [
+            { pubkey: WALLET_A, signer: true, writable: true },
+            { pubkey: WALLET_B, signer: true, writable: false },
+          ],
+          instructions: [],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000, 500_000],
+        postBalances: [995_000, 500_000],
+      },
+    };
+
+    const inv = deriveWalletInvolvement({
+      tx: rawTx,
+      walletAddress: WALLET_B,
+      tokenDeltas: [],
+    });
+
+    expect(inv.is_fee_payer).toBe(false);
+    expect(inv.is_signer).toBe(true);
+    expect(inv.wallet_fee_lamports).toBe(0);
+    expect(inv.transaction_fee_lamports).toBe(5000);
+    expect(inv.involvement).toBe("SIGNER_NON_PAYER");
+  });
+
+  it("identifies tracked wallet as WRITABLE_TARGET when recipient non-signer", () => {
+    const rawTx: RawTransaction = {
+      slot: 100,
+      transaction: {
+        message: {
+          accountKeys: [
+            { pubkey: WALLET_A, signer: true, writable: true },
+            { pubkey: WALLET_B, signer: false, writable: true },
+          ],
+          instructions: [],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000, 500_000],
+        postBalances: [945_000, 550_000], // received 50k
+      },
+    };
+
+    const inv = deriveWalletInvolvement({
+      tx: rawTx,
+      walletAddress: WALLET_B,
+      tokenDeltas: [],
+    });
+
+    expect(inv.is_fee_payer).toBe(false);
+    expect(inv.is_signer).toBe(false);
+    expect(inv.is_writable).toBe(true);
+    expect(inv.has_sol_balance_change).toBe(true);
+    expect(inv.wallet_fee_lamports).toBe(0);
+    expect(inv.involvement).toBe("WRITABLE_TARGET");
+  });
+
+  it("identifies tracked wallet as OBSERVED_ONLY when all 5 conditions hold", () => {
+    const rawTx: RawTransaction = {
+      slot: 100,
+      transaction: {
+        message: {
+          accountKeys: [
+            { pubkey: WALLET_A, signer: true, writable: true },
+            { pubkey: WALLET_B, signer: false, writable: true },
+            { pubkey: WALLET_C, signer: false, writable: false },
+          ],
+          instructions: [],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000, 500_000, 200_000],
+        postBalances: [995_000, 500_000, 200_000], // WALLET_C delta is 0
+      },
+    };
+
+    const inv = deriveWalletInvolvement({
+      tx: rawTx,
+      walletAddress: WALLET_C,
+      tokenDeltas: [],
+    });
+
+    expect(inv.is_signer).toBe(false);
+    expect(inv.is_fee_payer).toBe(false);
+    expect(inv.is_writable).toBe(false);
+    expect(inv.has_sol_balance_change).toBe(false);
+    expect(inv.has_token_balance_change).toBe(false);
+    expect(inv.wallet_fee_lamports).toBe(0);
+    expect(inv.involvement).toBe("OBSERVED_ONLY");
+  });
+
+  it("identifies tracked wallet as THIRD_PARTY when non-writable but has token balance change", () => {
+    const rawTx: RawTransaction = {
+      slot: 100,
+      transaction: {
+        message: {
+          accountKeys: [
+            { pubkey: WALLET_A, signer: true, writable: true },
+            { pubkey: WALLET_B, signer: false, writable: false },
+          ],
+          instructions: [],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000, 500_000],
+        postBalances: [995_000, 500_000],
+      },
+    };
+
+    const tokenDeltas = [
+      { mint: MINT_USDC, amountDelta: "50000000", decimals: 6, uiAmountDelta: 50 },
+    ];
+
+    const inv = deriveWalletInvolvement({
+      tx: rawTx,
+      walletAddress: WALLET_B,
+      tokenDeltas,
+    });
+
+    expect(inv.is_signer).toBe(false);
+    expect(inv.is_fee_payer).toBe(false);
+    expect(inv.is_writable).toBe(false);
+    expect(inv.has_token_balance_change).toBe(true);
+    expect(inv.involvement).toBe("THIRD_PARTY");
+  });
+
+  it("correctly decodes legacy message.header permissions", () => {
+    // 4 accounts:
+    // numRequiredSignatures: 2
+    // numReadonlySignedAccounts: 1 -> acc 0 is writable signer, acc 1 is readonly signer
+    // numReadonlyUnsignedAccounts: 1 -> acc 2 is writable unsigned, acc 3 is readonly unsigned
+    const header = {
+      numRequiredSignatures: 2,
+      numReadonlySignedAccounts: 1,
+      numReadonlyUnsignedAccounts: 1,
+    };
+    const accountKeys = ["Payer11111111111111111111111111111111111", "SignerRo222222222222222222222222222222222", "TargetWr333333333333333333333333333333333", "ObservedRo44444444444444444444444444444444"];
+
+    const baseTx: RawTransaction = {
+      transaction: {
+        message: { accountKeys, header, instructions: [] },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1000, 1000, 1000, 1000],
+        postBalances: [1000, 1000, 1000, 1000],
+      },
+    };
+
+    const inv0 = deriveWalletInvolvement({ tx: baseTx, walletAddress: accountKeys[0], tokenDeltas: [] });
+    expect(inv0.is_fee_payer).toBe(true);
+    expect(inv0.is_signer).toBe(true);
+    expect(inv0.is_writable).toBe(true);
+
+    const inv1 = deriveWalletInvolvement({ tx: baseTx, walletAddress: accountKeys[1], tokenDeltas: [] });
+    expect(inv1.is_fee_payer).toBe(false);
+    expect(inv1.is_signer).toBe(true);
+    expect(inv1.is_writable).toBe(false);
+    expect(inv1.involvement).toBe("SIGNER_NON_PAYER");
+
+    const inv2 = deriveWalletInvolvement({ tx: baseTx, walletAddress: accountKeys[2], tokenDeltas: [] });
+    expect(inv2.is_signer).toBe(false);
+    expect(inv2.is_writable).toBe(true);
+    expect(inv2.involvement).toBe("WRITABLE_TARGET");
+
+    const inv3 = deriveWalletInvolvement({ tx: baseTx, walletAddress: accountKeys[3], tokenDeltas: [] });
+    expect(inv3.is_signer).toBe(false);
+    expect(inv3.is_writable).toBe(false);
+    expect(inv3.involvement).toBe("OBSERVED_ONLY");
+  });
+
+  it("recognizes address lookup table (ALT) loaded addresses", () => {
+    const rawTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: [WALLET_A],
+          loadedAddresses: {
+            writable: [WALLET_B],
+            readonly: [WALLET_C],
+          },
+          instructions: [],
+        },
+      },
+      meta: { err: null, fee: 5000 },
+    };
+
+    const invB = deriveWalletInvolvement({ tx: rawTx, walletAddress: WALLET_B, tokenDeltas: [] });
+    expect(invB.is_signer).toBe(false);
+    expect(invB.is_writable).toBe(true);
+    expect(invB.involvement).toBe("WRITABLE_TARGET");
+
+    const invC = deriveWalletInvolvement({ tx: rawTx, walletAddress: WALLET_C, tokenDeltas: [] });
+    expect(invC.is_signer).toBe(false);
+    expect(invC.is_writable).toBe(false);
+    expect(invC.involvement).toBe("OBSERVED_ONLY");
+  });
+});
+
+describe("Activity Intelligence — MEV Tip Registry & Detection", () => {
+  const JITO_TIP_1 = "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5";
+  const HELIUS_TIP_1 = "3KCKozbAaF75qEU33jtzozcJ29yJuaLJTy2jFdzUY8bT";
+
+  it("verifies Jito tip accounts registry contains all 8 verified addresses", () => {
+    expect(JITO_TIP_ACCOUNTS.size).toBe(8);
+    expect(JITO_TIP_ACCOUNTS.has("96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5")).toBe(true);
+    expect(JITO_TIP_ACCOUNTS.has("HFqU5x63VTqvQss8hp11i4wVV8bD44PvwucfZ2bU7gRe")).toBe(true);
+    expect(JITO_TIP_ACCOUNTS.has("Cw8CFyM9FkoMi7K7Crf6HNQqf4uEMzpKw6QNghXLvLkY")).toBe(true);
+    expect(JITO_TIP_ACCOUNTS.has("ADaUMid9yfUytqMBgopwjb2DTLSokTSzL1zt6iGPaS49")).toBe(true);
+    expect(JITO_TIP_ACCOUNTS.has("DfXygSm4jCyNCybVYYK6DwvWqjKee8pbDmJGcLWNDXjh")).toBe(true);
+    expect(JITO_TIP_ACCOUNTS.has("ADuUkR4vqLUMWXxW9gh6D6L8pWHLnjvnxKLQm3AoZ27z")).toBe(true);
+    expect(JITO_TIP_ACCOUNTS.has("DttWaMuVvTiduZRnguLF7jNxTgiMBZ1hyAumKUiL2KRL")).toBe(true);
+    expect(JITO_TIP_ACCOUNTS.has("3AVi9Tg9Uo68tJfuvoKvqKNWKkC5wPdSSdeBnizKZ6jT")).toBe(true);
+  });
+
+  it("verifies Helius tip accounts registry contains all 7 verified addresses", () => {
+    expect(HELIUS_TIP_ACCOUNTS.size).toBe(7);
+    expect(HELIUS_TIP_ACCOUNTS.has("3KCKozbAaF75qEU33jtzozcJ29yJuaLJTy2jFdzUY8bT")).toBe(true);
+    expect(HELIUS_TIP_ACCOUNTS.has("4ACfpUFoaSD9bfPdeu6DBt89gB6ENTeHBXCAi87NhDEE")).toBe(true);
+    expect(HELIUS_TIP_ACCOUNTS.has("D2L6yPZ2FmmmTKPgzaMKdhu6EWZcTpLy1Vhx8uvZe7NZ")).toBe(true);
+    expect(HELIUS_TIP_ACCOUNTS.has("9bnz4RShgq1hAnLnZbP8kbgBg1kEmcJBYQq3gQbmnSta")).toBe(true);
+    expect(HELIUS_TIP_ACCOUNTS.has("5VY91ws6B2hMmBFRsXkoAAdsPHBJwRfBht4DXox3xkwn")).toBe(true);
+    expect(HELIUS_TIP_ACCOUNTS.has("2nyhqdwKcJZR2vcqCyrYsaPVdAnFoJjiksCXJ7hfEYgD")).toBe(true);
+    expect(HELIUS_TIP_ACCOUNTS.has("2q5pghRs6arqVjRvT5gfgWfWcHWmw1ZuCzphgd5KfWGJ")).toBe(true);
+  });
+
+  it("detects Jito tip in parsed instructions on success with COMMITTED status", () => {
+    const rawTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: ["Sender1111111111111111111111111111111111", JITO_TIP_1],
+          instructions: [
+            {
+              program: "system",
+              parsed: {
+                type: "transfer",
+                info: { destination: JITO_TIP_1, lamports: 100_000, source: "Sender1111111111111111111111111111111111" },
+              },
+            },
+          ],
+        },
+      },
+      meta: { err: null, fee: 5000 },
+    };
+
+    const tip = detectMevTip(rawTx, "success");
+    expect(tip).toEqual({
+      provider: "jito",
+      recipient: JITO_TIP_1,
+      amount_lamports: 100_000,
+      status: "COMMITTED",
+    });
+  });
+
+  it("marks tip as ATTEMPTED_REVERTED on failed transaction (never display successfully paid tip)", () => {
+    const rawTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: ["Sender1111111111111111111111111111111111", HELIUS_TIP_1],
+          instructions: [
+            {
+              program: "system",
+              parsed: {
+                type: "transfer",
+                info: { destination: HELIUS_TIP_1, lamports: 250_000, source: "Sender1111111111111111111111111111111111" },
+              },
+            },
+          ],
+        },
+      },
+      meta: { err: { InstructionError: [0, { Custom: 6000 }] }, fee: 5000 },
+    };
+
+    const tip = detectMevTip(rawTx, "failed");
+    expect(tip).toEqual({
+      provider: "helius",
+      recipient: HELIUS_TIP_1,
+      amount_lamports: 250_000,
+      status: "ATTEMPTED_REVERTED",
+    });
+  });
+
+  it("detects tip in innerInstructions", () => {
+    const rawTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: ["Sender1111111111111111111111111111111111", JITO_TIP_1],
+          instructions: [{ program: "router" }],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        innerInstructions: [
+          {
+            index: 0,
+            instructions: [
+              {
+                program: "system",
+                parsed: {
+                  type: "transfer",
+                  info: { destination: JITO_TIP_1, lamports: 50_000, source: "Sender1111111111111111111111111111111111" },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    const tip = detectMevTip(rawTx, "success");
+    expect(tip).toEqual({
+      provider: "jito",
+      recipient: JITO_TIP_1,
+      amount_lamports: 50_000,
+      status: "COMMITTED",
+    });
+  });
+
+  it("returns null when no tip instruction is present", () => {
+    const rawTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: ["Sender1111111111111111111111111111111111", "RandomUser1111111111111111111111111111111"],
+          instructions: [
+            {
+              program: "system",
+              parsed: {
+                type: "transfer",
+                info: { destination: "RandomUser1111111111111111111111111111111", lamports: 10_000 },
+              },
+            },
+          ],
+        },
+      },
+      meta: { err: null },
+    };
+
+    expect(detectMevTip(rawTx, "success")).toBeNull();
+  });
+});
+
+describe("Activity Intelligence — Failure Intelligence & Error Decoding", () => {
+  it("decodes Pump.fun slippage exceeded error (6000 / 0x1770)", () => {
+    const rawTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: ["User11111111111111111111111111111111111", PUMPFUN_PROGRAM_ID],
+          instructions: [{ programId: PUMPFUN_PROGRAM_ID }],
+        },
+      },
+      meta: { err: { InstructionError: [0, { Custom: 6000 }] } },
+    };
+
+    const failure = decodeFailureIntelligence(rawTx.meta?.err, rawTx);
+    expect(failure).toMatchObject({
+      instruction_index: 0,
+      program_id: PUMPFUN_PROGRAM_ID,
+      error_code: 6000,
+      error_name: "SlippageExceeded",
+    });
+    expect(failure?.message).toContain("Too much slippage / Slippage exceeded");
+    expect(failure?.message).toContain("0x1770 / 6000");
+  });
+
+  it("decodes SPL Token InsufficientFunds error (1 / 0x1)", () => {
+    const rawTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: ["User11111111111111111111111111111111111", TOKEN_PROGRAM_ID],
+          instructions: [{ programId: TOKEN_PROGRAM_ID }],
+        },
+      },
+      meta: { err: { InstructionError: [0, { Custom: 1 }] } },
+    };
+
+    const failure = decodeFailureIntelligence(rawTx.meta?.err, rawTx);
+    expect(failure).toMatchObject({
+      instruction_index: 0,
+      program_id: TOKEN_PROGRAM_ID,
+      error_code: 1,
+      error_name: "InsufficientFunds",
+    });
+    expect(failure?.message).toContain("Insufficient funds");
+  });
+
+  it("decodes System Program ResultWithNegativeLamports error (1)", () => {
+    const rawTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: ["User11111111111111111111111111111111111", SYSTEM_PROGRAM_ID],
+          instructions: [{ program: "system" }],
+        },
+      },
+      meta: { err: { InstructionError: [0, { Custom: 1 }] } },
+    };
+
+    const failure = decodeFailureIntelligence(rawTx.meta?.err, rawTx);
+    expect(failure).toMatchObject({
+      instruction_index: 0,
+      program_id: SYSTEM_PROGRAM_ID,
+      error_code: 1,
+      error_name: "ResultWithNegativeLamports",
+    });
+    expect(failure?.message).toContain("Resulting balance would be negative");
+  });
+
+  it("honestly formats unmapped custom errors without guessing", () => {
+    const UNMAPPED_PROGRAM = "UnmappedProgram11111111111111111111111111111";
+    const rawTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: ["User11111111111111111111111111111111111", UNMAPPED_PROGRAM],
+          instructions: [{ programId: UNMAPPED_PROGRAM }],
+        },
+      },
+      meta: { err: { InstructionError: [0, { Custom: 0x1234 }] } },
+    };
+
+    const failure = decodeFailureIntelligence(rawTx.meta?.err, rawTx);
+    expect(failure).toEqual({
+      raw_error: { InstructionError: [0, { Custom: 0x1234 }] },
+      instruction_index: 0,
+      program_id: UNMAPPED_PROGRAM,
+      error_code: 4660,
+      error_name: null,
+      message: "Instruction 0 failed in program " + UNMAPPED_PROGRAM + ": Custom error 0x1234 (4660)",
+    });
+  });
+
+  it("handles string instruction errors and top-level errors", () => {
+    const strErr = decodeFailureIntelligence({ InstructionError: [2, "InvalidAccountData"] }, null);
+    expect(strErr).toMatchObject({
+      instruction_index: 2,
+      error_code: "InvalidAccountData",
+      error_name: "InvalidAccountData",
+      message: "Instruction 2 failed in program unknown: InvalidAccountData",
+    });
+
+    const blockhashErr = decodeFailureIntelligence("BlockhashNotFound", null);
+    expect(blockhashErr).toMatchObject({
+      instruction_index: null,
+      program_id: null,
+      error_code: "BlockhashNotFound",
+      message: "Transaction failed: BlockhashNotFound",
+    });
+
+    expect(decodeFailureIntelligence(null, null)).toBeNull();
+    expect(decodeFailureIntelligence({}, null)).toBeNull();
+  });
+});
+
+describe("Activity Classification Intelligence", () => {
+  const RAYDIUM_AMM_V4 = "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8";
+  const JUPITER_V6 = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
+  const WHIRLPOOL = "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc";
+
+  it("classifies failed Pump.fun transaction as swap", () => {
+    const rawTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: [PUMPFUN_PROGRAM_ID],
+          instructions: [{ programId: PUMPFUN_PROGRAM_ID }],
+        },
+      },
+      meta: { err: { InstructionError: [0, { Custom: 6000 }] } },
+    };
+
+    const classification = classifyActivity({
+      tokenDeltas: [],
+      status: "failed",
+      tx: rawTx,
+      failure: decodeFailureIntelligence(rawTx.meta?.err, rawTx),
+    });
+
+    expect(classification).toBe("swap");
+  });
+
+  it("classifies failed Raydium transaction as swap", () => {
+    const rawTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: [RAYDIUM_AMM_V4],
+          instructions: [{ programId: RAYDIUM_AMM_V4 }],
+        },
+      },
+      meta: { err: { InstructionError: [0, { Custom: 30 }] } },
+    };
+
+    const classification = classifyActivity({
+      tokenDeltas: [],
+      status: "failed",
+      tx: rawTx,
+      failure: decodeFailureIntelligence(rawTx.meta?.err, rawTx),
+    });
+
+    expect(classification).toBe("swap");
+  });
+
+  it("classifies failed Jupiter and Whirlpool transactions as swap", () => {
+    const jupTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: [JUPITER_V6],
+          instructions: [{ programId: JUPITER_V6 }],
+        },
+      },
+      meta: { err: { InstructionError: [0, { Custom: 6000 }] } },
+    };
+    expect(classifyActivity({ tokenDeltas: [], status: "failed", tx: jupTx })).toBe("swap");
+
+    const orcaTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: [WHIRLPOOL],
+          instructions: [{ programId: WHIRLPOOL }],
+        },
+      },
+      meta: { err: { InstructionError: [0, { Custom: 6000 }] } },
+    };
+    expect(classifyActivity({ tokenDeltas: [], status: "failed", tx: orcaTx })).toBe("swap");
+  });
+
+  it("classifies failed transfer as transfer", () => {
+    const transferTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: [SYSTEM_PROGRAM_ID],
+          instructions: [{ parsed: { type: "transfer" } }],
+        },
+      },
+      meta: { err: { InstructionError: [0, { Custom: 1 }] } },
+    };
+
+    expect(classifyActivity({ tokenDeltas: [], status: "failed", tx: transferTx })).toBe("transfer");
+  });
+
+  it("classifies generic failed call with no DEX/transfer as other", () => {
+    const stakeTx: RawTransaction = {
+      transaction: {
+        message: {
+          accountKeys: ["Stake11111111111111111111111111111111111111"],
+          instructions: [{ programId: "Stake11111111111111111111111111111111111111" }],
+        },
+      },
+      meta: { err: { InstructionError: [0, { Custom: 5 }] } },
+    };
+
+    expect(classifyActivity({ tokenDeltas: [], status: "failed", tx: stakeTx })).toBe("other");
+  });
+
+  it("strictly abides by postgres check constraint ('swap', 'transfer', 'other', 'unknown')", () => {
+    const allowed = new Set(["swap", "transfer", "other", "unknown"]);
+    expect(allowed.has(classifyActivity({ tokenDeltas: [], status: "success" }))).toBe(true);
+    expect(allowed.has(classifyActivity({ tokenDeltas: [], status: "failed" }))).toBe(true);
+    expect(allowed.has(classifyActivity({ tokenDeltas: [], status: "unknown" }))).toBe(true);
+  });
+});
+
+describe("normalizeActivity — End-to-End Activity Intelligence Integration", () => {
+  const WALLET_TRACKED = "TrackedPayer111111111111111111111111111111";
+  const WALLET_OTHER = "OtherRecipient222222222222222222222222222";
+  const JITO_TIP = "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5";
+
+  it("derives wallet_fee_lamports = meta.fee when tracked wallet is fee payer", () => {
+    const rawTx: RawTransaction = {
+      slot: 200,
+      blockTime: 1_700_000_100,
+      transaction: {
+        message: {
+          accountKeys: [
+            { pubkey: WALLET_TRACKED, signer: true, writable: true },
+            { pubkey: WALLET_OTHER, signer: false, writable: true },
+          ],
+          instructions: [],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 6500,
+        preBalances: [1_000_000, 500_000],
+        postBalances: [993_500, 500_000],
+      },
+    };
+
+    const row = normalizeActivity(
+      { signature: "5" + "e".repeat(63), slot: 200 },
+      rawTx,
+      WALLET_TRACKED,
+    );
+
+    expect(row).toBeDefined();
+    expect(row?.fee_lamports).toBe(6500);
+    expect(row?.intelligence.is_fee_payer).toBe(true);
+    expect(row?.intelligence.wallet_fee_lamports).toBe(6500);
+    expect(row?.intelligence.transaction_fee_lamports).toBe(6500);
+    expect(row?.intelligence.involvement).toBe("SIGNER_FEE_PAYER");
+  });
+
+  it("derives wallet_fee_lamports = 0 when tracked wallet is NOT fee payer", () => {
+    const rawTx: RawTransaction = {
+      slot: 200,
+      blockTime: 1_700_000_100,
+      transaction: {
+        message: {
+          accountKeys: [
+            { pubkey: WALLET_OTHER, signer: true, writable: true },
+            { pubkey: WALLET_TRACKED, signer: false, writable: true },
+          ],
+          instructions: [],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 6500,
+        preBalances: [1_000_000, 500_000],
+        postBalances: [893_500, 600_000],
+      },
+    };
+
+    const row = normalizeActivity(
+      { signature: "5" + "f".repeat(63), slot: 200 },
+      rawTx,
+      WALLET_TRACKED,
+    );
+
+    expect(row).toBeDefined();
+    expect(row?.fee_lamports).toBe(0); // Tracked wallet did NOT pay the fee!
+    expect(row?.intelligence.is_fee_payer).toBe(false);
+    expect(row?.intelligence.wallet_fee_lamports).toBe(0);
+    expect(row?.intelligence.transaction_fee_lamports).toBe(6500);
+    expect(row?.intelligence.involvement).toBe("WRITABLE_TARGET");
+  });
+
+  it("attaches complete intelligence with MEV tip and decoded failure", () => {
+    const rawTx: RawTransaction = {
+      slot: 200,
+      blockTime: 1_700_000_100,
+      transaction: {
+        message: {
+          accountKeys: [WALLET_TRACKED, PUMPFUN_PROGRAM_ID, JITO_TIP],
+          instructions: [
+            { programId: PUMPFUN_PROGRAM_ID },
+            {
+              program: "system",
+              parsed: {
+                type: "transfer",
+                info: { destination: JITO_TIP, lamports: 80_000, source: WALLET_TRACKED },
+              },
+            },
+          ],
+        },
+      },
+      meta: {
+        err: { InstructionError: [0, { Custom: 6000 }] },
+        fee: 5000,
+      },
+    };
+
+    const row = normalizeActivity(
+      { signature: "5" + "g".repeat(63), slot: 200 },
+      rawTx,
+      WALLET_TRACKED,
+    );
+
+    expect(row?.status).toBe("failed");
+    expect(row?.classification).toBe("swap"); // Failed swap on pump.fun
+    expect(row?.intelligence.failure).toMatchObject({
+      program_id: PUMPFUN_PROGRAM_ID,
+      error_code: 6000,
+      error_name: "SlippageExceeded",
+    });
+    expect(row?.intelligence.mev_tip).toEqual({
+      provider: "jito",
+      recipient: JITO_TIP,
+      amount_lamports: 80_000,
+      status: "ATTEMPTED_REVERTED",
+    });
+  });
+});

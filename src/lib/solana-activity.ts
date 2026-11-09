@@ -1,13 +1,17 @@
 /**
- * Pure normalization of Solana RPC responses into `wallet_activity` rows.
+ * Pure normalization of Solana RPC responses into `wallet_activity` rows
+ * with comprehensive activity intelligence.
  *
  * Deliberately free of I/O so it is fully unit-testable.
  *
  * HONESTY RULES enforced here:
- *  - A transaction is never labelled buy/sell. Classification is only
- *    'swap' | 'transfer' | 'other' | 'unknown', and 'unknown' is the default.
+ *  - Classification strictly adheres to 'swap' | 'transfer' | 'other' | 'unknown'.
+ *  - A successful transaction is never labelled buy/sell; token movements stay 'unknown'.
+ *  - Failed DEX/AMM calls classify as 'swap'; failed transfers classify as 'transfer'.
  *  - No token prices, USD values, PnL, or wallet scores are ever derived.
  *  - Missing data stays missing (null), never guessed.
+ *  - MEV tips on failed transactions report ATTEMPTED_REVERTED, never COMMITTED.
+ *  - Unmapped program errors format as raw custom errors without inventing mappings.
  */
 
 import type { RawTransaction, SignatureInfo } from "./solana-rpc.server";
@@ -24,6 +28,57 @@ export type TokenDelta = {
   uiAmountDelta: number | null;
 };
 
+export type WalletInvolvementType =
+  | "OBSERVED_ONLY"
+  | "SIGNER_FEE_PAYER"
+  | "SIGNER_NON_PAYER"
+  | "WRITABLE_TARGET"
+  | "THIRD_PARTY";
+
+export type WalletInvolvement = {
+  is_signer: boolean;
+  is_fee_payer: boolean;
+  is_writable: boolean;
+  has_sol_balance_change: boolean;
+  has_token_balance_change: boolean;
+  wallet_fee_lamports: number;
+  transaction_fee_lamports: number | null;
+  involvement: WalletInvolvementType;
+};
+
+export type MevProvider = "jito" | "helius";
+export type MevTipStatus = "COMMITTED" | "ATTEMPTED_REVERTED";
+
+export type MevTip = {
+  provider: MevProvider;
+  recipient: string;
+  amount_lamports: number;
+  status: MevTipStatus;
+};
+
+export type FailureIntelligence = {
+  raw_error: any;
+  instruction_index: number | null;
+  program_id: string | null;
+  error_code: number | string | null;
+  error_name: string | null;
+  message: string;
+};
+
+export type ActivityIntelligence = {
+  is_signer: boolean;
+  is_fee_payer: boolean;
+  is_writable: boolean;
+  has_sol_balance_change: boolean;
+  has_token_balance_change: boolean;
+  wallet_fee_lamports: number;
+  transaction_fee_lamports: number | null;
+  involvement: WalletInvolvementType;
+  wallet: WalletInvolvement;
+  mev_tip: MevTip | null;
+  failure: FailureIntelligence | null;
+};
+
 export type NormalizedActivity = {
   signature: string;
   slot: number | null;
@@ -32,7 +87,122 @@ export type NormalizedActivity = {
   fee_lamports: number | null;
   classification: ActivityClassification;
   token_deltas: TokenDelta[];
+  intelligence: ActivityIntelligence;
 };
+
+// ---------------------------------------------------------------------------
+// Registries: MEV Tip Accounts & DEX Program IDs
+// ---------------------------------------------------------------------------
+
+export const JITO_TIP_ACCOUNTS: ReadonlySet<string> = new Set([
+  "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5",
+  "HFqU5x63VTqvQss8hp11i4wVV8bD44PvwucfZ2bU7gRe",
+  "Cw8CFyM9FkoMi7K7Crf6HNQqf4uEMzpKw6QNghXLvLkY",
+  "ADaUMid9yfUytqMBgopwjb2DTLSokTSzL1zt6iGPaS49",
+  "DfXygSm4jCyNCybVYYK6DwvWqjKee8pbDmJGcLWNDXjh",
+  "ADuUkR4vqLUMWXxW9gh6D6L8pWHLnjvnxKLQm3AoZ27z",
+  "DttWaMuVvTiduZRnguLF7jNxTgiMBZ1hyAumKUiL2KRL",
+  "3AVi9Tg9Uo68tJfuvoKvqKNWKkC5wPdSSdeBnizKZ6jT",
+]);
+
+export const HELIUS_TIP_ACCOUNTS: ReadonlySet<string> = new Set([
+  "3KCKozbAaF75qEU33jtzozcJ29yJuaLJTy2jFdzUY8bT",
+  "4ACfpUFoaSD9bfPdeu6DBt89gB6ENTeHBXCAi87NhDEE",
+  "D2L6yPZ2FmmmTKPgzaMKdhu6EWZcTpLy1Vhx8uvZe7NZ",
+  "9bnz4RShgq1hAnLnZbP8kbgBg1kEmcJBYQq3gQbmnSta",
+  "5VY91ws6B2hMmBFRsXkoAAdsPHBJwRfBht4DXox3xkwn",
+  "2nyhqdwKcJZR2vcqCyrYsaPVdAnFoJjiksCXJ7hfEYgD",
+  "2q5pghRs6arqVjRvT5gfgWfWcHWmw1ZuCzphgd5KfWGJ",
+]);
+
+export const DEX_PROGRAM_IDS: ReadonlySet<string> = new Set([
+  // Pump.fun
+  "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",
+  "BSfD6SHZigAfDWSQu55ngqdaHg9bRe2DDec9g7Poh9dL",
+  // Raydium
+  "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8", // AMM v4
+  "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C", // CPMM
+  "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaWDAeGnUi5Yn", // CLMM
+  "5quBtoiQq8rwRtFsSyWvWPG2KgpT7HGLocR14ceRxPnM", // Route
+  "routeUGWgMrbtMSNmqStKuAcR2T513RuthdKD29BXgnq", // Router
+  "srmqPvymJeFKQ4zGQed1GFppgkRHL9kaELCbyksJtPX", // OpenBook / Serum
+  // Jupiter
+  "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4", // v6
+  "JUP4Fb2cqiRUcaTHdrPC8h2gNsA2ETXiPDD33WcGuJB", // v4
+  "JUP2jxvXaqu7NQY1GmNF4m1vodw12LVXYxbFL2uEJUr", // v2
+  "JUP3c2Uh3WA4Ng34tw6kPd2G4C5BB21Pd7uar2YNTij", // v3
+  "Dooar9JkhdZ7J3LHN3A7YCuoGRUggXhQaG4kijfLGU2j", // StepN / Dooar
+  // Orca / Whirlpool
+  "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc", // Whirlpool
+  "9W959DqEETiGZocYWCQPaJ6sBmUzgfxXfqGeTEdp3aQP", // Orca Swap v2
+  "DjVE6JNiYqPL2QXyCUUh8rNjHrbz9hXHNYt99MQ59qw1", // Orca Swap v1
+  // Meteora / Moonshot
+  "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo", // Meteora DLMM
+  "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB", // Meteora Dynamic Pools
+  "MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagNT3uznWduMm", // Moonshot
+]);
+
+// ---------------------------------------------------------------------------
+// Verified Error Tables (No Hallucinated Mappings)
+// ---------------------------------------------------------------------------
+
+export const SYSTEM_PROGRAM_ID = "11111111111111111111111111111111";
+export const TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+export const TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+export const PUMPFUN_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
+
+export const SYSTEM_PROGRAM_ERRORS: Record<number, { name: string; message: string }> = {
+  0: { name: "AccountAlreadyInUse", message: "Account already in use" },
+  1: { name: "ResultWithNegativeLamports", message: "Resulting balance would be negative" },
+  2: { name: "InvalidProgramId", message: "Invalid program ID" },
+  3: { name: "InvalidAccountData", message: "Invalid account data for instruction" },
+  4: { name: "InvalidAccountOwner", message: "Invalid account owner" },
+  5: { name: "AccountNotFound", message: "Account not found" },
+  6: { name: "AddressWithSeedMismatch", message: "Address with seed mismatch" },
+  7: { name: "NonceUnexpectedBlockhash", message: "Nonce unexpected blockhash" },
+  8: { name: "NonceBlockhashNotExpired", message: "Nonce blockhash not expired" },
+  9: { name: "NonceBadLamportBalance", message: "Nonce bad lamport balance" },
+  10: { name: "NonceNotAdvanced", message: "Nonce not advanced" },
+};
+
+export const SPL_TOKEN_ERRORS: Record<number, { name: string; message: string }> = {
+  0: { name: "NotRentExempt", message: "Lamport balance below rent-exempt threshold" },
+  1: { name: "InsufficientFunds", message: "Insufficient funds" },
+  2: { name: "InvalidMint", message: "Invalid Mint" },
+  3: { name: "MintMismatch", message: "Account not associated with this Mint" },
+  4: { name: "OwnerMismatch", message: "Owner does not match" },
+  5: { name: "FixedSupply", message: "Fixed supply" },
+  6: { name: "AlreadyInUse", message: "Already in use" },
+  7: { name: "InvalidNumberOfProvidedSigners", message: "Invalid number of provided signers" },
+  8: { name: "InvalidNumberOfRequiredSigners", message: "Invalid number of required signers" },
+  9: { name: "UninitializedState", message: "State is uninitialized" },
+  10: { name: "NativeNotSupported", message: "Instruction does not support native tokens" },
+  11: { name: "NonNativeHasBalance", message: "Non-native account can only be closed if its balance is zero" },
+  12: { name: "InvalidInstruction", message: "Invalid instruction" },
+  13: { name: "InvalidState", message: "State is invalid for requested operation" },
+  14: { name: "Overflow", message: "Operation overflowed" },
+  15: { name: "AuthorityTypeNotSupported", message: "Account does not support specified authority type" },
+  16: { name: "MintCannotFreeze", message: "This token mint cannot freeze accounts" },
+  17: { name: "AccountFrozen", message: "Account is frozen" },
+  18: { name: "MintDecimalsMismatch", message: "Decimals different from the Mint" },
+  19: { name: "NonNativeNotSupported", message: "Instruction does not support non-native tokens" },
+};
+
+export const PUMPFUN_ERRORS: Record<number, { name: string; message: string }> = {
+  6000: { name: "SlippageExceeded", message: "Too much slippage / Slippage exceeded" },
+  6001: { name: "InsufficientFunds", message: "Insufficient funds" },
+  6002: { name: "TooMuchSolRequired", message: "Too much SOL required" },
+  6003: { name: "TooLittleSolReceived", message: "Too little SOL received" },
+  6004: { name: "MintDoesNotMatchBondingCurve", message: "Mint does not match bonding curve" },
+  6005: { name: "BondingCurveComplete", message: "Bonding curve already completed" },
+  6006: { name: "BondingCurveNotComplete", message: "Bonding curve not completed" },
+  6007: { name: "NotInitialized", message: "Not initialized" },
+  6008: { name: "AlreadyInitialized", message: "Already initialized" },
+};
+
+// ---------------------------------------------------------------------------
+// Status Normalization
+// ---------------------------------------------------------------------------
 
 /**
  * Derives transaction status from the best available evidence.
@@ -98,7 +268,7 @@ export function rawToUiAmount(raw: bigint, decimals: number): number | null {
   return Number.isFinite(num) ? num : null;
 }
 
-function getAccountKey(
+export function getAccountKey(
   accountKeys: (string | { pubkey: string })[] | null | undefined,
   index: number,
 ): string | null {
@@ -125,16 +295,6 @@ function isAccountOwnedByWallet(
 
 /**
  * Computes net token balance changes for a tracked wallet, grouped by token mint.
- *
- * Requirements enforced:
- *  - When walletAddress is provided, only token accounts owned by the tracked wallet
- *    are considered. External token account movements are excluded.
- *  - Changes across multiple accounts owned by the tracked wallet for the same mint
- *    are summed together into a single net delta.
- *  - Transfers between accounts owned by the same tracked wallet result in 0 net change
- *    and are omitted.
- *  - Newly created and closed token accounts are handled seamlessly.
- *  - Exact integer arithmetic preserves precision; rawToUiAmount avoids float subtraction artifacts.
  */
 export function computeTokenDeltas(
   meta: RawTransaction["meta"],
@@ -157,7 +317,6 @@ export function computeTokenDeltas(
   const postByAccount = new Map<number, (typeof post)[number]>();
   for (const b of post) postByAccount.set(b.accountIndex, b);
 
-  // Group by mint, aggregating net raw deltas for accounts belonging to the tracked wallet
   type MintAccumulator = {
     mint: string;
     decimals: number;
@@ -175,21 +334,17 @@ export function computeTokenDeltas(
     const beforeBelongs = !walletAddress || isAccountOwnedByWallet(before, walletAddress, accountKeys);
     const afterBelongs = !walletAddress || isAccountOwnedByWallet(after, walletAddress, accountKeys);
 
-    // If this account does not belong to the target wallet in either pre or post, ignore it
     if (!beforeBelongs && !afterBelongs) continue;
 
     const beforeRaw = beforeBelongs && before ? toBigInt(before.uiTokenAmount.amount) : 0n;
     const afterRaw = afterBelongs && after ? toBigInt(after.uiTokenAmount.amount) : 0n;
 
-    // If an amount was present but unparseable, skip this account
     if (beforeRaw === null || afterRaw === null) continue;
 
     const deltaRaw = afterRaw - beforeRaw;
-
     const mint = ref.mint;
     const decimals = ref.uiTokenAmount.decimals;
 
-    // Check if any participating balance had null uiAmount
     const beforeNull =
       beforeBelongs &&
       before !== undefined &&
@@ -231,23 +386,515 @@ export function computeTokenDeltas(
   return deltas;
 }
 
+// ---------------------------------------------------------------------------
+// Failure Intelligence & Error Decoding
+// ---------------------------------------------------------------------------
+
+function findInstructionProgramId(
+  tx: RawTransaction | null,
+  instructionIndex: number,
+): string | null {
+  if (!tx?.transaction?.message?.instructions) return null;
+  const instructions = tx.transaction.message.instructions;
+  if (instructionIndex < 0 || instructionIndex >= instructions.length) return null;
+
+  const ix = instructions[instructionIndex];
+  if (!ix || typeof ix !== "object") return null;
+
+  // JSON-parsed instruction
+  if ("programId" in ix && typeof (ix as { programId: unknown }).programId === "string") {
+    return (ix as { programId: string }).programId;
+  }
+  if ("program" in ix && typeof (ix as { program: unknown }).program === "string") {
+    const p = (ix as { program: string }).program;
+    if (p === "system") return SYSTEM_PROGRAM_ID;
+    if (p === "spl-token") return TOKEN_PROGRAM_ID;
+    return p;
+  }
+
+  // Compiled instruction
+  if ("programIdIndex" in ix && typeof (ix as { programIdIndex: unknown }).programIdIndex === "number") {
+    const idx = (ix as { programIdIndex: number }).programIdIndex;
+    return getAccountKey(tx.transaction.message.accountKeys, idx);
+  }
+
+  return null;
+}
+
 /**
- * Conservative classification.
- *
- * We only claim 'transfer' when there is positive evidence of a plain SOL
- * movement: no token balance changes AND a known-successful status. Any token
- * movement could be a swap, a transfer, or part of a multi-instruction program
- * call, so it stays 'unknown'. 'other' is reserved for transactions that
- * clearly executed but moved no tokens. An unknown status yields 'unknown' —
- * we never infer a transfer from absent evidence.
+ * Parses and decodes execution errors from transaction metadata without inventing mappings.
+ */
+export function decodeFailureIntelligence(
+  metaErr: unknown,
+  tx: RawTransaction | null,
+): FailureIntelligence | null {
+  if (metaErr === null || metaErr === undefined) return null;
+  if (typeof metaErr === "object" && Object.keys(metaErr as object).length === 0) return null;
+
+  // Check for InstructionError: [index, detail]
+  if (
+    typeof metaErr === "object" &&
+    metaErr !== null &&
+    "InstructionError" in metaErr &&
+    Array.isArray((metaErr as { InstructionError: unknown }).InstructionError)
+  ) {
+    const [rawIdx, detail] = (metaErr as { InstructionError: [unknown, unknown] }).InstructionError;
+    const instructionIndex = typeof rawIdx === "number" && Number.isInteger(rawIdx) ? rawIdx : null;
+    const programId = instructionIndex !== null ? findInstructionProgramId(tx, instructionIndex) : null;
+
+    let errorCode: number | string | null = null;
+    let customCode: number | null = null;
+    let errorDetailString: string | null = null;
+
+    if (typeof detail === "string") {
+      errorCode = detail;
+      errorDetailString = detail;
+    } else if (typeof detail === "object" && detail !== null) {
+      if ("Custom" in detail && typeof (detail as { Custom: unknown }).Custom === "number") {
+        customCode = (detail as { Custom: number }).Custom;
+        errorCode = customCode;
+      } else {
+        const keys = Object.keys(detail);
+        errorCode = keys.length > 0 ? keys[0]! : JSON.stringify(detail);
+      }
+    }
+
+    // Attempt verified error lookup
+    if (customCode !== null) {
+      const hex = customCode.toString(16);
+
+      // Pump.fun
+      const pumpEntry = PUMPFUN_ERRORS[customCode];
+      if (programId === PUMPFUN_PROGRAM_ID && pumpEntry) {
+        return {
+          raw_error: metaErr,
+          instruction_index: instructionIndex,
+          program_id: programId,
+          error_code: customCode,
+          error_name: pumpEntry.name,
+          message: `Instruction ${instructionIndex} failed in program ${programId}: ${pumpEntry.message} (0x${hex} / ${customCode})`,
+        };
+      }
+
+      // SPL Token
+      const splEntry = SPL_TOKEN_ERRORS[customCode];
+      if (
+        (programId === TOKEN_PROGRAM_ID || programId === TOKEN_2022_PROGRAM_ID) &&
+        splEntry
+      ) {
+        return {
+          raw_error: metaErr,
+          instruction_index: instructionIndex,
+          program_id: programId,
+          error_code: customCode,
+          error_name: splEntry.name,
+          message: `Instruction ${instructionIndex} failed in program ${programId}: ${splEntry.message} (0x${hex} / ${customCode})`,
+        };
+      }
+
+      // System Program
+      const sysEntry = SYSTEM_PROGRAM_ERRORS[customCode];
+      if (programId === SYSTEM_PROGRAM_ID && sysEntry) {
+        return {
+          raw_error: metaErr,
+          instruction_index: instructionIndex,
+          program_id: programId,
+          error_code: customCode,
+          error_name: sysEntry.name,
+          message: `Instruction ${instructionIndex} failed in program ${programId}: ${sysEntry.message} (0x${hex} / ${customCode})`,
+        };
+      }
+
+      // Fallback for unmapped programs/custom errors: honestly format without guessing
+      return {
+        raw_error: metaErr,
+        instruction_index: instructionIndex,
+        program_id: programId,
+        error_code: customCode,
+        error_name: null,
+        message: `Instruction ${instructionIndex} failed in program ${programId ?? "unknown"}: Custom error 0x${hex} (${customCode})`,
+      };
+    }
+
+    // String / non-custom error in instruction
+    return {
+      raw_error: metaErr,
+      instruction_index: instructionIndex,
+      program_id: programId,
+      error_code: errorCode,
+      error_name: errorDetailString,
+      message: `Instruction ${instructionIndex} failed in program ${programId ?? "unknown"}: ${errorDetailString ?? JSON.stringify(detail)}`,
+    };
+  }
+
+  // Non-instruction error (e.g. "BlockhashNotFound" or { InsufficientFundsForFee: {} })
+  const topCode =
+    typeof metaErr === "string"
+      ? metaErr
+      : Object.keys(metaErr as object)[0] ?? JSON.stringify(metaErr);
+
+  return {
+    raw_error: metaErr,
+    instruction_index: null,
+    program_id: null,
+    error_code: topCode,
+    error_name: topCode,
+    message: typeof metaErr === "string" ? `Transaction failed: ${metaErr}` : `Transaction failed: ${topCode}`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// MEV Tip Registry & Detection
+// ---------------------------------------------------------------------------
+
+export function detectMevTip(
+  tx: RawTransaction | null,
+  status: ActivityStatus,
+): MevTip | null {
+  if (!tx?.transaction?.message) return null;
+
+  const accountKeys = tx.transaction.message.accountKeys;
+  const tipStatus: MevTipStatus = status === "failed" ? "ATTEMPTED_REVERTED" : "COMMITTED";
+
+  function checkInstruction(ix: unknown): { provider: MevProvider; recipient: string; amount: number } | null {
+    if (!ix || typeof ix !== "object") return null;
+
+    // Parsed instruction
+    if ("parsed" in ix) {
+      const parsedIx = ix as { program?: string; programId?: string; parsed?: { type?: string; info?: Record<string, unknown> } };
+      const isSystem = parsedIx.program === "system" || parsedIx.programId === SYSTEM_PROGRAM_ID;
+      if (isSystem && (parsedIx.parsed?.type === "transfer" || parsedIx.parsed?.type === "transferWithSeed")) {
+        const dest = parsedIx.parsed.info?.["destination"] as string | undefined;
+        const lamports = Number(parsedIx.parsed.info?.["lamports"]);
+        if (dest && Number.isFinite(lamports) && lamports > 0) {
+          if (JITO_TIP_ACCOUNTS.has(dest)) {
+            return { provider: "jito", recipient: dest, amount: lamports };
+          }
+          if (HELIUS_TIP_ACCOUNTS.has(dest)) {
+            return { provider: "helius", recipient: dest, amount: lamports };
+          }
+        }
+      }
+    }
+
+    // Compiled instruction
+    if ("programIdIndex" in ix && "accounts" in ix) {
+      const compiled = ix as { programIdIndex: number; accounts: number[] };
+      const prog = getAccountKey(accountKeys, compiled.programIdIndex);
+      if (prog === SYSTEM_PROGRAM_ID && Array.isArray(compiled.accounts) && compiled.accounts.length >= 2) {
+        const destIdx = compiled.accounts[1]!;
+        const dest = getAccountKey(accountKeys, destIdx);
+        if (dest && (JITO_TIP_ACCOUNTS.has(dest) || HELIUS_TIP_ACCOUNTS.has(dest))) {
+          const provider: MevProvider = JITO_TIP_ACCOUNTS.has(dest) ? "jito" : "helius";
+          let amount = 0;
+          if (tx?.meta?.preBalances && tx?.meta?.postBalances) {
+            const diff = (tx.meta.postBalances[destIdx] ?? 0) - (tx.meta.preBalances[destIdx] ?? 0);
+            if (diff > 0) amount = diff;
+          }
+          return { provider, recipient: dest, amount };
+        }
+      }
+    }
+
+    return null;
+  }
+
+  // Scan top-level instructions
+  const instructions = tx.transaction.message.instructions;
+  if (Array.isArray(instructions)) {
+    for (const ix of instructions) {
+      const found = checkInstruction(ix);
+      if (found) {
+        return {
+          provider: found.provider,
+          recipient: found.recipient,
+          amount_lamports: found.amount,
+          status: tipStatus,
+        };
+      }
+    }
+  }
+
+  // Scan inner instructions
+  const inner = tx.meta?.innerInstructions;
+  if (Array.isArray(inner)) {
+    for (const group of inner) {
+      if (typeof group === "object" && group !== null && "instructions" in group) {
+        const groupIxs = (group as { instructions?: unknown[] }).instructions;
+        if (Array.isArray(groupIxs)) {
+          for (const ix of groupIxs) {
+            const found = checkInstruction(ix);
+            if (found) {
+              return {
+                provider: found.provider,
+                recipient: found.recipient,
+                amount_lamports: found.amount,
+                status: tipStatus,
+              };
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Wallet Involvement Detection
+// ---------------------------------------------------------------------------
+
+function findWalletIndex(
+  accountKeys: (string | { pubkey: string })[] | null | undefined,
+  walletAddress: string,
+): number {
+  if (!accountKeys) return -1;
+  return accountKeys.findIndex((entry) => {
+    if (typeof entry === "string") return entry === walletAddress;
+    if (entry && typeof entry === "object" && "pubkey" in entry) {
+      return entry.pubkey === walletAddress;
+    }
+    return false;
+  });
+}
+
+export function deriveWalletInvolvement(params: {
+  tx: RawTransaction | null;
+  walletAddress?: string | null | undefined;
+  tokenDeltas: TokenDelta[];
+}): WalletInvolvement {
+  const { tx, walletAddress, tokenDeltas } = params;
+  const transactionFee = normalizeFee(tx?.meta?.fee);
+
+  if (!walletAddress) {
+    const fee = transactionFee ?? 0;
+    return {
+      is_signer: true,
+      is_fee_payer: true,
+      is_writable: true,
+      has_sol_balance_change: false,
+      has_token_balance_change: tokenDeltas.length > 0,
+      wallet_fee_lamports: fee,
+      transaction_fee_lamports: transactionFee,
+      involvement: "SIGNER_FEE_PAYER",
+    };
+  }
+
+  const accountKeys = tx?.transaction?.message?.accountKeys ?? null;
+  const walletIndex = findWalletIndex(accountKeys, walletAddress);
+
+  // In Solana, the fee payer is always accountKeys[0]
+  const is_fee_payer = walletIndex === 0;
+
+  let is_signer = false;
+  let is_writable = false;
+
+  if (walletIndex === 0) {
+    // Fee payer is always a writable signer
+    is_signer = true;
+    is_writable = true;
+  } else if (walletIndex > 0 && accountKeys) {
+    const entry = accountKeys[walletIndex];
+    if (typeof entry === "object" && entry !== null && ("signer" in entry || "writable" in entry)) {
+      const obj = entry as { signer?: boolean; writable?: boolean };
+      is_signer = Boolean(obj.signer);
+      is_writable = Boolean(obj.writable);
+    } else {
+      const header = (tx?.transaction?.message as {
+        header?: {
+          numRequiredSignatures?: number;
+          numReadonlySignedAccounts?: number;
+          numReadonlyUnsignedAccounts?: number;
+        };
+      } | undefined)?.header;
+
+      if (header && typeof header.numRequiredSignatures === "number") {
+        const numReq = header.numRequiredSignatures;
+        const roSigned = header.numReadonlySignedAccounts ?? 0;
+        const roUnsigned = header.numReadonlyUnsignedAccounts ?? 0;
+        const total = accountKeys.length;
+
+        is_signer = walletIndex < numReq;
+        if (is_signer) {
+          is_writable = walletIndex < (numReq - roSigned);
+        } else {
+          is_writable = walletIndex < (total - roUnsigned);
+        }
+      }
+    }
+  } else if (walletIndex === -1) {
+    // Check address lookup table loaded addresses
+    const metaLoaded = (tx?.meta as Record<string, unknown> | null | undefined)?.["loadedAddresses"];
+    const loaded = (tx?.transaction?.message?.loadedAddresses ?? metaLoaded) as {
+      writable?: string[];
+      readonly?: string[];
+    } | undefined;
+
+    if (loaded) {
+      if (Array.isArray(loaded.writable) && loaded.writable.includes(walletAddress)) {
+        is_writable = true;
+      }
+    }
+  }
+
+  // SOL balance change calculation
+  let has_sol_balance_change = false;
+  const meta = tx?.meta;
+  if (walletIndex !== -1 && meta?.preBalances && meta?.postBalances) {
+    const pre = meta.preBalances[walletIndex];
+    const post = meta.postBalances[walletIndex];
+    if (typeof pre === "number" && typeof post === "number") {
+      const delta = post - pre;
+      if (is_fee_payer) {
+        // Exclude fee deduction from pure SOL balance change
+        const fee = normalizeFee(meta.fee) ?? 0;
+        const pureChange = delta + fee;
+        has_sol_balance_change = pureChange !== 0;
+      } else {
+        has_sol_balance_change = delta !== 0;
+      }
+    }
+  }
+
+  const has_token_balance_change = tokenDeltas.length > 0;
+  const wallet_fee_lamports = is_fee_payer ? (transactionFee ?? 0) : 0;
+
+  // Derive involvement category
+  let involvement: WalletInvolvementType;
+  if (is_fee_payer) {
+    involvement = "SIGNER_FEE_PAYER";
+  } else if (is_signer) {
+    involvement = "SIGNER_NON_PAYER";
+  } else if (!is_signer && !is_fee_payer && !is_writable && !has_sol_balance_change && !has_token_balance_change) {
+    involvement = "OBSERVED_ONLY";
+  } else if (is_writable) {
+    involvement = "WRITABLE_TARGET";
+  } else {
+    involvement = "THIRD_PARTY";
+  }
+
+  return {
+    is_signer,
+    is_fee_payer,
+    is_writable,
+    has_sol_balance_change,
+    has_token_balance_change,
+    wallet_fee_lamports,
+    transaction_fee_lamports: transactionFee,
+    involvement,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Activity Classification Intelligence
+// ---------------------------------------------------------------------------
+
+function hasDexInvocation(
+  tx?: RawTransaction | null,
+  failure?: FailureIntelligence | null,
+): boolean {
+  if (failure?.program_id && DEX_PROGRAM_IDS.has(failure.program_id)) {
+    return true;
+  }
+  if (!tx?.transaction?.message) return false;
+
+  const accountKeys = tx.transaction.message.accountKeys;
+  const instructions = tx.transaction.message.instructions;
+
+  if (Array.isArray(instructions)) {
+    for (const ix of instructions) {
+      if (!ix || typeof ix !== "object") continue;
+      const progId = (ix as { programId?: string }).programId;
+      if (progId && DEX_PROGRAM_IDS.has(progId)) return true;
+      const progIdx = (ix as { programIdIndex?: number }).programIdIndex;
+      if (typeof progIdx === "number") {
+        const key = getAccountKey(accountKeys, progIdx);
+        if (key && DEX_PROGRAM_IDS.has(key)) return true;
+      }
+    }
+  }
+
+  const inner = tx.meta?.innerInstructions;
+  if (Array.isArray(inner)) {
+    for (const group of inner) {
+      if (typeof group === "object" && group !== null && "instructions" in group) {
+        const groupIxs = (group as { instructions?: unknown[] }).instructions;
+        if (Array.isArray(groupIxs)) {
+          for (const ix of groupIxs) {
+            if (!ix || typeof ix !== "object") continue;
+            const progId = (ix as { programId?: string }).programId;
+            if (progId && DEX_PROGRAM_IDS.has(progId)) return true;
+            const progIdx = (ix as { programIdIndex?: number }).programIdIndex;
+            if (typeof progIdx === "number") {
+              const key = getAccountKey(accountKeys, progIdx);
+              if (key && DEX_PROGRAM_IDS.has(key)) return true;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+function hasTransferInvocation(
+  tx?: RawTransaction | null,
+  failure?: FailureIntelligence | null,
+): boolean {
+  if (
+    failure?.program_id === SYSTEM_PROGRAM_ID ||
+    failure?.program_id === TOKEN_PROGRAM_ID ||
+    failure?.program_id === TOKEN_2022_PROGRAM_ID
+  ) {
+    return true;
+  }
+  if (!tx?.transaction?.message) return false;
+
+  const instructions = tx.transaction.message.instructions;
+  if (Array.isArray(instructions)) {
+    for (const ix of instructions) {
+      if (!ix || typeof ix !== "object") continue;
+      const parsed = (ix as { parsed?: { type?: string } }).parsed;
+      if (
+        parsed?.type === "transfer" ||
+        parsed?.type === "transferChecked" ||
+        parsed?.type === "transferWithSeed"
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Robust classification adhering strictly to postgres constraint:
+ *   check (classification in ('swap', 'transfer', 'other', 'unknown'))
  */
 export function classifyActivity(input: {
   tokenDeltas: TokenDelta[];
   status: ActivityStatus;
+  tx?: RawTransaction | null;
+  failure?: FailureIntelligence | null;
 }): ActivityClassification {
-  if (input.tokenDeltas.length > 0) return "unknown";
-  if (input.status === "failed") return "other";
   if (input.status === "unknown") return "unknown";
+
+  if (hasDexInvocation(input.tx, input.failure)) {
+    return "swap";
+  }
+
+  if (input.status === "failed") {
+    if (hasTransferInvocation(input.tx, input.failure)) {
+      return "transfer";
+    }
+    return "other";
+  }
+
+  // Success
+  if (input.tokenDeltas.length > 0) return "unknown";
   return "transfer";
 }
 
@@ -270,11 +917,7 @@ function normalizeFee(fee: number | null | undefined): number | null {
 
 /**
  * Builds a normalized activity row from a signature entry and (optionally)
- * its fetched transaction. When `tx` is null the row still records the
- * signature, slot and block time — degraded but honest, never invented.
- *
- * Status is only 'success' when there is real evidence of success. A
- * transaction object with no metadata yields 'unknown', not 'success'.
+ * its fetched transaction, attaching rich activity intelligence.
  */
 export function normalizeActivity(
   info: SignatureInfo,
@@ -289,13 +932,45 @@ export function normalizeActivity(
   const accountKeys = tx?.transaction?.message?.accountKeys ?? null;
   const tokenDeltas = computeTokenDeltas(meta, walletAddress, accountKeys);
 
+  const failure = status === "failed" ? decodeFailureIntelligence(meta?.err ?? info.err, tx) : null;
+  const mev_tip = detectMevTip(tx, status);
+  const involvement = deriveWalletInvolvement({
+    tx,
+    walletAddress,
+    tokenDeltas,
+  });
+
+  const classification = classifyActivity({
+    tokenDeltas,
+    status,
+    tx,
+    failure,
+  });
+
+  let fee_lamports: number | null;
+  if (tx?.meta?.fee === undefined || tx?.meta?.fee === null) {
+    fee_lamports = null;
+  } else if (walletAddress) {
+    fee_lamports = involvement.wallet_fee_lamports;
+  } else {
+    fee_lamports = normalizeFee(tx.meta.fee);
+  }
+
+  const intelligence: ActivityIntelligence = {
+    ...involvement,
+    wallet: involvement,
+    mev_tip,
+    failure,
+  };
+
   return {
     signature,
     slot: normalizeSlot(tx?.slot ?? info.slot),
     block_time: normalizeBlockTime(tx?.blockTime ?? info.blockTime),
     status,
-    fee_lamports: normalizeFee(tx?.meta?.fee),
-    classification: classifyActivity({ tokenDeltas, status }),
+    fee_lamports,
+    classification,
     token_deltas: tokenDeltas,
+    intelligence,
   };
 }

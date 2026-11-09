@@ -901,3 +901,228 @@ describe("Local development mock mode (PGRST205 fallback)", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Activity intelligence serialization and unpacking contract tests
+// ---------------------------------------------------------------------------
+
+describe("Activity intelligence serialization and unpacking", () => {
+  it("serializes token_deltas as an envelope with intelligence in runSync", async () => {
+    const { client, calls } = makeClient({});
+    const res = await run(client);
+
+    expect(res.ok).toBe(true);
+    const insert = firstUpsert(calls);
+    expect(insert.rows).toBeDefined();
+    expect(insert.rows!.length).toBeGreaterThan(0);
+
+    const firstRow = insert.rows![0] as any;
+    expect(firstRow.token_deltas).toHaveProperty("deltas");
+    expect(firstRow.token_deltas).toHaveProperty("intelligence");
+    expect(firstRow.token_deltas.intelligence).toBeDefined();
+    expect(firstRow.fee_lamports).toBeDefined();
+  });
+
+  it("unpackTokenDeltasAndIntelligence unpacks legacy array format", async () => {
+    const { unpackTokenDeltasAndIntelligence } = await import("./activity.functions");
+    const legacyArray = [
+      {
+        mint: "So11111111111111111111111111111111111111112",
+        amountDelta: "1000000",
+        decimals: 9,
+        uiAmountDelta: 0.001,
+      },
+    ];
+
+    const unpacked = unpackTokenDeltasAndIntelligence(legacyArray);
+    expect(unpacked.intelligence).toBeNull();
+    expect(unpacked.token_deltas).toHaveLength(1);
+    expect(unpacked.token_deltas[0]?.mint).toBe("So11111111111111111111111111111111111111112");
+  });
+
+  it("unpackTokenDeltasAndIntelligence unpacks modern envelope format", async () => {
+    const { unpackTokenDeltasAndIntelligence } = await import("./activity.functions");
+    const envelope = {
+      deltas: [
+        {
+          mint: "So11111111111111111111111111111111111111112",
+          amountDelta: "2000000",
+          decimals: 9,
+          uiAmountDelta: 0.002,
+        },
+      ],
+      intelligence: {
+        involvement: "OBSERVED_ONLY",
+        is_signer: false,
+        is_fee_payer: false,
+        is_writable: false,
+        has_sol_balance_change: false,
+        has_token_balance_change: false,
+        wallet_fee_lamports: 0,
+        transaction_fee_lamports: 5000,
+        wallet: {
+          involvement: "OBSERVED_ONLY",
+          is_signer: false,
+          is_fee_payer: false,
+          is_writable: false,
+          has_sol_balance_change: false,
+          has_token_balance_change: false,
+          wallet_fee_lamports: 0,
+          transaction_fee_lamports: 5000,
+        },
+        mev_tip: null,
+        failure: null,
+      },
+    };
+
+    const unpacked = unpackTokenDeltasAndIntelligence(envelope);
+    expect(unpacked.token_deltas).toHaveLength(1);
+    expect(unpacked.intelligence).toBeDefined();
+    expect(unpacked.intelligence?.involvement).toBe("OBSERVED_ONLY");
+    expect(unpacked.intelligence?.wallet_fee_lamports).toBe(0);
+  });
+
+  it("executeListWalletActivity assigns unpacked intelligence fields to ActivityRow", async () => {
+    const { executeListWalletActivity } = await import("./activity.functions");
+
+    const rowFromDb = {
+      id: "row-intel-1",
+      signature: "sig-test-intel",
+      slot: 250000,
+      block_time: "2026-11-09T12:00:00Z",
+      status: "failed",
+      fee_lamports: 0,
+      classification: "swap",
+      token_deltas: {
+        deltas: [],
+        intelligence: {
+          involvement: "OBSERVED_ONLY",
+          is_signer: false,
+          is_fee_payer: false,
+          is_writable: false,
+          has_sol_balance_change: false,
+          has_token_balance_change: false,
+          wallet_fee_lamports: 0,
+          transaction_fee_lamports: 5000,
+          wallet: {
+            involvement: "OBSERVED_ONLY",
+            is_signer: false,
+            is_fee_payer: false,
+            is_writable: false,
+            has_sol_balance_change: false,
+            has_token_balance_change: false,
+            wallet_fee_lamports: 0,
+            transaction_fee_lamports: 5000,
+          },
+          mev_tip: {
+            provider: "jito",
+            recipient: "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5",
+            amount_lamports: 10000000,
+            status: "ATTEMPTED_REVERTED",
+          },
+          failure: {
+            raw_error: { InstructionError: [2, { Custom: 6000 }] },
+            instruction_index: 2,
+            program_id: "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",
+            error_code: 6000,
+            error_name: "SlippageExceeded",
+            message: "Too much slippage / Slippage exceeded",
+          },
+        },
+      },
+      created_at: "2026-11-09T12:00:00Z",
+    };
+
+    const mockSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            order: () => ({
+              limit: async () => ({ data: [rowFromDb], error: null }),
+            }),
+          }),
+        }),
+      }),
+    };
+
+    const res = await executeListWalletActivity(mockSupabase, WALLET_ID, 25);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.rows).toHaveLength(1);
+      const row = res.rows[0];
+      expect(row).toBeDefined();
+      if (!row) return;
+      expect(row.involvement).toBe("OBSERVED_ONLY");
+      expect(row.is_signer).toBe(false);
+      expect(row.is_fee_payer).toBe(false);
+      expect(row.is_writable).toBe(false);
+      expect(row.wallet_fee_lamports).toBe(0);
+      expect(row.transaction_fee_lamports).toBe(5000);
+      expect(row.failure_message).toBe("Too much slippage / Slippage exceeded");
+      expect(row.failure_program_id).toBe("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
+      expect(row.failure_instruction_index).toBe(2);
+      expect(row.mev_tip).toEqual({
+        provider: "jito",
+        recipient: "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5",
+        amount_lamports: 10000000,
+        status: "ATTEMPTED_REVERTED",
+      });
+      expect(row.intelligence).toBeDefined();
+    }
+  });
+
+  it("executeListWalletActivity preserves backwards compatibility with legacy array rows", async () => {
+    const { executeListWalletActivity } = await import("./activity.functions");
+
+    const legacyRowFromDb = {
+      id: "row-legacy-1",
+      signature: "sig-test-legacy",
+      slot: 240000,
+      block_time: "2026-11-08T12:00:00Z",
+      status: "success",
+      fee_lamports: 5000,
+      classification: "transfer",
+      token_deltas: [
+        {
+          mint: "So11111111111111111111111111111111111111112",
+          amountDelta: "5000000",
+          decimals: 9,
+          uiAmountDelta: 0.005,
+        },
+      ],
+      created_at: "2026-11-08T12:00:00Z",
+    };
+
+    const mockSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            order: () => ({
+              limit: async () => ({ data: [legacyRowFromDb], error: null }),
+            }),
+          }),
+        }),
+      }),
+    };
+
+    const res = await executeListWalletActivity(mockSupabase, WALLET_ID, 25);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.rows).toHaveLength(1);
+      const row = res.rows[0];
+      expect(row).toBeDefined();
+      if (!row) return;
+      expect(row.token_deltas).toHaveLength(1);
+      expect(row.intelligence).toBeNull();
+      expect(row.involvement).toBeUndefined();
+      expect(row.is_signer).toBeUndefined();
+      expect(row.is_fee_payer).toBeUndefined();
+      expect(row.wallet_fee_lamports).toBeNull();
+      expect(row.transaction_fee_lamports).toBeNull();
+      expect(row.failure_message).toBeNull();
+      expect(row.failure_program_id).toBeNull();
+      expect(row.failure_instruction_index).toBeNull();
+      expect(row.mev_tip).toBeNull();
+    }
+  });
+});

@@ -14,7 +14,14 @@ import {
   type SignatureInfo,
   type RawTransaction,
 } from "./solana-rpc.server";
-import { normalizeActivity, type NormalizedActivity, type TokenDelta } from "./solana-activity";
+import {
+  normalizeActivity,
+  type ActivityIntelligence,
+  type MevTip,
+  type NormalizedActivity,
+  type TokenDelta,
+  type WalletInvolvementType,
+} from "./solana-activity";
 import { nextCheckpoint, sliceNewSignatures } from "./solana-checkpoint";
 import { readTelegramConfig, sendTelegramMessage } from "./telegram.server";
 import { formatTelegramAlert } from "./telegram-alert";
@@ -34,6 +41,17 @@ export type ActivityRow = {
   classification: string;
   token_deltas: TokenDelta[];
   created_at: string;
+  involvement?: WalletInvolvementType;
+  is_signer?: boolean;
+  is_fee_payer?: boolean;
+  is_writable?: boolean;
+  wallet_fee_lamports?: number | null;
+  transaction_fee_lamports?: number | null;
+  failure_message?: string | null;
+  failure_program_id?: string | null;
+  failure_instruction_index?: number | null;
+  mev_tip?: MevTip | null;
+  intelligence?: ActivityIntelligence | null;
 };
 
 export type SyncResult =
@@ -493,7 +511,9 @@ export async function runSync(
     status: row.status,
     fee_lamports: row.fee_lamports,
     classification: row.classification,
-    token_deltas: row.token_deltas,
+    token_deltas: row.intelligence
+      ? { deltas: row.token_deltas, intelligence: row.intelligence }
+      : row.token_deltas,
     source_host: config.host,
   }));
 
@@ -699,6 +719,40 @@ function parseTokenDeltas(value: unknown): TokenDelta[] {
   return parsed.success ? parsed.data : [];
 }
 
+type TokenDeltasEnvelope = {
+  deltas: unknown;
+  intelligence?: ActivityIntelligence | null;
+};
+
+/**
+ * Unpacks the `token_deltas` JSONB column, supporting backwards compatibility
+ * for legacy arrays as well as modern { deltas, intelligence } envelopes.
+ */
+export function unpackTokenDeltasAndIntelligence(raw: unknown): {
+  token_deltas: TokenDelta[];
+  intelligence: ActivityIntelligence | null;
+} {
+  if (Array.isArray(raw)) {
+    return {
+      token_deltas: parseTokenDeltas(raw),
+      intelligence: null,
+    };
+  }
+
+  if (raw && typeof raw === "object" && "deltas" in raw) {
+    const envelope = raw as TokenDeltasEnvelope;
+    return {
+      token_deltas: parseTokenDeltas(envelope.deltas),
+      intelligence: envelope.intelligence ?? null,
+    };
+  }
+
+  return {
+    token_deltas: [],
+    intelligence: null,
+  };
+}
+
 /**
  * Local development mock mode configuration.
  *
@@ -843,7 +897,29 @@ export async function executeListWalletActivity(
   const trimmed = truncated ? list.slice(0, limit) : list;
   return {
     ok: true,
-    rows: trimmed.map((row: any) => ({ ...row, token_deltas: parseTokenDeltas(row.token_deltas) })),
+    rows: trimmed.map((row: any) => {
+      const { token_deltas, intelligence } = unpackTokenDeltasAndIntelligence(row.token_deltas);
+      return {
+        ...row,
+        token_deltas,
+        involvement: intelligence?.involvement ?? row.involvement,
+        is_signer: intelligence?.is_signer ?? row.is_signer,
+        is_fee_payer: intelligence?.is_fee_payer ?? row.is_fee_payer,
+        is_writable: intelligence?.is_writable ?? row.is_writable,
+        wallet_fee_lamports:
+          intelligence?.wallet_fee_lamports ?? row.wallet_fee_lamports ?? null,
+        transaction_fee_lamports:
+          intelligence?.transaction_fee_lamports ?? row.transaction_fee_lamports ?? null,
+        failure_message:
+          intelligence?.failure?.message ?? row.failure_message ?? null,
+        failure_program_id:
+          intelligence?.failure?.program_id ?? row.failure_program_id ?? null,
+        failure_instruction_index:
+          intelligence?.failure?.instruction_index ?? row.failure_instruction_index ?? null,
+        mev_tip: intelligence?.mev_tip ?? row.mev_tip ?? null,
+        intelligence: intelligence ?? row.intelligence ?? null,
+      };
+    }),
     truncated,
   };
 }
