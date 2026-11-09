@@ -456,6 +456,7 @@ export async function runSync(
     }
     if (res.detailFailed) {
       detailFailures += 1;
+      unavailable += 1;
     } else if (res.tx === null) {
       unavailable += 1;
     }

@@ -381,4 +381,107 @@ describe("WalletActivityPanel Component", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/Committed MEV tip/)).not.toBeInTheDocument();
   });
+
+  it("13. Does not display partial-sync warning when unavailable count is 0 even if partial is true", async () => {
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [],
+      truncated: false,
+    });
+    vi.mocked(activityFunctions.syncWalletActivity).mockResolvedValue({
+      ok: true,
+      inserted: 0,
+      duplicates: 2,
+      unavailable: 0,
+      partial: true,
+      checkpoint_saved: true,
+      inserted_activity_ids: [],
+      last_synced_at: new Date().toISOString(),
+      configured: true,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    const refreshBtn = await screen.findByRole("button", { name: /Refresh/i });
+    fireEvent.click(refreshBtn);
+
+    // Must NOT show partial warning when incomplete count is 0
+    expect(screen.queryByText(/Partial data: 0 transaction/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not be fully loaded from the RPC/)).not.toBeInTheDocument();
+    // Instead falls through to up-to-date notice
+    expect(
+      await screen.findByText("Already up to date — no new transactions found."),
+    ).toBeInTheDocument();
+  });
+
+  it("14. Table header displays 'Wallet Fee' and details show both Tracked Wallet Fee and Transaction Network Fee", async () => {
+    const row: activityFunctions.ActivityRow = {
+      id: "row-header-check",
+      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      slot: 123456,
+      block_time: "2026-10-26T12:00:00.000Z",
+      status: "success",
+      classification: "transfer",
+      fee_lamports: 5000,
+      token_deltas: [],
+      created_at: "2026-10-26T12:00:00.000Z",
+      wallet_fee_lamports: 5000,
+      transaction_fee_lamports: 5000,
+      is_fee_payer: true,
+    };
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [row],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    // Table header must be 'Wallet Fee', not ambiguous 'Fee'
+    expect(await screen.findByRole("columnheader", { name: "Wallet Fee" })).toBeInTheDocument();
+
+    // Expand details
+    const statusBadge = await screen.findByText("Success");
+    fireEvent.click(statusBadge);
+
+    expect(screen.getByText("Tracked Wallet Fee: 0.000005000 SOL")).toBeInTheDocument();
+    expect(screen.getByText("Transaction Network Fee: 0.000005000 SOL")).toBeInTheDocument();
+  });
+
+  it("15. Does not attribute third-party network fees to tracked wallet for legacy or observed records", async () => {
+    const legacyThirdPartyRow: activityFunctions.ActivityRow = {
+      id: "row-legacy-third-party",
+      signature: "22nq7RFzQhTpCk9UpWPE3FnRw1fuM5PWyqCibv9TrkEgf9nQ7skFCd8L9QVhRWBiKjWsV3xS2tnqwWfj8FaLUNzV",
+      slot: 467122382,
+      block_time: "2026-10-26T12:00:00.000Z",
+      status: "failed",
+      classification: "swap",
+      fee_lamports: 5923,
+      token_deltas: [],
+      created_at: "2026-10-26T12:00:00.000Z",
+      involvement: "OBSERVED_ONLY",
+      is_fee_payer: false,
+      wallet_fee_lamports: 0,
+      transaction_fee_lamports: 5923,
+    };
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [legacyThirdPartyRow],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    expect(await screen.findByText("Observed Only")).toBeInTheDocument();
+    // Table column for Wallet Fee must display 0 SOL, NOT the 3rd party 5923 lamports
+    expect(screen.getByText("0 SOL")).toBeInTheDocument();
+
+    const failedBadge = await screen.findByText("Failed");
+    fireEvent.click(failedBadge);
+
+    expect(screen.getByText("Tracked Wallet Fee: 0 SOL")).toBeInTheDocument();
+    expect(screen.getByText("Transaction Network Fee: 0.000005923 SOL")).toBeInTheDocument();
+  });
 });

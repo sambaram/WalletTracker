@@ -88,7 +88,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
         // of reporting a clean refresh that did not happen.
         setNotice(CHECKPOINT_SAVE_FAILED_MESSAGE);
         toast.error(CHECKPOINT_SAVE_FAILED_MESSAGE);
-      } else if (res.partial) {
+      } else if (res.partial && (res.unavailable ?? 0) > 0) {
         setNotice(
           `Partial data: ${res.unavailable} transaction(s) could not be fully loaded from the RPC.`,
         );
@@ -198,7 +198,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                     scope="col"
                     className="hidden px-3 py-2.5 text-left font-normal lg:table-cell"
                   >
-                    Fee
+                    Wallet Fee
                   </th>
                   <th scope="col" className="px-5 py-2.5 text-right font-normal">
                     Explorer
@@ -208,7 +208,12 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
               <tbody>
                 {rows.map((row) => {
                   const status = statusLabel(row.status);
-                  const fee = formatFee(row.wallet_fee_lamports ?? row.fee_lamports);
+                  const walletFee =
+                    row.wallet_fee_lamports !== null && row.wallet_fee_lamports !== undefined
+                      ? formatFee(row.wallet_fee_lamports)
+                      : row.involvement === "OBSERVED_ONLY" || row.is_fee_payer === false
+                        ? "0 SOL"
+                        : formatFee(row.fee_lamports);
                   const isExpanded = expandedRowId === row.id;
                   const hasDetails =
                     row.token_deltas.length > 0 ||
@@ -269,7 +274,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                           )}
                         </td>
                         <td className="tabular hidden px-3 py-3 text-xs text-muted-foreground lg:table-cell">
-                          {fee ?? "—"}
+                          {walletFee ?? "—"}
                         </td>
                         <td className="px-5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                           <a
@@ -343,7 +348,18 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                         </p>
                                       </>
                                     ) : (
-                                      <p>{fee ?? "0 SOL"}</p>
+                                      <>
+                                        <p>
+                                          Tracked Wallet Fee:{" "}
+                                          {formatFee(
+                                            row.wallet_fee_lamports ?? row.fee_lamports,
+                                          ) ?? "0 SOL"}
+                                        </p>
+                                        <p className="text-subtle text-[11px]">
+                                          Transaction Network Fee:{" "}
+                                          {formatFee(row.fee_lamports) ?? "0 SOL"}
+                                        </p>
+                                      </>
                                     )}
                                   </div>
                                 </div>
