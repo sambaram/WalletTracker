@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { Check, Copy, ExternalLink, HelpCircle, Loader2, ShieldCheck, Sparkles } from "lucide-react";
+import { Check, Copy, ExternalLink, HelpCircle, Loader2, ShieldCheck, Sparkles, CreditCard } from "lucide-react";
 import { toast } from "sonner";
 import {
   getUserEntitlement,
@@ -102,219 +102,229 @@ export function BillingStatusCard() {
   };
 
   return (
-    <div className="surface mt-8 rounded-xl border bg-background p-6 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-semibold tracking-tight">Subscription & Billing</h2>
-            <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-500 text-xs">
-              Test mode
-            </Badge>
+    <section className="rounded-xl border border-zinc-800/80 bg-[#09090b] shadow-2xl overflow-hidden mt-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/80 px-6 py-4 bg-zinc-950/40">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/80">
+            <CreditCard className="h-4 w-4 text-zinc-300" />
           </div>
-          <p className="text-xs text-muted-foreground">
-            Server-verified Solana on-chain entitlement. No third-party recurring charges.
-          </p>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold tracking-tight text-white">Subscription & Billing</h2>
+              <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-400 font-mono text-[10px] tracking-wide py-0.5">
+                Test mode
+              </Badge>
+            </div>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Server-verified Solana on-chain entitlement. No third-party recurring charges.
+            </p>
+          </div>
         </div>
 
         {/* Current Entitlement Badge */}
         <div>
           {isLoading ? (
-            <Skeleton className="h-6 w-24" />
+            <Skeleton className="h-6 w-24 bg-zinc-900" />
           ) : error || !entitlementData?.ok ? (
-            <Badge variant="destructive">Status unavailable</Badge>
+            <Badge variant="destructive" className="bg-rose-500/10 text-rose-400 border border-rose-500/30 font-mono text-xs">
+              Status unavailable
+            </Badge>
           ) : entitlement?.isActivePro ? (
-            <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1 py-1 px-3">
+            <Badge className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/25 font-mono text-xs gap-1.5 py-1 px-3">
               <ShieldCheck className="h-3.5 w-3.5" />
               Pro Pilot Active
             </Badge>
           ) : (
-            <Badge variant="secondary" className="gap-1 py-1 px-3">
+            <Badge variant="secondary" className="bg-zinc-900 text-zinc-300 border border-zinc-800 font-mono text-xs gap-1 py-1 px-3">
               Free Plan (3 wallets)
             </Badge>
           )}
         </div>
       </div>
 
-      <div className="mt-5 grid gap-6 md:grid-cols-2">
-        {/* Plan Overview */}
-        <div className="space-y-4 text-sm">
-          <h3 className="font-medium text-foreground">Current Plan Details</h3>
-          {isLoading ? (
-            <div className="space-y-2">
-              <Skeleton className="h-4 w-48" />
-              <Skeleton className="h-4 w-36" />
-            </div>
-          ) : entitlement?.isActivePro ? (
-            <div className="rounded-lg border bg-secondary/50 p-4 space-y-2">
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Plan Tier</span>
-                <span className="font-semibold text-foreground">Pro Pilot</span>
+      <div className="p-6">
+        <div className="grid gap-6 md:grid-cols-2">
+          {/* Plan Overview */}
+          <div className="space-y-4 text-sm">
+            <h3 className="font-medium text-zinc-200 text-xs uppercase font-mono tracking-wider">
+              Current Plan Details
+            </h3>
+            {isLoading ? (
+              <div className="space-y-2">
+                <Skeleton className="h-4 w-48 bg-zinc-900" />
+                <Skeleton className="h-4 w-36 bg-zinc-900" />
               </div>
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Monitored Wallets Allowed</span>
-                <span className="font-medium text-foreground">Up to {entitlement.walletLimit} wallets</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Active Expiry</span>
-                <span className="font-mono text-xs text-foreground">
-                  {entitlement.currentPeriodEnd
-                    ? new Date(entitlement.currentPeriodEnd).toLocaleDateString(undefined, {
-                        year: "numeric",
-                        month: "short",
-                        day: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })
-                    : "Active"}
-                </span>
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-lg border bg-secondary/30 p-4 space-y-2">
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Current Tier</span>
-                <span className="font-medium text-foreground">Free Tier</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Wallet Capacity</span>
-                <span className="font-medium text-foreground">3 tracked wallets</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Telegram Alerts</span>
-                <span className="font-medium text-foreground">Standard notifications</span>
-              </div>
-            </div>
-          )}
-
-          <div className="flex items-start gap-2 rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">
-            <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-            <span>
-              CADELYT uses atomic Solana payment settlement. Entitlements automatically drop back to the Free plan if
-              a period ends without a renewed pilot invoice settlement.
-            </span>
-          </div>
-        </div>
-
-        {/* Pro Pilot Activation / Extension Box */}
-        <div className="rounded-xl border bg-secondary/20 p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <h3 className="font-medium text-foreground flex items-center gap-1.5">
-                <Sparkles className="h-4 w-4 text-amber-500" />
-                {entitlement?.isActivePro ? "Extend Pro Pilot" : "Activate Pro Pilot"}
-              </h3>
-              <span className="text-xs font-semibold text-muted-foreground">30 Days</span>
-            </div>
-
-            <p className="mt-2 text-xs text-muted-foreground">
-              Upgrade to 25 monitored wallets and priority Telegram alert fanout. Fixed rate pilot:{" "}
-              <strong className="text-foreground">0.05 SOL</strong> for 30 days.
-            </p>
-
-            {/* Active Invoice Details */}
-            {activeInvoice ? (
-              <div className="mt-4 rounded-lg border bg-background p-4 space-y-3">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-muted-foreground">Amount Required:</span>
-                  <span className="font-mono font-semibold text-foreground">
-                    {(Number(activeInvoice.amount_lamports) / 1e9).toFixed(3)} SOL
+            ) : entitlement?.isActivePro ? (
+              <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-4 space-y-2.5 text-xs">
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-400">Plan Tier</span>
+                  <span className="font-semibold text-white font-mono">Pro Pilot</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-400">Monitored Wallets Allowed</span>
+                  <span className="font-medium text-zinc-200 font-mono">Up to {entitlement.walletLimit} wallets</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-400">Active Expiry</span>
+                  <span className="font-mono text-xs text-zinc-300">
+                    {entitlement.currentPeriodEnd
+                      ? new Date(entitlement.currentPeriodEnd).toLocaleDateString(undefined, {
+                          year: "numeric",
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })
+                      : "Active"}
                   </span>
                 </div>
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-muted-foreground">Network:</span>
-                  <Badge variant="outline" className="text-[10px] uppercase font-mono py-0">
-                    {activeInvoice.network}
-                  </Badge>
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[11px] text-muted-foreground block">Send to Treasury Address:</span>
-                  <div className="flex items-center gap-1">
-                    <code className="text-[11px] font-mono bg-secondary px-2 py-1 rounded truncate flex-1">
-                      {shortAddress(activeInvoice.recipient_address, 10)}
-                    </code>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-7 w-7"
-                      onClick={() => copyToClipboard(activeInvoice.recipient_address)}
-                      title="Copy Address"
-                      aria-label="Copy Address"
-                    >
-                      {copiedAddress ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                    </Button>
-                    <a
-                      href={explorerAccountUrl(activeInvoice.recipient_address)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
-                      title="View in Solana Explorer"
-                      aria-label="View in Solana Explorer"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  </div>
-                </div>
-
-                {/* Signature submission form */}
-                <form onSubmit={handleSubmitPayment} className="pt-2 space-y-2">
-                  <label htmlFor="tx-sig-input" className="text-[11px] font-medium text-foreground block">
-                    Paste Transaction Signature:
-                  </label>
-                  <div className="flex gap-2">
-                    <Input
-                      id="tx-sig-input"
-                      placeholder="Solana transaction signature (base58)"
-                      value={signature}
-                      onChange={(e) => setSignature(e.target.value)}
-                      disabled={isSettling}
-                      className="text-xs font-mono h-8"
-                      autoComplete="off"
-                      spellCheck="false"
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      disabled={isSettling || !signature.trim()}
-                      className="h-8 px-3 shrink-0"
-                    >
-                      {isSettling ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                          Verifying...
-                        </>
-                      ) : (
-                        "Verify & Settle"
-                      )}
-                    </Button>
-                  </div>
-                </form>
               </div>
-            ) : null}
+            ) : (
+              <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-4 space-y-2.5 text-xs">
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-400">Current Tier</span>
+                  <span className="font-medium text-zinc-200 font-mono">Free Tier</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-400">Wallet Capacity</span>
+                  <span className="font-medium text-zinc-200 font-mono">3 tracked wallets</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-400">Telegram Alerts</span>
+                  <span className="font-medium text-zinc-200">Standard notifications</span>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-start gap-2.5 rounded-lg border border-zinc-800/60 bg-zinc-900/30 p-3.5 text-xs text-zinc-400 leading-relaxed">
+              <HelpCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" />
+              <span>
+                CADELYT uses atomic Solana payment settlement. Entitlements automatically drop back to the Free plan if
+                a period ends without a renewed pilot invoice settlement.
+              </span>
+            </div>
           </div>
 
-          {!activeInvoice && (
-            <div className="pt-4">
-              <Button
-                onClick={handleCreateInvoice}
-                disabled={isGeneratingInvoice}
-                className="w-full text-xs"
-                variant="default"
-              >
-                {isGeneratingInvoice ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin mr-2" />
-                    Generating Invoice...
-                  </>
-                ) : entitlement?.isActivePro ? (
-                  "Generate Extension Invoice (0.05 SOL)"
-                ) : (
-                  "Get Pro Pilot Invoice (0.05 SOL)"
-                )}
-              </Button>
+          {/* Pro Pilot Activation / Extension Box */}
+          <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-5 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between">
+                <h3 className="font-medium text-white flex items-center gap-1.5 text-xs uppercase font-mono tracking-wider">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                  {entitlement?.isActivePro ? "Extend Pro Pilot" : "Activate Pro Pilot"}
+                </h3>
+                <span className="text-[11px] font-mono text-zinc-400">30 Days</span>
+              </div>
+
+              <p className="mt-2 text-xs text-zinc-400 leading-relaxed">
+                Upgrade to 25 monitored wallets and priority Telegram alert fanout. Fixed rate pilot:{" "}
+                <strong className="text-white font-mono">0.05 SOL</strong> for 30 days.
+              </p>
+
+              {/* Active Invoice Details */}
+              {activeInvoice ? (
+                <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-900/80 p-4 space-y-3">
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-zinc-400">Amount Required:</span>
+                    <span className="font-mono font-semibold text-white">
+                      {(Number(activeInvoice.amount_lamports) / 1e9).toFixed(3)} SOL
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-zinc-400">Network:</span>
+                    <Badge variant="outline" className="text-[10px] uppercase font-mono py-0 border-zinc-700 text-zinc-300">
+                      {activeInvoice.network}
+                    </Badge>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-zinc-400 block font-mono">Send to Treasury Address:</span>
+                    <div className="flex items-center gap-1">
+                      <code className="text-[11px] font-mono bg-black/60 border border-zinc-800 px-2 py-1 rounded truncate flex-1 text-zinc-200">
+                        {shortAddress(activeInvoice.recipient_address, 10)}
+                      </code>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-zinc-400 hover:text-white"
+                        onClick={() => copyToClipboard(activeInvoice.recipient_address)}
+                        title="Copy Address"
+                        aria-label="Copy Address"
+                      >
+                        {copiedAddress ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                      </Button>
+                      <a
+                        href={explorerAccountUrl(activeInvoice.recipient_address)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                        title="View in Solana Explorer"
+                        aria-label="View in Solana Explorer"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* Signature submission form */}
+                  <form onSubmit={handleSubmitPayment} className="pt-2 space-y-2">
+                    <label htmlFor="tx-sig-input" className="text-[11px] font-medium text-zinc-300 block font-mono">
+                      Paste Transaction Signature:
+                    </label>
+                    <div className="flex gap-2">
+                      <Input
+                        id="tx-sig-input"
+                        placeholder="Solana transaction signature (base58)"
+                        value={signature}
+                        onChange={(e) => setSignature(e.target.value)}
+                        disabled={isSettling}
+                        className="text-xs font-mono h-8 bg-black/60 border-zinc-800 text-zinc-200 placeholder-zinc-500 focus:border-zinc-700"
+                        autoComplete="off"
+                        spellCheck="false"
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={isSettling || !signature.trim()}
+                        className="h-8 px-3.5 shrink-0 bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium"
+                      >
+                        {isSettling ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                            Verifying...
+                          </>
+                        ) : (
+                          "Verify & Settle"
+                        )}
+                      </Button>
+                    </div>
+                  </form>
+                </div>
+              ) : null}
             </div>
-          )}
+
+            {!activeInvoice && (
+              <div className="pt-4">
+                <Button
+                  onClick={handleCreateInvoice}
+                  disabled={isGeneratingInvoice}
+                  className="w-full text-xs h-9 bg-primary text-primary-foreground hover:bg-primary/90 font-medium"
+                >
+                  {isGeneratingInvoice ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin mr-2" />
+                      Generating Invoice...
+                    </>
+                  ) : entitlement?.isActivePro ? (
+                    "Generate Extension Invoice (0.05 SOL)"
+                  ) : (
+                    "Get Pro Pilot Invoice (0.05 SOL)"
+                  )}
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

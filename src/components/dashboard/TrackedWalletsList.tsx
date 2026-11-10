@@ -1,0 +1,242 @@
+import React, { useState } from "react";
+import { Copy, Check, ExternalLink, Play, Pause, Trash2, Activity, Search, RefreshCw, Shield } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { explorerAccountUrl, shortAddress } from "@/lib/solana";
+import { cn } from "@/lib/utils";
+
+export interface TrackedWalletItem {
+  id: string;
+  address: string;
+  label: string | null;
+  tags: string[];
+  is_paused: boolean;
+  last_synced_at: string | null;
+  created_at?: string;
+}
+
+interface TrackedWalletsListProps {
+  wallets: TrackedWalletItem[];
+  isLoading: boolean;
+  selectedWalletId: string | null;
+  onSelectWallet: (id: string | null) => void;
+  onTogglePause: (id: string, currentPaused: boolean) => Promise<void>;
+  onRemoveWallet: (id: string) => Promise<void>;
+}
+
+export function TrackedWalletsList({
+  wallets,
+  isLoading,
+  selectedWalletId,
+  onSelectWallet,
+  onTogglePause,
+  onRemoveWallet,
+}: TrackedWalletsListProps) {
+  const [search, setSearch] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const filteredWallets = wallets.filter((w) =>
+    [w.address, w.label ?? "", ...w.tags].join(" ").toLowerCase().includes(search.toLowerCase()),
+  );
+
+  const copyToClipboard = (address: string, id: string) => {
+    navigator.clipboard.writeText(address);
+    setCopiedId(id);
+    toast.success("Address copied to clipboard");
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  return (
+    <div className="rounded-xl border border-zinc-800/80 bg-[#09090b] shadow-2xl overflow-hidden mt-6">
+      {/* Header with Search */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/80 px-6 py-4 bg-zinc-950/40">
+        <div>
+          <h2 className="text-sm font-semibold tracking-tight text-white">Watchlist</h2>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            {wallets.length} active monitored wallet{wallets.length === 1 ? "" : "s"} on Solana Mainnet
+          </p>
+        </div>
+
+        <div className="relative w-full sm:w-64">
+          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+          <input
+            type="text"
+            placeholder="Search watchlist..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-zinc-800 bg-black/60 text-xs font-mono text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-zinc-700"
+          />
+        </div>
+      </div>
+
+      {/* Table Content */}
+      <div className="overflow-x-auto">
+        {isLoading ? (
+          <div className="space-y-2 p-6">
+            <Skeleton className="h-12 bg-zinc-900" />
+            <Skeleton className="h-12 bg-zinc-900" />
+            <Skeleton className="h-12 bg-zinc-900" />
+          </div>
+        ) : filteredWallets.length === 0 ? (
+          <div className="p-12 text-center">
+            <p className="text-sm text-zinc-400">
+              {wallets.length === 0
+                ? "No wallets yet. Paste a public address above to start."
+                : "No matching wallets found."}
+            </p>
+          </div>
+        ) : (
+          <table className="w-full text-xs">
+            <thead className="bg-zinc-950/60 text-zinc-400 text-[10px] font-mono uppercase tracking-wider border-b border-zinc-800/80">
+              <tr>
+                <th className="px-6 py-3 text-left font-normal">Wallet & Address</th>
+                <th className="px-4 py-3 text-left font-normal">Tags</th>
+                <th className="px-4 py-3 text-left font-normal">Ingestion Status</th>
+                <th className="px-6 py-3 text-right font-normal">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/60">
+              {filteredWallets.map((w) => {
+                const isSelected = selectedWalletId === w.id;
+                return (
+                  <tr
+                    key={w.id}
+                    className={cn(
+                      "transition-colors hover:bg-zinc-900/40",
+                      isSelected && "bg-zinc-900/60 border-l-2 border-l-white",
+                    )}
+                  >
+                    {/* Wallet Identity */}
+                    <td className="px-6 py-3.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-white text-xs">
+                          {w.label || "Unlabeled"}
+                        </span>
+                        {isSelected && (
+                          <Badge className="bg-primary text-primary-foreground text-[9px] font-mono uppercase py-0 px-1.5 h-4">
+                            Active Stream
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="font-mono text-[11px] text-zinc-400">
+                          {shortAddress(w.address, 6)}
+                        </span>
+                        <button
+                          onClick={() => copyToClipboard(w.address, w.id)}
+                          className="text-zinc-500 hover:text-zinc-300"
+                          title="Copy address"
+                        >
+                          {copiedId === w.id ? (
+                            <Check className="h-3 w-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                        </button>
+                        <a
+                          href={explorerAccountUrl(w.address)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-zinc-500 hover:text-zinc-300"
+                          title="View on Solscan"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </td>
+
+                    {/* Tags */}
+                    <td className="px-4 py-3.5">
+                      {w.tags.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {w.tags.map((tag, i) => (
+                            <span
+                              key={i}
+                              className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono bg-zinc-900 text-zinc-300 border border-zinc-800"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-zinc-600 font-mono">—</span>
+                      )}
+                    </td>
+
+                    {/* Sync Status */}
+                    <td className="px-4 py-3.5">
+                      {w.is_paused ? (
+                        <span className="inline-flex items-center gap-1.5 text-zinc-500 font-mono text-[11px]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-zinc-600"></span>
+                          Paused
+                        </span>
+                      ) : w.last_synced_at ? (
+                        <span className="inline-flex items-center gap-1.5 text-zinc-300 font-mono text-[11px]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+                          Synced {new Date(w.last_synced_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-zinc-400 font-mono text-[11px]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+                          Awaiting first sync
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Actions */}
+                    <td className="px-6 py-3.5 text-right space-x-1.5 whitespace-nowrap">
+                      <Button
+                        size="sm"
+                        variant={isSelected ? "secondary" : "outline"}
+                        onClick={() => onSelectWallet(isSelected ? null : w.id)}
+                        className={cn(
+                          "h-7 text-xs font-mono px-2.5",
+                          isSelected
+                            ? "bg-zinc-800 text-white border-zinc-700"
+                            : "border-zinc-800 bg-zinc-900/80 text-zinc-300 hover:bg-zinc-800 hover:text-white",
+                        )}
+                      >
+                        <Activity className="mr-1 h-3 w-3" />
+                        {isSelected ? "Hide Activity" : "Activity"}
+                      </Button>
+
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => onTogglePause(w.id, w.is_paused)}
+                        className="h-7 text-xs font-mono text-zinc-400 hover:text-white px-2"
+                        title={w.is_paused ? "Resume monitoring" : "Pause monitoring"}
+                      >
+                        {w.is_paused ? (
+                          <>
+                            <Play className="h-3 w-3 mr-1 text-emerald-400" /> Resume
+                          </>
+                        ) : (
+                          <>
+                            <Pause className="h-3 w-3 mr-1" /> Pause
+                          </>
+                        )}
+                      </Button>
+
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => onRemoveWallet(w.id)}
+                        className="h-7 text-xs font-mono text-zinc-500 hover:text-rose-400 px-2"
+                        title="Remove wallet"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
