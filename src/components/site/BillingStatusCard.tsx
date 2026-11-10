@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
-import { Check, Copy, ExternalLink, HelpCircle, Loader2, ShieldCheck, Sparkles, CreditCard } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Check, Copy, ExternalLink, HelpCircle, Loader2, ShieldCheck, Sparkles, CreditCard, Clock, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import {
   getUserEntitlement,
@@ -13,9 +13,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { explorerAccountUrl, shortAddress } from "@/lib/solana";
+import { explorerAccountUrl, shortAddress, formatLamportsToSol } from "@/lib/solana";
 
-export function BillingStatusCard() {
+export interface BillingStatusCardProps {
+  isProduction?: boolean;
+}
+
+export function BillingStatusCard({ isProduction = false }: BillingStatusCardProps) {
   const qc = useQueryClient();
   const getEntitlement = useServerFn(getUserEntitlement);
   const createInvoice = useServerFn(createBillingInvoice);
@@ -28,6 +32,31 @@ export function BillingStatusCard() {
   const [isGeneratingInvoice, setIsGeneratingInvoice] = useState(false);
   const [isSettling, setIsSettling] = useState(false);
   const [copiedAddress, setCopiedAddress] = useState(false);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!activeInvoice?.expires_at) {
+      setRemainingSeconds(null);
+      return;
+    }
+
+    const calc = () => {
+      const diff = Math.floor((new Date(activeInvoice.expires_at).getTime() - Date.now()) / 1000);
+      return Math.max(0, diff);
+    };
+
+    setRemainingSeconds(calc());
+
+    const interval = setInterval(() => {
+      const rem = calc();
+      setRemainingSeconds(rem);
+      if (rem <= 0) {
+        clearInterval(interval);
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [activeInvoice?.expires_at]);
 
   const {
     data: entitlementData,
@@ -111,9 +140,15 @@ export function BillingStatusCard() {
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold tracking-tight text-white">Subscription & Billing</h2>
-              <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-400 font-mono text-[10px] tracking-wide py-0.5">
-                Test mode
-              </Badge>
+              {isProduction ? (
+                <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[10px] tracking-wide py-0.5">
+                  Live mode
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-400 font-mono text-[10px] tracking-wide py-0.5">
+                  Test mode
+                </Badge>
+              )}
             </div>
             <p className="text-xs text-zinc-400 mt-0.5">
               Server-verified Solana on-chain entitlement. No third-party recurring charges.
@@ -227,7 +262,7 @@ export function BillingStatusCard() {
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-zinc-400">Amount Required:</span>
                     <span className="font-mono font-semibold text-white">
-                      {(Number(activeInvoice.amount_lamports) / 1e9).toFixed(3)} SOL
+                      {formatLamportsToSol(activeInvoice.amount_lamports)} SOL
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-xs">
@@ -235,6 +270,23 @@ export function BillingStatusCard() {
                     <Badge variant="outline" className="text-[10px] uppercase font-mono py-0 border-zinc-700 text-zinc-300">
                       {activeInvoice.network}
                     </Badge>
+                  </div>
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-zinc-400">Invoice Expiry:</span>
+                    {remainingSeconds !== null && remainingSeconds <= 0 ? (
+                      <Badge variant="destructive" className="text-[10px] uppercase font-mono py-0 bg-rose-500/10 text-rose-400 border-rose-500/30">
+                        Expired
+                      </Badge>
+                    ) : (
+                      <div className="flex items-center gap-1.5 font-mono text-zinc-300">
+                        <Clock className="h-3 w-3 text-amber-400" />
+                        <span>
+                          {remainingSeconds !== null
+                            ? `Expires in ${Math.floor(remainingSeconds / 60).toString().padStart(2, "0")}:${(remainingSeconds % 60).toString().padStart(2, "0")}`
+                            : "Active (60m)"}
+                        </span>
+                      </div>
+                    )}
                   </div>
                   <div className="space-y-1">
                     <span className="text-[11px] text-zinc-400 block font-mono">Send to Treasury Address:</span>
@@ -265,55 +317,84 @@ export function BillingStatusCard() {
                     </div>
                   </div>
 
-                  {/* Signature submission form */}
-                  <form onSubmit={handleSubmitPayment} className="pt-2 space-y-2">
-                    <label htmlFor="tx-sig-input" className="text-[11px] font-medium text-zinc-300 block font-mono">
-                      Paste Transaction Signature:
-                    </label>
-                    <div className="flex gap-2">
-                      <Input
-                        id="tx-sig-input"
-                        placeholder="Solana transaction signature (base58)"
-                        value={signature}
-                        onChange={(e) => setSignature(e.target.value)}
-                        disabled={isSettling}
-                        className="text-xs font-mono h-8 bg-black/60 border-zinc-800 text-zinc-200 placeholder-zinc-500 focus:border-zinc-700"
-                        autoComplete="off"
-                        spellCheck="false"
-                      />
+                  {/* Signature submission form or Expired message */}
+                  {remainingSeconds !== null && remainingSeconds <= 0 ? (
+                    <div className="pt-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
+                        <span>Invoice expired. Please generate a new invoice.</span>
+                      </div>
                       <Button
-                        type="submit"
                         size="sm"
-                        disabled={isSettling || !signature.trim()}
-                        className="h-8 px-3.5 shrink-0 bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium"
+                        variant="outline"
+                        className="h-7 text-xs border-rose-500/40 text-rose-200 hover:bg-rose-500/20"
+                        onClick={() => {
+                          setActiveInvoice(null);
+                          setSignature("");
+                        }}
                       >
-                        {isSettling ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                            Verifying...
-                          </>
-                        ) : (
-                          "Verify & Settle"
-                        )}
+                        New Invoice
                       </Button>
                     </div>
-                  </form>
+                  ) : (
+                    <form onSubmit={handleSubmitPayment} className="pt-2 space-y-2">
+                      <label htmlFor="tx-sig-input" className="text-[11px] font-medium text-zinc-300 block font-mono">
+                        Paste Transaction Signature:
+                      </label>
+                      <div className="flex gap-2">
+                        <Input
+                          id="tx-sig-input"
+                          placeholder="Solana transaction signature (base58)"
+                          value={signature}
+                          onChange={(e) => setSignature(e.target.value)}
+                          disabled={isSettling}
+                          className="text-xs font-mono h-8 bg-black/60 border-zinc-800 text-zinc-200 placeholder-zinc-500 focus:border-zinc-700"
+                          autoComplete="off"
+                          spellCheck="false"
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={isSettling || !signature.trim()}
+                          className="h-8 px-3.5 shrink-0 bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium"
+                        >
+                          {isSettling ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                              Verifying...
+                            </>
+                          ) : (
+                            "Verify & Settle"
+                          )}
+                        </Button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               ) : null}
             </div>
+
+            {entitlement?.billingEnabled === false && (
+              <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300 flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>On-chain pilot payments are temporarily paused while treasury configuration is updated.</span>
+              </div>
+            )}
 
             {!activeInvoice && (
               <div className="pt-4">
                 <Button
                   onClick={handleCreateInvoice}
-                  disabled={isGeneratingInvoice}
-                  className="w-full text-xs h-9 bg-primary text-primary-foreground hover:bg-primary/90 font-medium"
+                  disabled={isGeneratingInvoice || entitlement?.billingEnabled === false}
+                  className="w-full text-xs h-9 bg-primary text-primary-foreground hover:bg-primary/90 font-medium disabled:opacity-50"
                 >
                   {isGeneratingInvoice ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin mr-2" />
                       Generating Invoice...
                     </>
+                  ) : entitlement?.billingEnabled === false ? (
+                    "Payments Paused (Treasury Unconfigured)"
                   ) : entitlement?.isActivePro ? (
                     "Generate Extension Invoice (0.05 SOL)"
                   ) : (

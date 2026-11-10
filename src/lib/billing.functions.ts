@@ -58,6 +58,7 @@ export interface UserEntitlement {
   walletLimit: number;
   isActivePro: boolean;
   currentPeriodEnd: string | null;
+  billingEnabled?: boolean;
 }
 
 export interface BillingActionDb {
@@ -358,6 +359,7 @@ export type SubmitPaymentResult =
       ok: true;
       status: "settled" | "already_settled";
       message: string;
+      payerAddress?: string | undefined;
     }
   | {
       ok: false;
@@ -400,12 +402,14 @@ export async function executeSubmitPaymentSignature(
         ok: true,
         status: "settled",
         message: "Payment successfully verified and subscription entitlement activated for 30 days.",
+        payerAddress: outcome.verification.senderAddress,
       };
     case "already_settled":
       return {
         ok: true,
         status: "already_settled",
         message: "Payment was already settled previously for this invoice.",
+        payerAddress: outcome.verification.senderAddress,
       };
     case "rejected_replay":
       return {
@@ -446,9 +450,12 @@ export const getUserEntitlement = createServerFn({ method: "GET" })
 
     const billingDb = createSupabaseBillingDb(supabaseAdmin);
     const sub = await billingDb.getUserSubscription(context.userId);
+    const treasuryCheck = getValidatedBillingAddress();
+    const entitlement = evaluateUserEntitlement(sub);
+    entitlement.billingEnabled = treasuryCheck.ok;
     return {
       ok: true,
-      entitlement: evaluateUserEntitlement(sub),
+      entitlement,
     };
   });
 

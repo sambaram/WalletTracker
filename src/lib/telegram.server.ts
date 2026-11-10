@@ -24,11 +24,20 @@ export type TelegramErrorKind =
   | "http_error"
   | "telegram_error"
   | "malformed_response"
-  | "payload_too_large";
+  | "payload_too_large"
+  | "rate_limited"
+  | "blocked_or_deactivated";
 
 export type TelegramSendResult =
   | { ok: true; messageId?: number | undefined }
-  | { ok: false; kind: TelegramErrorKind; error: string; status?: number | undefined };
+  | {
+      ok: false;
+      kind: TelegramErrorKind;
+      error: string;
+      status?: number | undefined;
+      retryAfterSeconds?: number | undefined;
+      isBlocked?: boolean | undefined;
+    };
 
 export type TelegramConfig = {
   botToken: string;
@@ -90,6 +99,12 @@ const telegramApiResponseSchema = z.object({
     .optional(),
   description: z.string().optional(),
   error_code: z.number().optional(),
+  parameters: z
+    .object({
+      retry_after: z.number().optional(),
+      migrate_to_chat_id: z.number().optional(),
+    })
+    .optional(),
 });
 
 export type TelegramFetchFn = typeof fetch;
@@ -165,11 +180,44 @@ export async function sendTelegramMessage(
       const description = parsed.data.description
         ? parsed.data.description.replace(config.botToken, "[REDACTED]")
         : "Telegram API error.";
+      const status = res.status || parsed.data.error_code;
+
+      // Handle Telegram 429 Too Many Requests
+      if (status === 429 || parsed.data.error_code === 429) {
+        let retryAfterSeconds = parsed.data.parameters?.retry_after;
+        if (!retryAfterSeconds && typeof res.headers?.get === "function") {
+          const headerVal = res.headers.get("retry-after");
+          if (headerVal && !isNaN(Number(headerVal))) {
+            retryAfterSeconds = Number(headerVal);
+          }
+        }
+        if (!retryAfterSeconds) {
+          const match = /retry after (\d+)/i.exec(description);
+          if (match && match[1]) {
+            retryAfterSeconds = Number(match[1]);
+          }
+        }
+        return {
+          ok: false,
+          kind: "rate_limited",
+          error: `Telegram error: ${description}`,
+          status: 429,
+          retryAfterSeconds: retryAfterSeconds ?? 5,
+        };
+      }
+
+      // Check for blocked/deactivated/invalid chat
+      const isBlocked =
+        status === 403 ||
+        description.toLowerCase().includes("bot was blocked") ||
+        description.toLowerCase().includes("user is deactivated");
+
       return {
         ok: false,
-        kind: res.ok ? "telegram_error" : "http_error",
+        kind: isBlocked ? "blocked_or_deactivated" : res.ok ? "telegram_error" : "http_error",
         error: `Telegram error: ${description}`,
         status: res.status,
+        ...(isBlocked ? { isBlocked: true } : {}),
       };
     }
 

@@ -62,6 +62,7 @@ export interface SettlementClient {
     amountLamports: bigint;
     blockTime: Date | null;
     periodDays: number;
+    payerAddress?: string | undefined;
   }) => Promise<{
     data: string | null;
     error: { code?: string | undefined; message?: string } | null;
@@ -143,6 +144,7 @@ export async function settleVerifiedPayment(
     amountLamports: verification.amountPaidLamports ?? 0n,
     blockTime,
     periodDays,
+    payerAddress: verification.senderAddress,
   });
 
   if (error) {

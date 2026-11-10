@@ -694,13 +694,15 @@ export async function getTransaction(
   config: RpcConfig,
   signature: string,
   fetchImpl: typeof fetch = fetch,
+  options?: { commitment?: "confirmed" | "finalized" },
 ): Promise<RawTransaction | null> {
+  const commitment = options?.commitment ?? "confirmed";
   const result = await callRpcWithRetry(
     config,
     "getTransaction",
     [
       signature,
-      { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "confirmed" },
+      { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment },
     ],
     fetchImpl,
   );

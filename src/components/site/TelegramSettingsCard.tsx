@@ -1,12 +1,23 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { Bell, Check, Copy, ExternalLink, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import {
+  Bell,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   generateTelegramLinkToken,
   getTelegramLinkStatus,
   revokeTelegramLinkTokens,
+  sendTelegramTestAlert,
   unlinkTelegram,
 } from "@/lib/telegram-settings.functions";
 import { Button } from "@/components/ui/button";
@@ -19,8 +30,10 @@ export function TelegramSettingsCard() {
   const generate = useServerFn(generateTelegramLinkToken);
   const revoke = useServerFn(revokeTelegramLinkTokens);
   const unlink = useServerFn(unlinkTelegram);
+  const testAlert = useServerFn(sendTelegramTestAlert);
 
   const [loading, setLoading] = useState(false);
+  const [testLoading, setTestLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const {
@@ -82,6 +95,22 @@ export function TelegramSettingsCard() {
     }
   }
 
+  async function onSendTestAlert() {
+    setTestLoading(true);
+    try {
+      const res = await testAlert();
+      if (res.ok) {
+        toast.success("Test alert delivered to your Telegram chat!");
+        await qc.invalidateQueries({ queryKey: ["telegram-status"] });
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to deliver test alert.";
+      toast.error(msg);
+    } finally {
+      setTestLoading(false);
+    }
+  }
+
   function copyToClipboard(text: string) {
     navigator.clipboard.writeText(text);
     setCopied(true);
@@ -102,6 +131,10 @@ export function TelegramSettingsCard() {
               {status?.isLinked ? (
                 <Badge className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 font-mono text-[10px] tracking-wide py-0.5">
                   Connected
+                </Badge>
+              ) : status?.activeToken ? (
+                <Badge className="bg-amber-500/10 text-amber-400 border border-amber-500/25 font-mono text-[10px] tracking-wide py-0.5">
+                  Linking Pending
                 </Badge>
               ) : (
                 <Badge variant="outline" className="border-zinc-800 bg-zinc-900 text-zinc-400 font-mono text-[10px] tracking-wide py-0.5">
@@ -145,23 +178,73 @@ export function TelegramSettingsCard() {
               </div>
             )}
 
+            {/* Delivery Status Banner */}
+            {status?.lastDelivery && (
+              status.lastDelivery.status === "delivered" ? (
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-4 py-2.5 text-xs text-emerald-400">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <div>
+                    <span className="font-medium">Last Successful Delivery: </span>
+                    <span className="font-mono text-zinc-300">
+                      {status.lastDelivery.deliveredAt
+                        ? new Date(status.lastDelivery.deliveredAt).toLocaleString()
+                        : "Recent alert delivered"}
+                    </span>
+                  </div>
+                </div>
+              ) : status.lastDelivery.status === "failed" ? (
+                <div className="flex items-start gap-2.5 rounded-lg border border-rose-500/20 bg-rose-500/5 px-4 py-2.5 text-xs text-rose-400">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-rose-300">Delivery Failed</span>
+                      {status.lastDelivery.lastAttemptAt && (
+                        <span className="font-mono text-[11px] text-zinc-400">
+                          ({new Date(status.lastDelivery.lastAttemptAt).toLocaleTimeString()})
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-zinc-300 font-mono text-[11px]">
+                      {status.lastDelivery.lastError || "Could not deliver alert to Telegram chat."}
+                    </p>
+                  </div>
+                </div>
+              ) : null
+            )}
+
             {status?.isLinked ? (
-              <div className="flex items-center justify-between rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-4">
                 <div>
                   <p className="font-medium text-white text-xs">Active Notification Channel</p>
                   <p className="text-xs text-zinc-400 font-mono mt-0.5">
                     Connected Chat: {status.chatIdMasked ?? "Private Telegram Chat"}
                   </p>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={onUnlink}
-                  disabled={loading}
-                  className="h-8 border-zinc-800 bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 text-xs px-3"
-                >
-                  Disconnect
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={onSendTestAlert}
+                    disabled={loading || testLoading}
+                    className="h-8 border-zinc-800 bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 text-xs px-3"
+                  >
+                    {testLoading ? (
+                      <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    Send Test Alert
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={onUnlink}
+                    disabled={loading || testLoading}
+                    className="h-8 border-zinc-800 bg-zinc-900/80 hover:bg-zinc-800 text-rose-400 hover:text-rose-300 text-xs px-3"
+                  >
+                    Disconnect
+                  </Button>
+                </div>
               </div>
             ) : (
               <div className="space-y-4">

@@ -212,24 +212,34 @@ describe("Telegram Webhook Route Handler", () => {
     expect(JSON.stringify(data)).not.toContain("Database connection lost");
   });
 
-  it("routes through server.ts fetch entrypoint to the webhook handler", async () => {
+  it("routes through server.ts fetch entrypoint to the webhook handler for both /api/telegram-webhook and /api/telegram/webhook", async () => {
     process.env["TELEGRAM_WEBHOOK_SECRET"] = SECRET;
     const serverModule = await import("../server");
     const serverEntry = serverModule.default;
 
-    const req = createValidWebhookRequest({
-      update_id: 1002,
-      message: {
-        text: "hello chatter",
-        chat: { id: 12345, type: "private" },
-        from: { id: 12345, is_bot: false },
-      },
-    });
+    for (const path of ["/api/telegram-webhook", "/api/telegram/webhook"]) {
+      const headers = new Headers({
+        "content-type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": SECRET,
+      });
+      const req = new Request(`https://cadelyt.local${path}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          update_id: 1002,
+          message: {
+            text: "hello chatter",
+            chat: { id: 12345, type: "private" },
+            from: { id: 12345, is_bot: false },
+          },
+        }),
+      });
 
-    const res = await serverEntry.fetch(req, {}, {});
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.ok).toBe(true);
-    expect(data.status).toBe("ignored");
+      const res = await serverEntry.fetch(req, {}, {});
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.ok).toBe(true);
+      expect(data.status).toBe("ignored");
+    }
   });
 });

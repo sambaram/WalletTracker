@@ -525,8 +525,67 @@ describe("billing.functions server operations", () => {
       expect(res.ok).toBe(true);
       if (res.ok) {
         expect(res.status).toBe("settled");
+        expect(res.payerAddress).toBe(SENDER);
       }
       expect(db.applied.get("inv-1")).toBe(VALID_SIG);
+    });
+
+    it("records payer address and extends existing active Pro period without shortening", async () => {
+      const db = fakeDbClient();
+      const existingPeriodEnd = new Date(Date.now() + 10 * 86400 * 1000); // 10 days in the future
+      let recordedPeriodDays = 0;
+
+      // Wrap applyInvoicePayment to check the params
+      const originalApply = db.client.applyInvoicePayment;
+      db.client.applyInvoicePayment = async (params) => {
+        recordedPeriodDays = params.periodDays;
+        expect(params.payerAddress).toBe(SENDER);
+        return originalApply(params);
+      };
+
+      const invoice: InvoiceDetails = {
+        id: "inv-extend",
+        userId: "user-123",
+        planId: "pro",
+        amountLamports: 50_000_000n,
+        recipientAddress: VALID_TREASURY,
+        network: "mainnet-beta" as const,
+        status: "pending" as const,
+        expiresAt: new Date(Date.now() + 3600 * 1000),
+        createdAt: new Date(Date.now() - 60 * 1000),
+      };
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn().mockResolvedValue({
+          plan_id: "pro",
+          status: "active",
+          current_period_end: existingPeriodEnd.toISOString(),
+        }),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(invoice),
+        settlementClient: db.client,
+      };
+
+      const rpcFetch = buildMockRpcFetch({
+        blockTime: Math.floor(Date.now() / 1000),
+      });
+
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        "inv-extend",
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        rpcFetch,
+      );
+
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.status).toBe("settled");
+        expect(res.payerAddress).toBe(SENDER);
+      }
+      expect(recordedPeriodDays).toBe(30);
     });
   });
 

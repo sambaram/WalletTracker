@@ -242,4 +242,56 @@ describe("sendTelegramMessage", () => {
     }
     expect(fakeFetch).not.toHaveBeenCalled();
   });
+
+  it("handles HTTP 429 rate limit and extracts retry-after seconds", async () => {
+    const fakeFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: new Headers({ "retry-after": "12" }),
+      json: async () => ({
+        ok: false,
+        error_code: 429,
+        description: "Too Many Requests: retry after 12",
+        parameters: { retry_after: 12 },
+      }),
+    });
+
+    const res = await sendTelegramMessage(
+      "Test alert",
+      VALID_CONFIG,
+      fakeFetch as unknown as typeof fetch,
+    );
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.kind).toBe("rate_limited");
+      expect(res.status).toBe(429);
+      expect(res.retryAfterSeconds).toBe(12);
+    }
+  });
+
+  it("handles HTTP 403 when bot was blocked by user", async () => {
+    const fakeFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({
+        ok: false,
+        error_code: 403,
+        description: "Forbidden: bot was blocked by the user",
+      }),
+    });
+
+    const res = await sendTelegramMessage(
+      "Test alert",
+      VALID_CONFIG,
+      fakeFetch as unknown as typeof fetch,
+    );
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.kind).toBe("blocked_or_deactivated");
+      expect(res.status).toBe(403);
+      expect(res.isBlocked).toBe(true);
+    }
+  });
 });

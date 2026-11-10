@@ -162,6 +162,20 @@ describe("getTransaction", () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ jsonrpc: "2.0", id: 1, result: { slot: "nope" } }));
     await expect(getTransaction(config, "sig", fetchMock)).rejects.toMatchObject({ kind: "malformed" });
   });
+
+  it("supports passing finalized commitment option", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { slot: 5, blockTime: 1700000000, meta: { err: null } },
+      }),
+    );
+    await getTransaction(config, "sig", fetchMock, { commitment: "finalized" });
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { params: unknown[] };
+    const rpcOptions = body.params[1] as { commitment?: string };
+    expect(rpcOptions.commitment).toBe("finalized");
+  });
 });
 
 describe("credential safety in error messages", () => {

@@ -12,6 +12,8 @@
  */
 
 import { formatTelegramAlert, type FormattableActivity } from "./telegram-alert";
+import { unpackTokenDeltasAndIntelligence } from "./activity.functions";
+import { shortAddress } from "./solana";
 import {
   readTelegramConfig,
   sendTelegramMessage,
@@ -297,22 +299,33 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
       try {
         const sel = client
           .from("wallet_activity")
-          .select("id, wallet_id, signature, status, classification, address, slot, block_time");
+          .select("id, wallet_id, signature, status, classification, address, slot, block_time, token_deltas, fee_lamports");
         const { data, error } = sel.in
           ? await sel.in("id", activityIds)
           : { data: [], error: null };
         if (error || !data) return { activities: [], error };
-        const activities: AlertActivityItem[] = data.map((d: Record<string, unknown>) => ({
-          id: String(d["id"] ?? ""),
-          wallet_id: String(d["wallet_id"] ?? ""),
-          signature: String(d["signature"] ?? ""),
-          status: String(d["status"] ?? "unknown"),
-          classification: String(d["classification"] ?? "unclassified"),
-          wallet_address: String(d["address"] ?? ""),
-          wallet_label: null,
-          slot: typeof d["slot"] === "number" ? d["slot"] : null,
-          block_time: typeof d["block_time"] === "string" ? d["block_time"] : null,
-        }));
+        const activities: AlertActivityItem[] = data.map((d: Record<string, unknown>) => {
+          const { intelligence } = unpackTokenDeltasAndIntelligence(d["token_deltas"]);
+          const feeLamports = typeof d["fee_lamports"] === "number" ? d["fee_lamports"] : null;
+          return {
+            id: String(d["id"] ?? ""),
+            wallet_id: String(d["wallet_id"] ?? ""),
+            signature: String(d["signature"] ?? ""),
+            status: String(d["status"] ?? "unknown"),
+            classification: String(d["classification"] ?? "unclassified"),
+            wallet_address: String(d["address"] ?? ""),
+            wallet_label: null,
+            slot: typeof d["slot"] === "number" ? d["slot"] : null,
+            block_time: typeof d["block_time"] === "string" ? d["block_time"] : null,
+            involvement: intelligence?.involvement ?? null,
+            is_signer: intelligence?.is_signer ?? null,
+            is_fee_payer: intelligence?.is_fee_payer ?? null,
+            wallet_fee_lamports:
+              intelligence?.wallet_fee_lamports ?? (intelligence?.is_fee_payer ? feeLamports : 0),
+            network_fee_lamports: intelligence?.transaction_fee_lamports ?? feeLamports,
+            mev_tip: intelligence?.mev_tip ?? null,
+          };
+        });
         return { activities, error: null };
       } catch (err) {
         return { activities: [], error: err };
@@ -478,9 +491,16 @@ export async function processOutboxAlerts(
       status: act.status,
       classification: act.classification,
       wallet_address: walletAddress,
+      short_address: shortAddress(walletAddress, 4),
       wallet_label: walletLabel ?? null,
       slot: act.slot ?? null,
       block_time: act.block_time ?? null,
+      involvement: act.involvement ?? null,
+      is_signer: act.is_signer ?? null,
+      is_fee_payer: act.is_fee_payer ?? null,
+      wallet_fee_lamports: act.wallet_fee_lamports ?? null,
+      network_fee_lamports: act.network_fee_lamports ?? null,
+      mev_tip: act.mev_tip ?? null,
     });
 
     if (!message) {
@@ -508,6 +528,38 @@ export async function processOutboxAlerts(
           sentCount++;
         }
       } else {
+        if (res.kind === "rate_limited" || res.status === 429) {
+          // Telegram 429 rate limit: release alert without burning attempt and abort batch
+          console.warn(
+            `[telegram-outbox] Telegram 429 rate limited. Retry-after: ${res.retryAfterSeconds ?? 5}s. Releasing claimed alerts for cooldown.`,
+          );
+          await db.releaseClaimedAlert(item.activity_id, claimVersion);
+
+          // Release all remaining claimed alerts in this batch
+          const currentIndex = claimedAlerts.indexOf(item);
+          for (let i = currentIndex + 1; i < claimedAlerts.length; i++) {
+            const nextItem = claimedAlerts[i];
+            if (nextItem) {
+              await db.releaseClaimedAlert(nextItem.activity_id, nextItem.claim_version ?? 0);
+            }
+          }
+          break;
+        }
+
+        if (res.isBlocked || res.kind === "blocked_or_deactivated" || res.status === 403) {
+          // Permanent failure: user blocked the bot or chat was deleted
+          console.warn(
+            `[telegram-outbox] Telegram delivery failed: bot was blocked by user or chat invalid. Marking permanently failed.`,
+          );
+          await db.markAlertFailed(
+            item.activity_id,
+            claimVersion,
+            "bot_blocked_by_user",
+            MAX_ALERT_ATTEMPTS,
+          );
+          continue;
+        }
+
         await db.markAlertFailed(item.activity_id, claimVersion, res.error, item.attempts + 1);
       }
     } catch (err: unknown) {

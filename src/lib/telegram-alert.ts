@@ -13,7 +13,7 @@
  *  - Safely format or escape content.
  */
 
-import { explorerTxUrl } from "./solana";
+import { explorerTxUrl, shortAddress } from "./solana";
 
 export type FormattableActivity = {
   signature: string;
@@ -21,17 +21,43 @@ export type FormattableActivity = {
   classification: string;
   wallet_address?: string | null;
   wallet_label?: string | null;
+  short_address?: string | null;
   slot?: number | null;
   block_time?: string | null;
+  involvement?: string | null;
+  is_signer?: boolean | null;
+  is_fee_payer?: boolean | null;
+  wallet_fee_lamports?: number | null;
+  network_fee_lamports?: number | null;
+  transaction_fee_lamports?: number | null;
+  mev_tip?: {
+    provider?: string | null;
+    recipient?: string | null;
+    amount_lamports?: number | null;
+    status: string;
+  } | null;
 };
 
 export type FormatterOptions = {
   maxMessageLength?: number;
+  shortAddress?: boolean;
 };
 
 const BASE58_REGEX = /^[1-9A-HJ-NP-Za-km-z]{64,128}$/;
 const MAX_SAFE_LENGTH = 1000;
 const MAX_RAW_FIELD_LEN = 80;
+const LAMPORTS_PER_SOL = 1_000_000_000;
+
+/**
+ * Converts integer lamports to SOL string, bounded and without float artifacts.
+ */
+function formatLamportsToSol(lamports: number | null | undefined): string | null {
+  if (lamports === null || lamports === undefined || !Number.isFinite(lamports)) return null;
+  if (lamports === 0) return "0 SOL";
+  const sol = lamports / LAMPORTS_PER_SOL;
+  const formatted = sol.toFixed(9).replace(/\.?0+$/, "");
+  return `${formatted} SOL`;
+}
 
 /**
  * Truncates and sanitizes single-line fields to prevent unbounded strings or formatting breaking.
@@ -92,19 +118,98 @@ export function formatTelegramAlert(
 
   const lines: string[] = ["🔔 CADELYT Alert: New Activity Detected"];
 
-  // Wallet info
+  // Wallet info: label and (short) address
   const address = sanitizeField(activity.wallet_address);
   const label = sanitizeField(activity.wallet_label);
-  if (label && address) {
-    lines.push(`Wallet: ${label} (${address})`);
-  } else if (address) {
-    lines.push(`Wallet: ${address}`);
+  const shortAddr = activity.short_address
+    ? sanitizeField(activity.short_address)
+    : options.shortAddress && address
+      ? shortAddress(address, 4)
+      : "";
+  const displayAddress = shortAddr || address;
+
+  if (label && displayAddress) {
+    lines.push(`Wallet: ${label} (${displayAddress})`);
+  } else if (displayAddress) {
+    lines.push(`Wallet: ${displayAddress}`);
   } else if (label) {
     lines.push(`Wallet: ${label}`);
   }
 
   lines.push(`Classification: ${classificationLabel}`);
   lines.push(`Status: ${statusLabel}`);
+
+  // Involvement (Observed Only vs Participating / Signer)
+  if (
+    (activity.involvement !== undefined && activity.involvement !== null) ||
+    (activity.is_signer !== undefined && activity.is_signer !== null)
+  ) {
+    let involvementLabel = "";
+    const rawInv = (activity.involvement || "").toUpperCase().trim();
+    if (rawInv === "OBSERVED_ONLY") {
+      involvementLabel = "Observed Only";
+    } else if (rawInv === "SIGNER_FEE_PAYER") {
+      involvementLabel = "Participating (Signer / Fee Payer)";
+    } else if (rawInv === "SIGNER_NON_PAYER") {
+      involvementLabel = "Participating (Signer)";
+    } else if (rawInv === "WRITABLE_TARGET") {
+      involvementLabel = "Participating (Writable Account)";
+    } else if (rawInv === "THIRD_PARTY") {
+      involvementLabel = "Participating (Third Party)";
+    } else if (rawInv === "PARTICIPATING") {
+      involvementLabel = "Participating";
+    } else if (activity.is_signer === true) {
+      involvementLabel = "Participating (Signer)";
+    } else if (activity.is_signer === false && activity.is_fee_payer === false) {
+      involvementLabel = "Observed Only";
+    } else if (rawInv) {
+      involvementLabel = rawInv;
+    }
+    if (involvementLabel) {
+      lines.push(`Involvement: ${involvementLabel}`);
+    }
+  }
+
+  // Fees: Wallet Fee vs Network Fee
+  const walletFee = activity.wallet_fee_lamports;
+  const networkFee = activity.network_fee_lamports ?? activity.transaction_fee_lamports;
+
+  if (walletFee !== undefined && walletFee !== null) {
+    const formattedWalletFee = formatLamportsToSol(walletFee);
+    if (formattedWalletFee) {
+      lines.push(`Wallet Fee: ${formattedWalletFee}`);
+    }
+  }
+
+  if (networkFee !== undefined && networkFee !== null) {
+    const formattedNetworkFee = formatLamportsToSol(networkFee);
+    if (formattedNetworkFee) {
+      lines.push(`Network Fee: ${formattedNetworkFee}`);
+    }
+  }
+
+  // MEV Tip Status
+  if (activity.mev_tip && typeof activity.mev_tip === "object") {
+    const tip = activity.mev_tip;
+    const rawStatus = (tip.status || "").toUpperCase().trim();
+    const provider = tip.provider ? ` via ${sanitizeField(tip.provider)}` : "";
+    const amountStr =
+      tip.amount_lamports !== undefined && tip.amount_lamports !== null && tip.amount_lamports > 0
+        ? ` (${formatLamportsToSol(tip.amount_lamports)}${provider})`
+        : provider
+          ? ` (${provider.trim()})`
+          : "";
+
+    if (rawStatus === "ATTEMPTED_REVERTED") {
+      lines.push(`MEV Tip: Attempted Reverted${amountStr}`);
+    } else if (rawStatus === "COMMITTED") {
+      lines.push(`MEV Tip: Committed${amountStr}`);
+    } else if (rawStatus === "NONE") {
+      lines.push("MEV Tip: None");
+    } else if (rawStatus) {
+      lines.push(`MEV Tip: ${rawStatus}${amountStr}`);
+    }
+  }
 
   if (activity.slot !== null && activity.slot !== undefined && Number.isFinite(activity.slot)) {
     lines.push(`Slot: ${activity.slot}`);

@@ -17,7 +17,7 @@
  * SECURITY: never log an update payload — it contains the linking token.
  */
 
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 /** Only private chats may link an account. */
 export type LinkUpdate =
@@ -41,8 +41,9 @@ export function verifyWebhookSecret(
   if (!expectedSecret || !headerValue) return false;
   const a = Buffer.from(headerValue, "utf8");
   const b = Buffer.from(expectedSecret, "utf8");
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
+  const hashA = createHash("sha256").update(a).digest();
+  const hashB = createHash("sha256").update(b).digest();
+  return timingSafeEqual(hashA, hashB) && a.length === b.length;
 }
 
 type MinimalUpdate = {

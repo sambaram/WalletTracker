@@ -93,4 +93,60 @@ describe("telegram token durable persistence safety", () => {
     expect(deletedUsers).toEqual(["target-user-123"]);
     expect(deletedUsers).not.toContain("other-user-456");
   });
+
+  it("executeSendTelegramTestAlert fails closed if user has no linked Telegram chat", async () => {
+    const { executeSendTelegramTestAlert } = await import("./telegram-settings.functions");
+    const mockSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: null }),
+          }),
+        }),
+      }),
+    };
+
+    await expect(executeSendTelegramTestAlert("u-unlinked", mockSupabase)).rejects.toThrow(
+      "Telegram is not connected",
+    );
+  });
+
+  it("executeSendTelegramTestAlert dispatches test message when user is linked", async () => {
+    const { executeSendTelegramTestAlert } = await import("./telegram-settings.functions");
+    const mockSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: { chat_id: "chat-test-123" } }),
+          }),
+        }),
+      }),
+    };
+
+    const mockReadConfig = () => ({
+      botToken: "123:TOKEN",
+      chatId: "chat-test-123",
+      timeoutMs: 8000,
+    });
+
+    let sentText = "";
+    let sentChatId = "";
+    const mockSend = async (text: string, cfg: { botToken: string; chatId: string }) => {
+      sentText = text;
+      sentChatId = cfg.chatId;
+      return { ok: true, messageId: 999 };
+    };
+
+    const res = await executeSendTelegramTestAlert(
+      "u-linked",
+      mockSupabase,
+      mockReadConfig,
+      mockSend,
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.messageId).toBe(999);
+    expect(sentChatId).toBe("chat-test-123");
+    expect(sentText).toContain("CADELYT Test Alert");
+  });
 });

@@ -14,6 +14,13 @@ import {
 } from "./telegram-link.server";
 import { readTelegramConfig } from "./telegram.server";
 
+export type TelegramLastDelivery = {
+  status: "delivered" | "failed" | "pending";
+  deliveredAt: string | null;
+  lastAttemptAt: string | null;
+  lastError: string | null;
+};
+
 export type TelegramLinkStatus = {
   isConfigured: boolean;
   isLinked: boolean;
@@ -21,6 +28,7 @@ export type TelegramLinkStatus = {
   activeToken: string | null;
   tokenExpiresAt: number | null;
   chatIdMasked: string | null;
+  lastDelivery?: TelegramLastDelivery | null;
 };
 
 /**
@@ -83,6 +91,55 @@ export const getTelegramLinkStatus = createServerFn({ method: "GET" })
       isLinked = false;
     }
 
+    let lastDelivery: TelegramLastDelivery | null = null;
+    try {
+      type OutboxClient = {
+        from: (t: string) => {
+          select: (c: string) => {
+            eq: (
+              col: string,
+              val: string,
+            ) => {
+              order: (
+                col: string,
+                opts: { ascending: boolean },
+              ) => {
+                limit: (n: number) => {
+                  maybeSingle: () => Promise<{
+                    data: {
+                      status?: "delivered" | "failed" | "pending";
+                      delivered_at?: string | null;
+                      last_attempt_at?: string | null;
+                      last_error?: string | null;
+                    } | null;
+                  }>;
+                };
+              };
+            };
+          };
+        };
+      };
+      const outboxClient = context.supabase as unknown as OutboxClient;
+      const { data: deliveryRow } = await outboxClient
+        .from("telegram_alert_deliveries")
+        .select("status, delivered_at, last_attempt_at, last_error")
+        .eq("user_id", context.userId)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (deliveryRow?.status) {
+        lastDelivery = {
+          status: deliveryRow.status,
+          deliveredAt: deliveryRow.delivered_at ?? null,
+          lastAttemptAt: deliveryRow.last_attempt_at ?? null,
+          lastError: deliveryRow.last_error ?? null,
+        };
+      }
+    } catch {
+      lastDelivery = null;
+    }
+
     const activeTokenEntry = getActiveTelegramLinkTokenForUser(context.userId);
 
     return {
@@ -92,6 +149,7 @@ export const getTelegramLinkStatus = createServerFn({ method: "GET" })
       activeToken: activeTokenEntry ? activeTokenEntry.token : null,
       tokenExpiresAt: activeTokenEntry ? activeTokenEntry.expiresAt : null,
       chatIdMasked,
+      lastDelivery,
     };
   });
 
@@ -196,3 +254,76 @@ export const unlinkTelegram = createServerFn({ method: "POST" })
 
     return { ok: true as const };
   });
+
+/**
+ * Pure testable implementation of safe test alert dispatch.
+ */
+export async function executeSendTelegramTestAlert(
+  userId: string,
+  supabase: unknown,
+  readTgConfig = readTelegramConfig,
+  sendMsg?: (text: string, config: { botToken: string; chatId: string; timeoutMs: number }) => Promise<{ ok: boolean; error?: string; messageId?: number }>,
+) {
+  type LinkClient = {
+    from: (t: string) => {
+      select: (c: string) => {
+        eq: (
+          col: string,
+          val: string,
+        ) => {
+          maybeSingle: () => Promise<{
+            data: { chat_id?: string } | null;
+          }>;
+        };
+      };
+    };
+  };
+  const linkClient = supabase as unknown as LinkClient;
+  const { data: linkRow } = await linkClient
+    .from("telegram_links")
+    .select("chat_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (!linkRow?.chat_id) {
+    throw new Error("Telegram is not connected. Please link your account first.");
+  }
+
+  const config = readTgConfig();
+  if (!config) {
+    throw new Error("Telegram bot is not configured on the server.");
+  }
+
+  const testMessage = [
+    "🔔 CADELYT Test Alert",
+    "Your Telegram notification channel is active and receiving alerts.",
+    `Timestamp: ${new Date().toISOString()}`,
+  ].join("\n");
+
+  const sender = sendMsg ?? (await import("./telegram.server")).sendTelegramMessage;
+  const result = await sender(testMessage, {
+    botToken: config.botToken,
+    chatId: linkRow.chat_id,
+    timeoutMs: 8000,
+  });
+
+  if (!result.ok) {
+    throw new Error(`Failed to deliver test alert: ${result.error}`);
+  }
+
+  return {
+    ok: true as const,
+    messageId: result.messageId,
+  };
+}
+
+/**
+ * Sends a safe test alert message to the authenticated user's linked Telegram chat.
+ * Fails closed if user is unlinked or bot is not configured.
+ */
+export const sendTelegramTestAlert = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    return await executeSendTelegramTestAlert(context.userId, context.supabase);
+  });
+

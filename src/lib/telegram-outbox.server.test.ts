@@ -664,4 +664,150 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
     expect(res.sent).toBe(0);
     expect(sendMock).not.toHaveBeenCalled();
   });
+
+  it("handles Telegram 429 rate limit by releasing claimed alerts and aborting batch", async () => {
+    const releasedIds: string[] = [];
+    const failedMock = vi.fn();
+
+    const mockDb: TelegramOutboxDb = {
+      async getUserLinkedChat() {
+        return { chatId: "chat-429", error: null };
+      },
+      async enqueuePendingAlerts() {
+        return { count: 0, error: null };
+      },
+      async claimPendingAlerts() {
+        return {
+          records: [
+            {
+              activity_id: "act-429-1",
+              user_id: "u-1",
+              wallet_id: "w-1",
+              chat_id: "chat-429",
+              status: "processing",
+              attempts: 0,
+              claim_version: 1,
+            },
+            {
+              activity_id: "act-429-2",
+              user_id: "u-1",
+              wallet_id: "w-1",
+              chat_id: "chat-429",
+              status: "processing",
+              attempts: 0,
+              claim_version: 1,
+            },
+          ],
+          error: null,
+        };
+      },
+      async releaseClaimedAlert(activityId) {
+        releasedIds.push(activityId);
+        return { success: true, error: null };
+      },
+      async markAlertDelivered() {
+        return { success: true, error: null };
+      },
+      markAlertFailed: failedMock,
+    };
+
+    const res = await processOutboxAlerts(
+      {
+        userId: "u-1",
+        walletId: "w-1",
+        walletAddress: "addr-1",
+        newActivities: [
+          makeActivity("act-429-1"),
+          makeActivity("act-429-2"),
+        ],
+      },
+      {
+        db: mockDb,
+        readBotToken: () => "123:TOKEN",
+        sendTelegramMessage: async () => {
+          return {
+            ok: false,
+            kind: "rate_limited",
+            error: "Telegram error: Too Many Requests: retry after 9",
+            status: 429,
+            retryAfterSeconds: 9,
+          };
+        },
+      },
+    );
+
+    expect(res.sent).toBe(0);
+    // Both the rate-limited item and subsequent items are released back to pending
+    expect(releasedIds).toContain("act-429-1");
+    expect(releasedIds).toContain("act-429-2");
+    // markAlertFailed should NOT be called on rate-limit so attempts are not burned
+    expect(failedMock).not.toHaveBeenCalled();
+  });
+
+  it("handles HTTP 403 blocked by user by permanently failing the alert", async () => {
+    let failedReason = "";
+    let failedAttempts = 0;
+
+    const mockDb: TelegramOutboxDb = {
+      async getUserLinkedChat() {
+        return { chatId: "chat-blocked", error: null };
+      },
+      async enqueuePendingAlerts() {
+        return { count: 0, error: null };
+      },
+      async claimPendingAlerts() {
+        return {
+          records: [
+            {
+              activity_id: "act-blocked-1",
+              user_id: "u-1",
+              wallet_id: "w-1",
+              chat_id: "chat-blocked",
+              status: "processing",
+              attempts: 0,
+              claim_version: 1,
+            },
+          ],
+          error: null,
+        };
+      },
+      async releaseClaimedAlert() {
+        return { success: true, error: null };
+      },
+      async markAlertDelivered() {
+        return { success: true, error: null };
+      },
+      async markAlertFailed(activityId, claimVer, reason, attempts) {
+        failedReason = reason;
+        failedAttempts = attempts;
+        return { success: true, error: null };
+      },
+    };
+
+    const res = await processOutboxAlerts(
+      {
+        userId: "u-1",
+        walletId: "w-1",
+        walletAddress: "addr-1",
+        newActivities: [makeActivity("act-blocked-1")],
+      },
+      {
+        db: mockDb,
+        readBotToken: () => "123:TOKEN",
+        sendTelegramMessage: async () => {
+          return {
+            ok: false,
+            kind: "blocked_or_deactivated",
+            error: "Forbidden: bot was blocked by the user",
+            status: 403,
+            isBlocked: true,
+          };
+        },
+      },
+    );
+
+    expect(res.sent).toBe(0);
+    expect(failedReason).toBe("bot_blocked_by_user");
+    expect(failedAttempts).toBe(3); // MAX_ALERT_ATTEMPTS
+  });
 });

@@ -635,6 +635,29 @@ describe("solana-payment.server", () => {
       expect(isRetryablePaymentStatus("ambiguous_transfer")).toBe(false);
       expect(isRetryablePaymentStatus("insufficient_amount")).toBe(false);
     });
+    it("enforces finalized commitment for robust on-chain settlement", async () => {
+      const fetchSpy = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          jsonrpc: "2.0",
+          id: 1,
+          result: buildTx(),
+        }),
+      } as unknown as Response);
+
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        fetchSpy,
+      );
+      expect(res.status).toBe("verified");
+      expect(fetchSpy).toHaveBeenCalled();
+      const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body)) as { params: unknown[] };
+      const rpcOptions = body.params[1] as { commitment?: string };
+      expect(rpcOptions.commitment).toBe("finalized");
+    });
   });
 
   describe("findNativeSolTransferTo", () => {

@@ -41,7 +41,7 @@ export const CADELYT_BILLING_ADDRESS = "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFp
 export const SUPPORTED_NETWORK = "mainnet-beta" as const;
 
 /** Commitment the RPC call must use, and that we document as accepted. */
-export const REQUIRED_COMMITMENT = "confirmed" as const;
+export const REQUIRED_COMMITMENT = "finalized" as const;
 
 /** Clock-skew / propagation grace applied to `invoice.expiresAt`. */
 export const EXPIRY_GRACE_MS = 5 * 60 * 1000;
@@ -456,7 +456,7 @@ export async function verifySolanaPayment(
   // --- 3. Trusted-RPC fetch -------------------------------------------------
   let tx: RawTransaction | null;
   try {
-    tx = await getTransaction(config, cleanSig, fetchImpl);
+    tx = await getTransaction(config, cleanSig, fetchImpl, { commitment: REQUIRED_COMMITMENT });
   } catch (error) {
     // Never surface provider details; a transport problem is inconclusive, not a
     // rejection, and must not be recorded as proof of (non-)payment.

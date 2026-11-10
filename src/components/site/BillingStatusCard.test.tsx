@@ -183,4 +183,74 @@ describe("BillingStatusCard Component", () => {
       });
     });
   });
+
+  it("6. Renders Live mode badge smoothly when isProduction is true", async () => {
+    vi.mocked(billingFunctions.getUserEntitlement).mockResolvedValue({
+      ok: true,
+      entitlement: {
+        planId: "free",
+        walletLimit: 3,
+        isActivePro: false,
+        currentPeriodEnd: null,
+      },
+    });
+
+    renderWithClient(<BillingStatusCard isProduction={true} />);
+
+    expect(await screen.findByText("Live mode")).toBeInTheDocument();
+    expect(screen.queryByText("Test mode")).not.toBeInTheDocument();
+  });
+
+  it("7. Displays invoice countdown and handles expired invoice state", async () => {
+    vi.mocked(billingFunctions.getUserEntitlement).mockResolvedValue({
+      ok: true,
+      entitlement: {
+        planId: "free",
+        walletLimit: 3,
+        isActivePro: false,
+        currentPeriodEnd: null,
+      },
+    });
+
+    // An invoice that expired 10 seconds ago
+    vi.mocked(billingFunctions.createBillingInvoice).mockResolvedValue({
+      ok: true,
+      invoice: {
+        id: "inv-expired-123",
+        plan_id: "pro",
+        amount_lamports: "50000000",
+        recipient_address: "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
+        network: "mainnet-beta",
+        expires_at: new Date(Date.now() - 10_000).toISOString(),
+      },
+    });
+
+    renderWithClient(<BillingStatusCard />);
+
+    const invoiceBtn = await screen.findByRole("button", { name: /Get Pro Pilot Invoice/i });
+    fireEvent.click(invoiceBtn);
+
+    expect(await screen.findByText("Expired")).toBeInTheDocument();
+    expect(screen.getByText(/Invoice expired\. Please generate a new invoice\./i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /New Invoice/i })).toBeInTheDocument();
+  });
+
+  it("8. Disables payment activation and displays paused alert when billing is unconfigured", async () => {
+    vi.mocked(billingFunctions.getUserEntitlement).mockResolvedValue({
+      ok: true,
+      entitlement: {
+        planId: "free",
+        walletLimit: 3,
+        isActivePro: false,
+        currentPeriodEnd: null,
+        billingEnabled: false,
+      },
+    });
+
+    renderWithClient(<BillingStatusCard />);
+
+    expect(await screen.findByText(/On-chain pilot payments are temporarily paused/i)).toBeInTheDocument();
+    const btn = screen.getByRole("button", { name: /Payments Paused/i });
+    expect(btn).toBeDisabled();
+  });
 });

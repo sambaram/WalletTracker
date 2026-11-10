@@ -158,4 +158,80 @@ describe("formatTelegramAlert", () => {
     expect(out).not.toContain("token");
     expect(out).not.toContain("chat_id");
   });
+
+  it("formats rich alert with OBSERVED_ONLY involvement, zero wallet fee, and network fee", () => {
+    const activity: FormattableActivity = {
+      signature: VALID_SIG,
+      status: "failed",
+      classification: "swap",
+      wallet_address: "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9",
+      wallet_label: "Whale Alpha",
+      short_address: "4vw5…9Ud9",
+      involvement: "OBSERVED_ONLY",
+      is_signer: false,
+      is_fee_payer: false,
+      wallet_fee_lamports: 0,
+      network_fee_lamports: 5923,
+      slot: 298123456,
+      block_time: "2026-10-24T12:00:00Z",
+    };
+
+    const out = formatTelegramAlert(activity);
+    expect(out).toContain("Wallet: Whale Alpha (4vw5…9Ud9)");
+    expect(out).toContain("Classification: Swap");
+    expect(out).toContain("Status: Failed");
+    expect(out).toContain("Involvement: Observed Only");
+    expect(out).toContain("Wallet Fee: 0 SOL");
+    expect(out).toContain("Network Fee: 0.000005923 SOL");
+    expect(out).toContain(`Signature: ${VALID_SIG}`);
+    expect(out).toContain(`Explorer: https://solscan.io/tx/${VALID_SIG}`);
+  });
+
+  it("formats rich alert with PARTICIPATING signer, committed MEV tip, and short address option", () => {
+    const activity: FormattableActivity = {
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+      wallet_address: "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9",
+      wallet_label: "Treasury",
+      involvement: "SIGNER_FEE_PAYER",
+      is_signer: true,
+      is_fee_payer: true,
+      wallet_fee_lamports: 6500,
+      network_fee_lamports: 6500,
+      mev_tip: {
+        provider: "jito",
+        amount_lamports: 1000000,
+        status: "COMMITTED",
+      },
+    };
+
+    const out = formatTelegramAlert(activity, { shortAddress: true });
+    expect(out).toContain("Wallet: Treasury (4vw5…9Ud9)");
+    expect(out).toContain("Involvement: Participating (Signer / Fee Payer)");
+    expect(out).toContain("Wallet Fee: 0.0000065 SOL");
+    expect(out).toContain("Network Fee: 0.0000065 SOL");
+    expect(out).toContain("MEV Tip: Committed (0.001 SOL via jito)");
+  });
+
+  it("formats attempted reverted MEV tip accurately on failed transaction", () => {
+    const activity: FormattableActivity = {
+      signature: VALID_SIG,
+      status: "failed",
+      classification: "swap",
+      involvement: "OBSERVED_ONLY",
+      wallet_fee_lamports: 0,
+      network_fee_lamports: 5012,
+      mev_tip: {
+        provider: "helius",
+        amount_lamports: 1475644,
+        status: "ATTEMPTED_REVERTED",
+      },
+    };
+
+    const out = formatTelegramAlert(activity);
+    expect(out).toContain("Status: Failed");
+    expect(out).toContain("Involvement: Observed Only");
+    expect(out).toContain("MEV Tip: Attempted Reverted (0.001475644 SOL via helius)");
+  });
 });

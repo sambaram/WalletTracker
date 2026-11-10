@@ -38,3 +38,21 @@ export function shortAddress(a: string, n = 4) {
 
 export const explorerAccountUrl = (a: string) => `https://solscan.io/account/${a}`;
 export const explorerTxUrl = (sig: string) => `https://solscan.io/tx/${sig}`;
+
+/**
+ * Exact lamports to SOL string conversion with zero floating-point arithmetic.
+ * Examples:
+ *   50_000_000n -> "0.050"
+ *   1_000_000_000n -> "1.000"
+ */
+export function formatLamportsToSol(lamports: bigint | string | number): string {
+  const str = typeof lamports === "bigint" ? lamports.toString() : String(lamports).trim();
+  if (!/^\d+$/.test(str)) return "0.000";
+  const padded = str.padStart(10, "0");
+  const whole = padded.slice(0, -9).replace(/^0+(?=\d)/, "");
+  const fraction = padded.slice(-9);
+  const first3 = fraction.slice(0, 3);
+  const remaining = fraction.slice(3).replace(/0+$/, "");
+  return remaining.length > 0 ? `${whole}.${first3}${remaining}` : `${whole}.${first3}`;
+}
+

@@ -48,7 +48,7 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const url = new URL(request.url);
-      if (url.pathname === "/api/telegram-webhook") {
+      if (url.pathname === "/api/telegram/webhook" || url.pathname === "/api/telegram-webhook") {
         const { handleTelegramWebhookRequest } = await import("./lib/telegram-webhook.server");
         return await handleTelegramWebhookRequest(request);
       }
