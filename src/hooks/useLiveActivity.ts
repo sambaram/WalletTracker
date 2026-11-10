@@ -1,0 +1,220 @@
+import { useEffect, useRef, useState, useCallback } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import type { ActivityRow } from "@/lib/activity.functions";
+
+export type LiveConnectionStatus = "connecting" | "live" | "reconnecting" | "polling" | "offline";
+
+export interface UseLiveActivityOptions {
+  walletId: string;
+  address: string;
+  enabled?: boolean;
+  onNewActivity: (row: ActivityRow) => void;
+  onGapRecovery: () => Promise<void>;
+}
+
+export function useLiveActivity({
+  walletId,
+  address,
+  enabled = true,
+  onNewActivity,
+  onGapRecovery,
+}: UseLiveActivityOptions) {
+  const [status, setStatus] = useState<LiveConnectionStatus>("connecting");
+  const eventSourceRef = useRef<EventSource | null>(null);
+  const reconnectAttemptsRef = useRef(0);
+  const reconnectTimerRef = useRef<any>(null);
+  const pollingTimerRef = useRef<any>(null);
+  const hasConnectedOnceRef = useRef(false);
+  const broadcastRef = useRef<BroadcastChannel | null>(null);
+
+  // Broadcast channel for multi-tab coordination
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") {
+      return undefined;
+    }
+
+    try {
+      const channel = new BroadcastChannel("cadelyt-activity-sync");
+      broadcastRef.current = channel;
+
+      channel.onmessage = (event) => {
+        if (event.data?.type === "ACTIVITY_DETECTED" && event.data?.walletId === walletId) {
+          if (event.data?.row) {
+            onNewActivity(event.data.row);
+          } else {
+            onGapRecovery();
+          }
+        }
+      };
+
+      return () => {
+        channel.close();
+        broadcastRef.current = null;
+      };
+    } catch {
+      return undefined;
+    }
+  }, [walletId, onNewActivity, onGapRecovery]);
+
+  const broadcastActivity = useCallback((row: ActivityRow) => {
+    if (broadcastRef.current) {
+      try {
+        broadcastRef.current.postMessage({
+          type: "ACTIVITY_DETECTED",
+          walletId,
+          signature: row.signature,
+          row,
+        });
+      } catch {
+        // Ignore broadcast post error
+      }
+    }
+  }, [walletId]);
+
+  // Connect via SSE to server-side QuickNode listener
+  const connectSSE = useCallback(async () => {
+    if (!enabled || !walletId) return;
+
+    // Safely get current user JWT token
+    let token: string | undefined;
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      token = sessionData.session?.access_token;
+    } catch {
+      setStatus("offline");
+      return;
+    }
+
+    if (!token) {
+      setStatus("offline");
+      return;
+    }
+
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
+
+    setStatus(hasConnectedOnceRef.current ? "reconnecting" : "connecting");
+
+    const sseUrl = `/api/live-activity?walletId=${encodeURIComponent(walletId)}&token=${encodeURIComponent(token)}`;
+    const es = new EventSource(sseUrl);
+    eventSourceRef.current = es;
+
+    es.addEventListener("connected", () => {
+      setStatus("live");
+      const wasReconnecting = hasConnectedOnceRef.current;
+      hasConnectedOnceRef.current = true;
+      reconnectAttemptsRef.current = 0;
+
+      // If reconnecting after a drop, perform gap recovery to fetch any missed transactions
+      if (wasReconnecting) {
+        onGapRecovery();
+      }
+    });
+
+    es.addEventListener("activity", (e) => {
+      try {
+        const row = JSON.parse(e.data) as ActivityRow;
+        onNewActivity(row);
+        broadcastActivity(row);
+      } catch (err) {
+        console.error("Failed to parse live activity payload:", err);
+      }
+    });
+
+    es.onerror = () => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+
+      reconnectAttemptsRef.current += 1;
+      const attempts = reconnectAttemptsRef.current;
+
+      if (attempts <= 5) {
+        setStatus("reconnecting");
+        const delay = Math.min(1000 * Math.pow(2, attempts - 1), 15000);
+        reconnectTimerRef.current = setTimeout(() => {
+          connectSSE();
+        }, delay);
+      } else {
+        // Fallback to foreground polling
+        setStatus("polling");
+      }
+    };
+  }, [enabled, walletId, onNewActivity, onGapRecovery, broadcastActivity]);
+
+  // Foreground polling fallback (12s interval while tab is visible)
+  useEffect(() => {
+    if (status !== "polling" || !enabled) {
+      if (pollingTimerRef.current) {
+        clearInterval(pollingTimerRef.current);
+        pollingTimerRef.current = null;
+      }
+      return;
+    }
+
+    function pollIfVisible() {
+      if (document.visibilityState === "visible") {
+        onGapRecovery();
+      }
+    }
+
+    pollingTimerRef.current = setInterval(pollIfVisible, 12_000);
+
+    return () => {
+      if (pollingTimerRef.current) {
+        clearInterval(pollingTimerRef.current);
+        pollingTimerRef.current = null;
+      }
+    };
+  }, [status, enabled, onGapRecovery]);
+
+  // Handle visibility changes: pause polling when hidden, reconnect SSE when visible
+  useEffect(() => {
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        if (status === "polling" || status === "reconnecting" || status === "offline") {
+          reconnectAttemptsRef.current = 0;
+          connectSSE();
+        }
+      }
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [status, connectSSE]);
+
+  // Master connection lifecycle
+  useEffect(() => {
+    hasConnectedOnceRef.current = false;
+    reconnectAttemptsRef.current = 0;
+    connectSSE();
+
+    return () => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (pollingTimerRef.current) {
+        clearInterval(pollingTimerRef.current);
+        pollingTimerRef.current = null;
+      }
+    };
+  }, [connectSSE]);
+
+  return {
+    status,
+    reconnect: () => {
+      reconnectAttemptsRef.current = 0;
+      connectSSE();
+    },
+  };
+}

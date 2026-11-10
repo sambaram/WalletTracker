@@ -58,6 +58,11 @@ export default {
         return await handleCronSyncRequest(request);
       }
 
+      if (url.pathname === "/api/live-activity") {
+        const { handleLiveActivityStreamRequest } = await import("./lib/live-activity-stream.server");
+        return await handleLiveActivityStreamRequest(request);
+      }
+
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);

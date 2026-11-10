@@ -13,6 +13,7 @@ import type { TokenDelta } from "@/lib/solana-activity";
 import { explorerTxUrl, shortAddress } from "@/lib/solana";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { useLiveActivity, type LiveConnectionStatus } from "@/hooks/useLiveActivity";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -56,6 +57,45 @@ function formatSolAmount(lamports: number): string {
  * populated. Nothing here is fabricated — when the RPC is unconfigured or a
  * transaction cannot be resolved, that is shown explicitly.
  */
+function LiveStatusIndicator({ status }: { status: LiveConnectionStatus }) {
+  if (status === "live") {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-500 border border-emerald-500/20" title="Connected to live Solana network stream">
+        <span className="relative flex h-1.5 w-1.5">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
+        </span>
+        Live
+      </span>
+    );
+  }
+  if (status === "reconnecting") {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/10 text-amber-500 border border-amber-500/20" title="Reconnecting to live stream...">
+        <span className="relative flex h-1.5 w-1.5">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-500"></span>
+        </span>
+        Reconnecting…
+      </span>
+    );
+  }
+  if (status === "polling") {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-sky-500/10 text-sky-500 border border-sky-500/20" title="Fallback auto-sync active while dashboard is visible">
+        <span className="inline-flex rounded-full h-1.5 w-1.5 bg-sky-500"></span>
+        Auto-sync (12s)
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted text-muted-foreground border border-border/50">
+      <span className="inline-flex rounded-full h-1.5 w-1.5 bg-muted-foreground/60"></span>
+      {status === "connecting" ? "Connecting…" : "Offline"}
+    </span>
+  );
+}
+
 export function WalletActivityPanel({ walletId, address }: { walletId: string; address: string }) {
   const qc = useQueryClient();
   const sync = useServerFn(syncWalletActivity);
@@ -63,6 +103,43 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
+  const [newlyReceivedIds, setNewlyReceivedIds] = useState<Set<string>>(new Set());
+
+  const handleNewActivity = React.useCallback((newRow: ActivityRow) => {
+    qc.setQueryData(["activity", walletId], (prev: any) => {
+      if (!prev || !prev.ok) return prev;
+      if (prev.rows.some((r: ActivityRow) => r.signature === newRow.signature)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        rows: [newRow, ...prev.rows],
+      };
+    });
+
+    setNewlyReceivedIds((prev) => new Set(prev).add(newRow.id));
+    toast.info("New on-chain activity: " + shortAddress(newRow.signature, 6) + " (" + newRow.classification + ")");
+
+    setTimeout(() => {
+      setNewlyReceivedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(newRow.id);
+        return next;
+      });
+    }, 6000);
+  }, [qc, walletId]);
+
+  const handleGapRecovery = React.useCallback(async () => {
+    await qc.invalidateQueries({ queryKey: ["activity", walletId] });
+  }, [qc, walletId]);
+
+  const { status: liveStatus } = useLiveActivity({
+    walletId,
+    address,
+    enabled: true,
+    onNewActivity: handleNewActivity,
+    onGapRecovery: handleGapRecovery,
+  });
 
   const activity = useQuery({
     queryKey: ["activity", walletId],
@@ -114,7 +191,10 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
     <section className="surface mt-6 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
         <div className="min-w-0">
-          <h2 className="text-sm font-medium">Recent activity</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-medium">Recent activity</h2>
+            <LiveStatusIndicator status={liveStatus} />
+          </div>
           <p className="font-mono text-xs text-subtle">{shortAddress(address, 8)}</p>
         </div>
         <Button
@@ -231,6 +311,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                           "border-b transition-colors last:border-0 hover:bg-secondary/50",
                           hasDetails && "cursor-pointer",
                           isExpanded && "bg-secondary/30",
+                          newlyReceivedIds.has(row.id) && "bg-emerald-500/10 border-l-2 border-l-emerald-500",
                         )}
                         onClick={() => {
                           if (hasDetails) {
