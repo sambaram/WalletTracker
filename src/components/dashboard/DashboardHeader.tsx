@@ -52,9 +52,9 @@ export function DashboardHeader({
 
         <Link to="/" className="md:hidden flex items-center">
           <img
-            src="/logo.jpg"
+            src="/logo-cadelyt.png"
             alt="CADELYT"
-            className="h-7 w-7 rounded-md object-cover border border-zinc-800"
+            className="h-[18px] w-auto object-contain"
           />
         </Link>
 

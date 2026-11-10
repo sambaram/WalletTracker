@@ -123,22 +123,17 @@ export function DashboardSidebar({
     >
       {/* Brand Header */}
       <div className="h-16 px-5 flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/40">
-        <Link to="/" className="flex items-center gap-2.5 group">
+        <Link to="/" className="flex items-center gap-2 group">
           <img
-            src="/logo.jpg"
+            src="/logo-cadelyt.png"
             alt="CADELYT"
-            className="h-8 w-8 rounded-lg object-cover border border-zinc-800 shrink-0"
+            className="h-[18px] w-auto object-contain brightness-100 group-hover:brightness-125 transition-all"
           />
-          <div className="flex flex-col">
-            <span className="text-sm font-semibold tracking-[0.16em] text-white group-hover:text-zinc-200 transition-colors">
-              CADELYT
-            </span>
-            <span className="text-[9px] font-mono tracking-widest text-zinc-500 uppercase">
-              Terminal // v2.4
-            </span>
-          </div>
+          <span className="text-[9px] font-mono tracking-widest text-zinc-500 uppercase">
+            v2.4
+          </span>
         </Link>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
           <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">Mainnet</span>
         </div>
