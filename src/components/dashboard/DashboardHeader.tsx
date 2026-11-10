@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "@tanstack/react-router";
 import { Menu, Plus, Activity, ChevronRight, Layers, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -48,6 +49,14 @@ export function DashboardHeader({
         >
           <Menu className="h-4 w-4" />
         </Button>
+
+        <Link to="/" className="md:hidden flex items-center">
+          <img
+            src="/logo.jpg"
+            alt="CADELYT"
+            className="h-7 w-7 rounded-md object-cover border border-zinc-800"
+          />
+        </Link>
 
         <div className="flex items-center gap-2 text-xs font-mono">
           <span className="text-zinc-500 uppercase tracking-wider hidden sm:inline">CADELYT</span>

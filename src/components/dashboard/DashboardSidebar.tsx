@@ -124,9 +124,11 @@ export function DashboardSidebar({
       {/* Brand Header */}
       <div className="h-16 px-5 flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/40">
         <Link to="/" className="flex items-center gap-2.5 group">
-          <div className="h-6 w-6 rounded bg-primary text-primary-foreground flex items-center justify-center font-bold text-xs tracking-tighter">
-            C
-          </div>
+          <img
+            src="/logo.jpg"
+            alt="CADELYT"
+            className="h-8 w-8 rounded-lg object-cover border border-zinc-800 shrink-0"
+          />
           <div className="flex flex-col">
             <span className="text-sm font-semibold tracking-[0.16em] text-white group-hover:text-zinc-200 transition-colors">
               CADELYT
