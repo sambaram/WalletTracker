@@ -29,6 +29,64 @@ export type LiveProcessResult =
   | { ok: false; reason: string };
 
 /**
+ * PROCESS-LOCAL SINGLE-FLIGHT & FINALIZED TRANSACTION CACHE
+ *
+ * NOTE: This optimization is process-local to the running Node.js runtime instance.
+ * In serverless environments (e.g., Vercel Fluid Compute), instances scale horizontally;
+ * this cache is not globally distributed or synchronized across isolated microVMs.
+ *
+ * Key guarantees:
+ * 1. Single-Flight Promise Coalescing: Concurrent notifications across multiple users or
+ *    listeners for the identical transaction signature share exactly one in-flight RPC call.
+ * 2. Immutable Finalized Cache: Successful, finalized transactions are cached for 60 seconds (TTL 60,000ms).
+ * 3. Never caches null (un-indexed/missing) or transient error responses.
+ * 4. Bounded LRU/FIFO memory footprint (max 1,000 entries).
+ * 5. Endpoint isolation: Keys are strictly scoped as `${config.host}:${signature}` to prevent
+ *    cross-network contamination.
+ * 6. Intelligence Separation: The cached item is strictly the raw, neutral `RawTransaction`.
+ *    Wallet-specific involvement and fee intelligence are derived separately per caller.
+ */
+
+export const TRANSACTION_CACHE_TTL_MS = 60_000;
+export const MAX_TRANSACTION_CACHE_SIZE = 1_000;
+
+interface CachedTransactionEntry {
+  rawTx: RawTransaction;
+  expiresAt: number;
+}
+
+// Scoped by `${config.host}:${signature}`
+const inFlightTransactions = new Map<string, Promise<RawTransaction | null>>();
+const finalizedTransactionCache = new Map<string, CachedTransactionEntry>();
+
+export function clearRawTransactionCache(): void {
+  inFlightTransactions.clear();
+  finalizedTransactionCache.clear();
+}
+
+export function getRawTransactionCacheStats(): {
+  inFlightCount: number;
+  cachedCount: number;
+} {
+  return {
+    inFlightCount: inFlightTransactions.size,
+    cachedCount: finalizedTransactionCache.size,
+  };
+}
+
+function getCacheKey(host: string, signature: string): string {
+  return `${host}:${signature}`;
+}
+
+function pruneExpiredCache(nowMs: number = Date.now()): void {
+  for (const [key, entry] of finalizedTransactionCache.entries()) {
+    if (entry.expiresAt <= nowMs) {
+      finalizedTransactionCache.delete(key);
+    }
+  }
+}
+
+/**
  * Fetches transaction details with bounded retries if the metadata is momentarily indexing.
  */
 export async function getTransactionWithRetry(
@@ -49,6 +107,71 @@ export async function getTransactionWithRetry(
 }
 
 /**
+ * Single-flight coalescing transaction fetcher with 60-second in-memory finalized cache.
+ */
+export async function fetchRawTransactionSingleFlight(
+  config: RpcConfig,
+  signature: string,
+  fetchImpl: typeof fetch = fetch,
+  ttlMs: number = TRANSACTION_CACHE_TTL_MS,
+  maxAttempts = 3,
+  delayMs = 350,
+): Promise<RawTransaction | null> {
+  const cacheKey = getCacheKey(config.host, signature);
+  const now = Date.now();
+
+  // 1. Check cache first
+  const cached = finalizedTransactionCache.get(cacheKey);
+  if (cached) {
+    if (cached.expiresAt > now) {
+      return cached.rawTx;
+    }
+    finalizedTransactionCache.delete(cacheKey);
+  }
+
+  // 2. Check in-flight promise
+  const existingInFlight = inFlightTransactions.get(cacheKey);
+  if (existingInFlight) {
+    return await existingInFlight;
+  }
+
+  // 3. Create single-flight promise
+  const fetchPromise = (async (): Promise<RawTransaction | null> => {
+    try {
+      const rawTx = await getTransactionWithRetry(
+        config,
+        signature,
+        maxAttempts,
+        delayMs,
+        fetchImpl,
+      );
+
+      // Cache ONLY non-null, successful results
+      if (rawTx !== null) {
+        if (finalizedTransactionCache.size >= MAX_TRANSACTION_CACHE_SIZE) {
+          pruneExpiredCache();
+          if (finalizedTransactionCache.size >= MAX_TRANSACTION_CACHE_SIZE) {
+            const oldestKey = finalizedTransactionCache.keys().next().value;
+            if (oldestKey) finalizedTransactionCache.delete(oldestKey);
+          }
+        }
+        finalizedTransactionCache.set(cacheKey, {
+          rawTx,
+          expiresAt: Date.now() + ttlMs,
+        });
+      }
+
+      return rawTx;
+    } finally {
+      inFlightTransactions.delete(cacheKey);
+    }
+  })();
+
+  inFlightTransactions.set(cacheKey, fetchPromise);
+  return await fetchPromise;
+}
+
+/**
  * Processes a live log notification from QuickNode WebSocket, normalizes via
  * Activity Intelligence, and idempotently persists the record to PostgreSQL.
  */
@@ -65,10 +188,17 @@ export async function processLiveNotification(
     err: notification.err,
   };
 
-  // 1. Fetch transaction metadata with bounded retry
+  // 1. Fetch transaction metadata via process-local single-flight & 60s finalized cache
   let rawTx: RawTransaction | null = null;
   try {
-    rawTx = await getTransactionWithRetry(config, notification.signature, 3, 350, fetchImpl);
+    rawTx = await fetchRawTransactionSingleFlight(
+      config,
+      notification.signature,
+      fetchImpl,
+      TRANSACTION_CACHE_TTL_MS,
+      3,
+      350,
+    );
   } catch (error) {
     console.error("processLiveNotification:getTransaction", error);
   }

@@ -32,12 +32,19 @@ export type RpcErrorKind =
 export class SolanaRpcError extends Error {
   readonly kind: RpcErrorKind;
   readonly status?: number;
+  readonly retryAfterMs?: number | null;
 
-  constructor(kind: RpcErrorKind, message: string, status?: number) {
+  constructor(
+    kind: RpcErrorKind,
+    message: string,
+    status?: number,
+    retryAfterMs?: number | null,
+  ) {
     super(message);
     this.name = "SolanaRpcError";
     this.kind = kind;
     if (status !== undefined) this.status = status;
+    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -207,108 +214,446 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-async function callRpc(
+/**
+ * Metrics tracking for process-local QuickNode RPC traffic.
+ * Note: These metrics are process-local to the running Node.js instance.
+ */
+export interface RpcMetrics {
+  activeRequests: number;
+  queueDepth: number;
+  totalRequests: number;
+  retriesCount: number;
+  rateLimitResponses: number;
+  queueFullRejections: number;
+}
+
+const rpcMetrics: RpcMetrics = {
+  activeRequests: 0,
+  queueDepth: 0,
+  totalRequests: 0,
+  retriesCount: 0,
+  rateLimitResponses: 0,
+  queueFullRejections: 0,
+};
+
+export function getRpcMetrics(): RpcMetrics {
+  return { ...rpcMetrics };
+}
+
+export function resetRpcMetrics(): void {
+  rpcMetrics.activeRequests = 0;
+  rpcMetrics.queueDepth = 0;
+  rpcMetrics.totalRequests = 0;
+  rpcMetrics.retriesCount = 0;
+  rpcMetrics.rateLimitResponses = 0;
+  rpcMetrics.queueFullRejections = 0;
+}
+
+/**
+ * Parses standard HTTP Retry-After header values:
+ * 1. Delta-seconds (e.g. "5" -> 5000 ms)
+ * 2. HTTP-date (RFC 7231 / IMF-fixdate e.g. "Wed, 21 Oct 2026 07:28:00 GMT")
+ * Also inspects provider-specific reset headers where format is verified.
+ */
+export function parseRetryAfterHeader(
+  retryAfterHeader: string | null | undefined,
+  resetHeader?: string | null | undefined,
+  nowMs: number = Date.now(),
+): number | null {
+  if (retryAfterHeader) {
+    const trimmed = retryAfterHeader.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const seconds = parseInt(trimmed, 10);
+      if (Number.isFinite(seconds) && seconds >= 0) {
+        return seconds * 1000;
+      }
+    }
+    const parsedDate = Date.parse(trimmed);
+    if (!Number.isNaN(parsedDate)) {
+      const diff = parsedDate - nowMs;
+      return diff > 0 ? diff : 0;
+    }
+  }
+
+  if (resetHeader) {
+    const trimmed = resetHeader.trim();
+    if (/^\d+(\.\d+)?$/.test(trimmed)) {
+      const num = parseFloat(trimmed);
+      if (Number.isFinite(num) && num > 0) {
+        // If Unix epoch timestamp in seconds (>= 1,000,000,000)
+        if (num >= 1_000_000_000) {
+          const diff = Math.floor(num * 1000) - nowMs;
+          return diff > 0 ? diff : 0;
+        }
+        // If delta seconds
+        return Math.floor(num * 1000);
+      }
+    }
+  }
+
+  return null;
+}
+
+export const BASE_BACKOFF_DELAY_MS = 250;
+export const MAX_BACKOFF_DELAY_MS = 3000;
+export const MAX_RPC_RETRIES = 3;
+
+/**
+ * Calculates exponential backoff with full jitter.
+ * Formula: random_between(0, min(MAX, BASE * 2^(attempt - 1)))
+ * If Retry-After is supplied, bounds it and adds small jitter.
+ */
+export function calculateBackoffDelay(
+  attempt: number,
+  retryAfterMs: number | null | undefined,
+  baseDelayMs: number = BASE_BACKOFF_DELAY_MS,
+  maxDelayMs: number = MAX_BACKOFF_DELAY_MS,
+): number {
+  if (retryAfterMs !== null && retryAfterMs !== undefined && retryAfterMs >= 0) {
+    const jitter = Math.floor(Math.random() * 50);
+    return Math.min(maxDelayMs, Math.max(0, retryAfterMs) + jitter);
+  }
+  const cap = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, Math.max(0, attempt - 1)));
+  return Math.floor(Math.random() * cap);
+}
+
+/**
+ * Determines if an RPC error is a transient failure eligible for retry.
+ */
+export function isRetryableRpcError(error: unknown): boolean {
+  if (!(error instanceof SolanaRpcError)) {
+    return error instanceof Error && (error.name === "TypeError" || error.name === "FetchError");
+  }
+
+  // 1. Rate limits (429) are transient and retryable
+  if (error.kind === "rate_limited" || error.status === 429) {
+    return true;
+  }
+
+  // 2. Network errors are transient
+  if (error.kind === "network") {
+    return true;
+  }
+
+  // 3. Transient 5xx server errors (502 Bad Gateway, 503 Service Unavailable, 504 Gateway Timeout)
+  if (
+    (error.kind === "rpc_error" || (error.kind as string) === "upstream_error") &&
+    error.status &&
+    [502, 503, 504].includes(error.status)
+  ) {
+    return true;
+  }
+
+  // 4. Timeouts can be retried if budget allows
+  if (error.kind === "timeout") {
+    return true;
+  }
+
+  // Permanent errors: 400, 401, 403, 404, malformed, not_configured
+  return false;
+}
+
+/**
+ * Fair, bounded process-local semaphore limiting concurrent outbound QuickNode HTTP requests.
+ *
+ * IMPORTANT: This limiter is process-local to the running Node.js runtime.
+ * In serverless environments (e.g. Vercel), instances scale horizontally; this is not a global distributed lock.
+ */
+export class RpcConcurrencyLimiter {
+  private activeCount = 0;
+  private readonly queue: Array<{
+    resolve: (release: () => void) => void;
+    reject: (err: Error) => void;
+    signal?: AbortSignal | undefined;
+    cleanupSignal?: (() => void) | undefined;
+  }> = [];
+
+  constructor(
+    private maxConcurrent = 10,
+    private maxQueueDepth = 100,
+  ) {}
+
+  setMaxConcurrent(limit: number): void {
+    this.maxConcurrent = Math.max(1, limit);
+  }
+
+  setMaxQueueDepth(depth: number): void {
+    this.maxQueueDepth = Math.max(1, depth);
+  }
+
+  getActiveCount(): number {
+    return this.activeCount;
+  }
+
+  getQueueDepth(): number {
+    return this.queue.length;
+  }
+
+  async execute<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const release = await this.acquire(signal);
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+
+  async acquire(signal?: AbortSignal): Promise<() => void> {
+    if (signal?.aborted) {
+      throw new SolanaRpcError("timeout", "RPC request was aborted before acquiring semaphore slot.");
+    }
+
+    if (this.activeCount < this.maxConcurrent) {
+      this.activeCount++;
+      rpcMetrics.activeRequests = this.activeCount;
+      return this.createRelease();
+    }
+
+    if (this.queue.length >= this.maxQueueDepth) {
+      rpcMetrics.queueFullRejections++;
+      throw new SolanaRpcError(
+        "rate_limited",
+        "RPC concurrency queue depth limit reached. Try again shortly.",
+        429,
+      );
+    }
+
+    return new Promise<() => void>((resolve, reject) => {
+      let cleanupSignal: (() => void) | undefined;
+      const item = {
+        resolve,
+        reject,
+        signal,
+        cleanupSignal: undefined as (() => void) | undefined,
+      };
+
+      if (signal) {
+        const onAbort = () => {
+          const idx = this.queue.indexOf(item);
+          if (idx !== -1) {
+            this.queue.splice(idx, 1);
+            rpcMetrics.queueDepth = this.queue.length;
+            reject(new SolanaRpcError("timeout", "RPC request aborted while queued in semaphore."));
+          }
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        cleanupSignal = () => signal.removeEventListener("abort", onAbort);
+        item.cleanupSignal = cleanupSignal;
+      }
+
+      this.queue.push(item);
+      rpcMetrics.queueDepth = this.queue.length;
+    });
+  }
+
+  private createRelease(): () => void {
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.activeCount = Math.max(0, this.activeCount - 1);
+      rpcMetrics.activeRequests = this.activeCount;
+
+      while (this.queue.length > 0) {
+        const next = this.queue.shift()!;
+        rpcMetrics.queueDepth = this.queue.length;
+        if (next.cleanupSignal) next.cleanupSignal();
+
+        if (next.signal?.aborted) {
+          next.reject(new SolanaRpcError("timeout", "RPC request aborted while queued."));
+          continue;
+        }
+
+        this.activeCount++;
+        rpcMetrics.activeRequests = this.activeCount;
+        next.resolve(this.createRelease());
+        break;
+      }
+    };
+  }
+}
+
+export const defaultRpcLimiter = new RpcConcurrencyLimiter(10, 100);
+
+export async function callRpc(
   config: RpcConfig,
   method: string,
   params: unknown[],
   fetchImpl: typeof fetch,
+  limiter: RpcConcurrencyLimiter = defaultRpcLimiter,
+  signal?: AbortSignal,
 ): Promise<unknown> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), config.timeoutMs);
+  const release = await limiter.acquire(signal);
 
-  let response: Response;
   try {
-    response = await fetchImpl(config.url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      signal: controller.signal,
-    });
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new SolanaRpcError("timeout", `RPC ${method} timed out after ${config.timeoutMs}ms.`);
+    rpcMetrics.totalRequests++;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), config.timeoutMs);
+    let onCallerAbort: (() => void) | undefined;
+
+    if (signal) {
+      if (signal.aborted) {
+        controller.abort();
+      } else {
+        onCallerAbort = () => controller.abort();
+        signal.addEventListener("abort", onCallerAbort, { once: true });
+      }
     }
-    throw new SolanaRpcError("network", `RPC ${method} failed: network error.`);
+
+    let response: Response;
+    try {
+      response = await fetchImpl(config.url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (signal?.aborted) {
+        throw new SolanaRpcError("timeout", `RPC ${method} was aborted by caller.`);
+      }
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new SolanaRpcError("timeout", `RPC ${method} timed out after ${config.timeoutMs}ms.`);
+      }
+      throw new SolanaRpcError("network", `RPC ${method} failed: network error.`);
+    } finally {
+      clearTimeout(timer);
+      if (signal && onCallerAbort) {
+        signal.removeEventListener("abort", onCallerAbort);
+      }
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      throw new SolanaRpcError(
+        "unauthorized",
+        `RPC ${method} rejected the configured credentials.`,
+        response.status,
+      );
+    }
+
+    if (response.status === 429) {
+      rpcMetrics.rateLimitResponses++;
+      const retryAfterHeader = response.headers?.get("retry-after");
+      const resetHeader = response.headers?.get("x-ratelimit-reset");
+      const retryAfterMs = parseRetryAfterHeader(retryAfterHeader, resetHeader);
+      throw new SolanaRpcError(
+        "rate_limited",
+        `RPC ${method} was rate limited. Try again shortly.`,
+        429,
+        retryAfterMs,
+      );
+    }
+
+    if ([502, 503, 504].includes(response.status)) {
+      throw new SolanaRpcError(
+        "rpc_error",
+        `RPC ${method} returned transient server error HTTP ${response.status}.`,
+        response.status,
+      );
+    }
+
+    if (!response.ok) {
+      throw new SolanaRpcError(
+        "rpc_error",
+        `RPC ${method} returned HTTP ${response.status}.`,
+        response.status,
+      );
+    }
+
+    let body: unknown;
+    try {
+      body =
+        typeof response.clone === "function" && !response.bodyUsed
+          ? await response.clone().json()
+          : await response.json();
+    } catch {
+      throw new SolanaRpcError("malformed", `RPC ${method} returned a non-JSON body.`);
+    }
+
+    if (!isRecord(body)) {
+      throw new SolanaRpcError("malformed", `RPC ${method} returned an unexpected payload.`);
+    }
+    const payload = body as JsonRpcResponse;
+
+    if (payload.error) {
+      const code = payload.error.code;
+      if (code === 429 || code === -32005) {
+        rpcMetrics.rateLimitResponses++;
+        throw new SolanaRpcError("rate_limited", `RPC ${method} was rate limited.`, 429);
+      }
+      throw new SolanaRpcError(
+        "rpc_error",
+        `RPC ${method} error${code === undefined ? "" : ` (${code})`}.`,
+      );
+    }
+
+    return payload.result;
   } finally {
-    clearTimeout(timer);
+    release();
   }
-
-  if (response.status === 401 || response.status === 403) {
-    throw new SolanaRpcError(
-      "unauthorized",
-      `RPC ${method} rejected the configured credentials.`,
-      response.status,
-    );
-  }
-  if (response.status === 429) {
-    throw new SolanaRpcError(
-      "rate_limited",
-      `RPC ${method} was rate limited. Try again shortly.`,
-      response.status,
-    );
-  }
-  if (!response.ok) {
-    throw new SolanaRpcError(
-      "rpc_error",
-      `RPC ${method} returned HTTP ${response.status}.`,
-      response.status,
-    );
-  }
-
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    throw new SolanaRpcError("malformed", `RPC ${method} returned a non-JSON body.`);
-  }
-
-  if (!isRecord(body)) {
-    throw new SolanaRpcError("malformed", `RPC ${method} returned an unexpected payload.`);
-  }
-  const payload = body as JsonRpcResponse;
-
-  if (payload.error) {
-    const code = payload.error.code;
-    if (code === 429) {
-      throw new SolanaRpcError("rate_limited", `RPC ${method} was rate limited.`);
-    }
-    throw new SolanaRpcError(
-      "rpc_error",
-      `RPC ${method} error${code === undefined ? "" : ` (${code})`}.`,
-    );
-  }
-
-  return payload.result;
 }
 
 /**
- * Executes a call with bounded exponential backoff on retryable transient errors (429 rate limit or network).
+ * Executes a call with bounded exponential backoff on retryable transient errors (429 rate limit, 5xx, or network).
+ * Supports standard Retry-After headers, decorrelated full jitter, and caller-specified abort signals.
  */
 export async function callRpcWithRetry(
   config: RpcConfig,
   method: string,
   params: unknown[],
   fetchImpl: typeof fetch = fetch,
-  maxRetries = 2,
+  maxRetries = MAX_RPC_RETRIES,
+  options?: { signal?: AbortSignal; limiter?: RpcConcurrencyLimiter },
 ): Promise<unknown> {
+  const limiter = options?.limiter ?? defaultRpcLimiter;
+  const signal = options?.signal;
   let attempt = 0;
-  while (true) {
+  let lastError: unknown = null;
+
+  while (attempt <= maxRetries) {
+    if (signal?.aborted) {
+      throw new SolanaRpcError("timeout", `RPC ${method} aborted by caller.`);
+    }
+
     try {
-      return await callRpc(config, method, params, fetchImpl);
+      return await callRpc(config, method, params, fetchImpl, limiter, signal);
     } catch (error) {
+      lastError = error;
       attempt++;
-      if (
-        attempt <= maxRetries &&
-        error instanceof SolanaRpcError &&
-        error.kind === "network"
-      ) {
-        const delay = 200 * Math.pow(2, attempt - 1) + Math.random() * 50;
-        await new Promise((res) => setTimeout(res, delay));
+
+      if (attempt <= maxRetries && isRetryableRpcError(error) && !signal?.aborted) {
+        rpcMetrics.retriesCount++;
+        const retryAfterMs = error instanceof SolanaRpcError ? error.retryAfterMs : null;
+        const delayMs = calculateBackoffDelay(attempt, retryAfterMs);
+
+        await new Promise<void>((resolve, reject) => {
+          const sleepTimer = setTimeout(resolve, delayMs);
+          if (signal) {
+            const onAbort = () => {
+              clearTimeout(sleepTimer);
+              signal.removeEventListener("abort", onAbort);
+              reject(new SolanaRpcError("timeout", `RPC ${method} aborted during retry backoff.`));
+            };
+            signal.addEventListener("abort", onAbort, { once: true });
+          }
+        });
         continue;
       }
-      throw error;
+
+      break;
     }
   }
+
+  if (lastError instanceof SolanaRpcError && lastError.kind === "rate_limited") {
+    throw new SolanaRpcError(
+      "rate_limited",
+      `RPC ${method} rate limit exceeded after ${attempt} attempts.`,
+      429,
+      lastError.retryAfterMs,
+    );
+  }
+
+  throw lastError;
 }
 
 /**
