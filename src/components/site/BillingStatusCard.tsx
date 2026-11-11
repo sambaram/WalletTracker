@@ -135,7 +135,7 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] px-5 sm:px-6 py-4 bg-[rgba(255,255,255,0.02)]">
         <div className="flex items-center gap-3.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.15] bg-[rgba(255,255,255,0.06)] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]">
-            <CreditCard className="h-4 w-4 text-[#C4B5FD]" />
+            <CreditCard className="h-4 w-4 text-zinc-100" />
           </div>
           <div>
             <div className="flex items-center gap-2">
@@ -232,7 +232,7 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
             )}
 
             <div className="flex items-start gap-2.5 rounded-xl border border-white/[0.09] bg-[rgba(255,255,255,0.03)] p-3.5 text-xs text-zinc-300/85 leading-relaxed">
-              <HelpCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#C4B5FD]" />
+              <HelpCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-200" />
               <span>
                 CADELYT uses atomic Solana payment settlement. Entitlements automatically drop back to the Free plan if
                 a period ends without a renewed pilot invoice settlement.
@@ -350,7 +350,7 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
                           value={signature}
                           onChange={(e) => setSignature(e.target.value)}
                           disabled={isSettling}
-                          className="text-xs font-mono h-8 rounded-xl bg-black/45 border-white/[0.14] text-zinc-100 placeholder-zinc-500 focus:border-[#AB9FF2]/65"
+                          className="text-xs font-mono h-8 rounded-xl bg-black/45 border-white/[0.14] text-zinc-100 placeholder-zinc-500 focus:border-white/45"
                           autoComplete="off"
                           spellCheck="false"
                         />

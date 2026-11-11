@@ -172,68 +172,68 @@
 }
 
 @utility cadelyt-backdrop {
-  background-color: #03040b;
+  background-color: #030304;
   background-image:
-    radial-gradient(ellipse 75% 55% at 16% 0%, rgba(79, 70, 229, 0.26), rgba(109, 40, 217, 0.12) 45%, transparent 74%),
-    radial-gradient(ellipse 65% 50% at 86% 4%, rgba(6, 182, 212, 0.20), rgba(29, 78, 216, 0.14) 46%, transparent 72%),
-    radial-gradient(ellipse 80% 50% at 58% 98%, rgba(16, 185, 129, 0.11), rgba(67, 56, 202, 0.10) 52%, transparent 78%);
+    radial-gradient(ellipse 75% 55% at 16% 0%, rgba(255, 255, 255, 0.068), rgba(161, 161, 170, 0.03) 45%, transparent 74%),
+    radial-gradient(ellipse 65% 50% at 86% 4%, rgba(212, 212, 216, 0.045), rgba(63, 63, 70, 0.04) 46%, transparent 72%),
+    radial-gradient(ellipse 80% 50% at 58% 98%, rgba(16, 185, 129, 0.06), rgba(255, 255, 255, 0.025) 52%, transparent 78%);
 }
 
 @utility cadelyt-glass {
-  background: linear-gradient(155deg, rgba(24, 29, 58, 0.56) 0%, rgba(12, 16, 34, 0.72) 52%, rgba(7, 9, 20, 0.84) 100%);
-  backdrop-filter: blur(22px) saturate(155%);
-  border: 1px solid rgba(139, 152, 255, 0.18);
+  background: linear-gradient(155deg, rgba(24, 24, 27, 0.72) 0%, rgba(12, 12, 14, 0.84) 52%, rgba(6, 6, 8, 0.94) 100%);
+  backdrop-filter: blur(22px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 0 28px -14px rgba(99, 102, 241, 0.18),
-    0 20px 44px -22px rgba(2, 4, 14, 0.92);
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 28px -14px rgba(255, 255, 255, 0.08),
+    0 20px 44px -22px rgba(0, 0, 0, 0.94);
 }
 
 @utility cadelyt-glass-subtle {
-  background: linear-gradient(160deg, rgba(19, 24, 46, 0.54) 0%, rgba(10, 13, 27, 0.74) 100%);
-  backdrop-filter: blur(14px) saturate(135%);
-  border: 1px solid rgba(148, 163, 255, 0.13);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: linear-gradient(160deg, rgba(18, 18, 20, 0.70) 0%, rgba(8, 8, 10, 0.86) 100%);
+  backdrop-filter: blur(14px) saturate(125%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
 @utility cadelyt-glass-indigo {
-  background: linear-gradient(142deg, rgba(67, 56, 202, 0.34) 0%, rgba(25, 31, 68, 0.62) 48%, rgba(9, 12, 26, 0.82) 100%);
-  backdrop-filter: blur(22px) saturate(165%);
-  border: 1px solid rgba(129, 140, 248, 0.30);
+  background: linear-gradient(142deg, rgba(39, 39, 42, 0.46) 0%, rgba(16, 16, 18, 0.78) 48%, rgba(7, 7, 9, 0.92) 100%);
+  backdrop-filter: blur(22px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
-    inset 0 1px 0 rgba(199, 210, 254, 0.22),
-    inset 0 0 30px -12px rgba(99, 102, 241, 0.25),
-    0 20px 44px -20px rgba(30, 27, 75, 0.65);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 30px -12px rgba(255, 255, 255, 0.08),
+    0 20px 44px -20px rgba(0, 0, 0, 0.88);
 }
 
 @utility cadelyt-glass-violet {
-  background: linear-gradient(142deg, rgba(124, 58, 237, 0.32) 0%, rgba(56, 28, 102, 0.54) 48%, rgba(11, 11, 26, 0.84) 100%);
-  backdrop-filter: blur(22px) saturate(165%);
-  border: 1px solid rgba(167, 139, 250, 0.30);
+  background: linear-gradient(142deg, rgba(39, 39, 42, 0.48) 0%, rgba(18, 18, 20, 0.78) 48%, rgba(7, 7, 9, 0.94) 100%);
+  backdrop-filter: blur(22px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.20);
   box-shadow:
-    inset 0 1px 0 rgba(221, 214, 254, 0.22),
-    inset 0 0 30px -12px rgba(139, 92, 246, 0.24),
-    0 20px 44px -20px rgba(76, 29, 149, 0.6);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 30px -12px rgba(255, 255, 255, 0.08),
+    0 20px 44px -20px rgba(0, 0, 0, 0.90);
 }
 
 @utility cadelyt-glass-cyan {
-  background: linear-gradient(142deg, rgba(8, 145, 178, 0.28) 0%, rgba(16, 36, 66, 0.60) 50%, rgba(8, 12, 24, 0.84) 100%);
-  backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: linear-gradient(142deg, rgba(24, 28, 30, 0.60) 0%, rgba(12, 14, 16, 0.82) 50%, rgba(6, 8, 9, 0.94) 100%);
+  backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(212, 212, 216, 0.22);
   box-shadow:
-    inset 0 1px 0 rgba(186, 230, 253, 0.20),
-    inset 0 0 28px -12px rgba(6, 182, 212, 0.22),
-    0 20px 44px -20px rgba(8, 51, 68, 0.6);
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 28px -12px rgba(255, 255, 255, 0.07),
+    0 20px 44px -20px rgba(0, 0, 0, 0.88);
 }
 
 @utility cadelyt-glass-emerald {
-  background: linear-gradient(142deg, rgba(5, 150, 105, 0.24) 0%, rgba(11, 35, 42, 0.60) 50%, rgba(7, 12, 21, 0.84) 100%);
-  backdrop-filter: blur(22px) saturate(155%);
-  border: 1px solid rgba(52, 211, 153, 0.26);
+  background: linear-gradient(142deg, rgba(5, 150, 105, 0.15) 0%, rgba(11, 18, 16, 0.78) 50%, rgba(6, 8, 9, 0.94) 100%);
+  backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid rgba(52, 211, 153, 0.24);
   box-shadow:
-    inset 0 1px 0 rgba(167, 243, 208, 0.18),
-    inset 0 0 28px -12px rgba(16, 185, 129, 0.20),
-    0 20px 44px -20px rgba(6, 78, 59, 0.55);
+    inset 0 1px 0 rgba(167, 243, 208, 0.16),
+    inset 0 0 28px -12px rgba(16, 185, 129, 0.15),
+    0 20px 44px -20px rgba(0, 0, 0, 0.88);
 }
 
 @utility cadelyt-glass-hover {
@@ -244,11 +244,11 @@
     box-shadow 200ms ease;
   &:hover {
     transform: translateY(-1px);
-    border-color: rgba(165, 180, 252, 0.36);
+    border-color: rgba(255, 255, 255, 0.28);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.20),
-      inset 0 0 32px -10px rgba(139, 92, 246, 0.22),
-      0 24px 52px -18px rgba(30, 27, 75, 0.72);
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      inset 0 0 32px -10px rgba(255, 255, 255, 0.10),
+      0 24px 52px -18px rgba(0, 0, 0, 0.90);
   }
 }
 
@@ -330,90 +330,90 @@
 }
 
 @utility cadelyt-backdrop-ref {
-  background-color: #08090a;
+  background-color: #030304;
   background-image:
-    radial-gradient(ellipse 68% 50% at 14% 0%, rgba(124, 58, 237, 0.14) 0%, transparent 62%),
-    radial-gradient(ellipse 52% 44% at 88% 4%, rgba(6, 182, 212, 0.10) 0%, transparent 58%);
+    radial-gradient(ellipse 68% 50% at 14% 0%, rgba(255, 255, 255, 0.068) 0%, transparent 62%),
+    radial-gradient(ellipse 52% 44% at 88% 4%, rgba(212, 212, 216, 0.040) 0%, transparent 58%);
 }
 
 @utility cadelyt-sidebar-surface {
-  background: linear-gradient(180deg, rgba(11, 12, 18, 0.80) 0%, rgba(8, 9, 13, 0.88) 100%);
-  backdrop-filter: blur(28px) saturate(175%);
-  -webkit-backdrop-filter: blur(28px) saturate(175%);
-  border-right: 1px solid rgba(255, 255, 255, 0.075);
-  box-shadow: inset -1px 0 0 rgba(171, 159, 242, 0.06);
+  background: linear-gradient(180deg, rgba(8, 8, 10, 0.90) 0%, rgba(3, 3, 4, 0.96) 100%);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04);
 }
 
 @utility cadelyt-header-surface {
-  background: linear-gradient(90deg, rgba(10, 11, 16, 0.78) 0%, rgba(12, 13, 20, 0.74) 100%);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.075);
+  background: linear-gradient(90deg, rgba(6, 6, 8, 0.86) 0%, rgba(10, 10, 12, 0.82) 100%);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 @utility cadelyt-hero-phantom {
   background:
-    radial-gradient(ellipse 85% 90% at 12% 10%, rgba(171, 159, 242, 0.34) 0%, rgba(124, 58, 237, 0.24) 44%, rgba(28, 25, 68, 0.44) 82%, rgba(14, 15, 24, 0.68) 100%);
-  backdrop-filter: blur(32px) saturate(185%);
-  -webkit-backdrop-filter: blur(32px) saturate(185%);
-  border: 1px solid rgba(171, 159, 242, 0.32);
+    radial-gradient(ellipse 88% 92% at 14% 8%, rgba(255, 255, 255, 0.145) 0%, rgba(255, 255, 255, 0.055) 38%, rgba(16, 16, 18, 0.86) 76%, rgba(5, 5, 6, 0.96) 100%);
+  backdrop-filter: blur(32px) saturate(135%);
+  -webkit-backdrop-filter: blur(32px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.21);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -1px 0 rgba(124, 58, 237, 0.22),
-    0 28px 64px -24px rgba(124, 58, 237, 0.44),
-    0 18px 42px -20px rgba(0, 0, 0, 0.72);
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 28px 64px -24px rgba(0, 0, 0, 0.94),
+    0 18px 42px -20px rgba(0, 0, 0, 0.84);
 }
 
 @utility cadelyt-prism {
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.042) 55%, rgba(171, 159, 242, 0.055) 100%);
-  backdrop-filter: blur(32px) saturate(185%);
-  -webkit-backdrop-filter: blur(32px) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.095) 0%, rgba(255, 255, 255, 0.032) 55%, rgba(255, 255, 255, 0.045) 100%);
+  backdrop-filter: blur(32px) saturate(135%);
+  -webkit-backdrop-filter: blur(32px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 20px 46px -22px rgba(0, 0, 0, 0.76);
+    0 20px 46px -22px rgba(0, 0, 0, 0.88);
 }
 
 @utility cadelyt-prism-violet {
-  background: linear-gradient(150deg, rgba(171, 159, 242, 0.145) 0%, rgba(124, 58, 237, 0.07) 52%, rgba(255, 255, 255, 0.04) 100%);
-  backdrop-filter: blur(32px) saturate(185%);
-  -webkit-backdrop-filter: blur(32px) saturate(185%);
-  border: 1px solid rgba(171, 159, 242, 0.24);
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.115) 0%, rgba(255, 255, 255, 0.040) 50%, rgba(10, 10, 12, 0.86) 100%);
+  backdrop-filter: blur(32px) saturate(135%);
+  -webkit-backdrop-filter: blur(32px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.17);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 22px 50px -24px rgba(91, 33, 182, 0.42);
+    0 22px 50px -24px rgba(0, 0, 0, 0.90);
 }
 
 @utility cadelyt-stream-glass {
-  background: linear-gradient(145deg, rgba(10, 22, 22, 0.74) 0%, rgba(11, 14, 19, 0.80) 62%, rgba(16, 185, 129, 0.075) 100%);
-  backdrop-filter: blur(26px) saturate(170%);
-  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  background: linear-gradient(145deg, rgba(6, 16, 12, 0.82) 0%, rgba(7, 8, 9, 0.92) 62%, rgba(16, 185, 129, 0.065) 100%);
+  backdrop-filter: blur(26px) saturate(150%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%);
   border: 1px solid rgba(16, 185, 129, 0.26);
   box-shadow:
     inset 0 1px 0 rgba(167, 243, 208, 0.18),
-    0 18px 44px -22px rgba(16, 185, 129, 0.25);
+    0 18px 44px -22px rgba(16, 185, 129, 0.22);
 }
 
 @utility cadelyt-linear-panel {
-  background: linear-gradient(180deg, rgba(20, 22, 28, 0.72) 0%, rgba(12, 14, 19, 0.78) 100%);
-  backdrop-filter: blur(26px) saturate(165%);
-  -webkit-backdrop-filter: blur(26px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: linear-gradient(180deg, rgba(15, 15, 17, 0.86) 0%, rgba(7, 7, 8, 0.92) 100%);
+  backdrop-filter: blur(26px) saturate(135%);
+  -webkit-backdrop-filter: blur(26px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.10);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.13),
-    0 22px 50px -24px rgba(0, 0, 0, 0.82);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 22px 50px -24px rgba(0, 0, 0, 0.90);
 }
 
 @utility cadelyt-linear-row {
   background: rgba(255, 255, 255, 0.024);
-  border: 1px solid rgba(255, 255, 255, 0.065);
+  border: 1px solid rgba(255, 255, 255, 0.07);
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
 }
 
 .cadelyt-linear-row:hover {
-  background: rgba(255, 255, 255, 0.048);
-  border-color: rgba(171, 159, 242, 0.26);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 26px -14px rgba(124, 58, 237, 0.32);
+  background: rgba(255, 255, 255, 0.052);
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 26px -14px rgba(0, 0, 0, 0.84);
   transform: translateY(-1px);
 }
 

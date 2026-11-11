@@ -167,16 +167,16 @@ export function DashboardSidebar({
               key={item.id}
               onClick={() => handleTabSelect(item.id)}
               className={cn(
-                "w-full relative flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all duration-200 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#AB9FF2]/70",
+                "w-full relative flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all duration-200 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60",
                 isActive
-                  ? "bg-gradient-to-r from-[#AB9FF2]/[0.16] via-violet-500/[0.11] to-transparent text-white border border-[#AB9FF2]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_10px_24px_-12px_rgba(124,58,237,0.55)] font-semibold"
+                  ? "bg-gradient-to-r from-[rgba(255,255,255,0.14)] via-[rgba(255,255,255,0.06)] to-transparent text-white border border-white/[0.24] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_10px_24px_-12px_rgba(0,0,0,0.85)] font-semibold"
                   : "text-zinc-400 border border-transparent hover:text-white hover:bg-[rgba(255,255,255,0.04)] hover:border-white/[0.07]",
               )}
             >
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r-full bg-gradient-to-b from-[#AB9FF2] to-violet-500 shadow-[0_0_10px_rgba(171,159,242,0.85)]"
+                  className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r-full bg-gradient-to-b from-white to-zinc-400 shadow-[0_0_10px_rgba(255,255,255,0.55)]"
                 />
               )}
               <div className="flex items-center gap-2.5">
@@ -184,7 +184,7 @@ export function DashboardSidebar({
                   className={cn(
                     "h-4 w-4 transition-all duration-200",
                     isActive
-                      ? "text-[#C4B5FD]"
+                      ? "text-white"
                       : "text-zinc-500 group-hover:text-zinc-200 group-hover:scale-105",
                   )}
                 />
@@ -210,18 +210,18 @@ export function DashboardSidebar({
               "h-full rounded-full transition-all duration-500 cadelyt-quota-fill",
               walletCount >= walletLimit
                 ? "bg-gradient-to-r from-amber-400 via-orange-400 to-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.55)]"
-                : "bg-gradient-to-r from-[#AB9FF2] via-violet-400 to-cyan-400 shadow-[0_0_12px_rgba(124,58,237,0.6)]",
+                : "bg-gradient-to-r from-white via-zinc-200 to-emerald-400 shadow-[0_0_10px_rgba(255,255,255,0.30)]",
             )}
             style={{ width: `${Math.min(100, (walletCount / Math.max(1, walletLimit)) * 100)}%` }}
           />
         </div>
         <div className="flex items-center justify-between text-[10px] font-mono">
-          <span className={isPro ? "text-[#C4B5FD] font-medium" : "text-zinc-400"}>
+          <span className={isPro ? "text-zinc-100 font-medium" : "text-zinc-400"}>
             {isPro ? "PRO PILOT · 25 MAX" : "FREE TIER · 3 MAX"}
           </span>
           <button
             onClick={() => handleTabSelect("billing")}
-            className="text-[#C4B5FD] hover:text-white underline underline-offset-4 cursor-pointer transition-colors"
+            className="text-zinc-200 hover:text-white underline underline-offset-4 cursor-pointer transition-colors"
           >
             {isPro ? "Extend" : "Upgrade"}
           </button>
@@ -232,7 +232,7 @@ export function DashboardSidebar({
       <div className="p-3 border-t border-white/[0.07] bg-[rgba(255,255,255,0.015)]">
         <div className="flex items-center justify-between px-2 py-1.5 rounded-lg">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-7 w-7 rounded-full bg-gradient-to-br from-[#AB9FF2]/35 to-violet-600/30 border border-[#AB9FF2]/35 flex items-center justify-center text-[11px] font-mono font-semibold text-white shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]">
+            <div className="h-7 w-7 rounded-full bg-gradient-to-br from-[rgba(255,255,255,0.18)] to-zinc-800/80 border border-white/[0.24] flex items-center justify-center text-[11px] font-mono font-semibold text-white shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]">
               {userEmail ? userEmail.charAt(0).toUpperCase() : "U"}
             </div>
             <div className="min-w-0 flex flex-col">

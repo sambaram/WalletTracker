@@ -67,7 +67,7 @@ export function TrackedWalletsList({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search watchlist"
-            className="w-full pl-9 pr-3 py-1.5 rounded-full border border-white/[0.11] bg-black/35 text-xs font-mono text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#AB9FF2]/60 transition-colors"
+            className="w-full pl-9 pr-3 py-1.5 rounded-full border border-white/[0.11] bg-black/35 text-xs font-mono text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/45 transition-colors"
           />
         </div>
       </div>
@@ -107,7 +107,7 @@ export function TrackedWalletsList({
                     className={cn(
                       "block md:table-row p-4 md:p-0 transition-all hover:bg-[rgba(255,255,255,0.035)]",
                       isSelected &&
-                        "bg-gradient-to-r from-[#AB9FF2]/[0.11] via-violet-500/[0.05] to-transparent md:border-l-2 md:border-l-[#AB9FF2]",
+                        "bg-gradient-to-r from-[rgba(255,255,255,0.10)] via-[rgba(255,255,255,0.04)] to-transparent md:border-l-2 md:border-l-white",
                     )}
                   >
                     {/* Wallet Identity */}
@@ -203,7 +203,7 @@ export function TrackedWalletsList({
                           className={cn(
                             "h-7 rounded-full text-xs font-mono px-3 transition-all cursor-pointer",
                             isSelected
-                              ? "bg-[#AB9FF2]/20 text-white border border-[#AB9FF2]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                              ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.35] shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
                               : "border-white/[0.11] bg-[rgba(255,255,255,0.04)] text-zinc-200 hover:bg-[rgba(255,255,255,0.10)] hover:border-white/[0.2] hover:text-white",
                           )}
                         >

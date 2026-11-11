@@ -40,7 +40,7 @@ export function DashboardOverview({
         {/* Left: Phantom Spotlight Hero Telemetry Panel (7 cols) */}
         <div className="lg:col-span-7 cadelyt-hero-phantom cadelyt-sheen-sweep cadelyt-interactive-card cadelyt-enter rounded-[20px] p-6 sm:p-7 flex flex-col justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-[rgba(255,255,255,0.11)] border border-white/[0.22] px-3 py-1 text-[10px] font-mono uppercase tracking-[0.14em] text-[#EFEAFF] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+            <div className="inline-flex items-center gap-2 rounded-full bg-[rgba(255,255,255,0.11)] border border-white/[0.22] px-3 py-1 text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
               <span className="relative flex h-1.5 w-1.5">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-400" />
@@ -75,7 +75,7 @@ export function DashboardOverview({
                   className={`h-full rounded-full transition-all duration-500 cadelyt-quota-fill ${
                     wallets.length >= walletLimit
                       ? "bg-gradient-to-r from-amber-400 via-orange-400 to-amber-300"
-                      : "bg-gradient-to-r from-[#C4B5FD] via-cyan-300 to-emerald-300 shadow-[0_0_12px_rgba(167,243,208,0.65)]"
+                      : "bg-gradient-to-r from-white via-zinc-200 to-emerald-400 shadow-[0_0_10px_rgba(167,243,208,0.45)]"
                   }`}
                   style={{ width: `${quotaRatio}%` }}
                 />
@@ -173,8 +173,8 @@ export function DashboardOverview({
                   strokeLinejoin="round"
                   className="cadelyt-ekg-line"
                 />
-                <circle cx="90" cy="23" r="8" fill="rgba(56, 189, 248, 0.16)" className="group-hover:scale-125 origin-center transition-transform" />
-                <circle cx="90" cy="23" r="3.5" fill="#38BDF8" />
+                <circle cx="90" cy="23" r="8" fill="rgba(16, 185, 129, 0.18)" className="group-hover:scale-125 origin-center transition-transform" />
+                <circle cx="90" cy="23" r="3.5" fill="#34D399" />
               </svg>
             </button>
           </div>
@@ -188,7 +188,7 @@ export function DashboardOverview({
                   <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-300/80">
                     Activity Forensics
                   </span>
-                  <span className="h-6 w-6 rounded-md bg-[rgba(255,255,255,0.08)] border border-white/[0.15] flex items-center justify-center text-[#C4B5FD]">
+                  <span className="h-6 w-6 rounded-md bg-[rgba(255,255,255,0.08)] border border-white/[0.15] flex items-center justify-center text-zinc-100">
                     <Cpu className="h-3.5 w-3.5" />
                   </span>
                 </div>
@@ -204,7 +204,7 @@ export function DashboardOverview({
                 <span>Observed vs Payer</span>
                 <button
                   onClick={() => onNavigateTab("intelligence")}
-                  className="text-white hover:text-[#C4B5FD] inline-flex items-center gap-0.5 font-medium transition-colors cursor-pointer"
+                  className="text-white hover:text-zinc-300 inline-flex items-center gap-0.5 font-medium transition-colors cursor-pointer"
                 >
                   Insights <ArrowUpRight className="h-3 w-3" />
                 </button>
@@ -218,7 +218,7 @@ export function DashboardOverview({
                   <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-300/80">
                     Entitlement
                   </span>
-                  <span className="h-6 w-6 rounded-md bg-[rgba(255,255,255,0.08)] border border-white/[0.15] flex items-center justify-center text-cyan-300">
+                  <span className="h-6 w-6 rounded-md bg-[rgba(255,255,255,0.08)] border border-white/[0.15] flex items-center justify-center text-zinc-100">
                     <CreditCard className="h-3.5 w-3.5" />
                   </span>
                 </div>
@@ -234,7 +234,7 @@ export function DashboardOverview({
                 <span>{isPro ? "Active Plan" : "Pro Pilot · 25 max"}</span>
                 <button
                   onClick={() => onNavigateTab("billing")}
-                  className="text-white hover:text-[#C4B5FD] inline-flex items-center gap-0.5 font-medium transition-colors cursor-pointer"
+                  className="text-white hover:text-zinc-300 inline-flex items-center gap-0.5 font-medium transition-colors cursor-pointer"
                 >
                   {isPro ? "Details" : "Upgrade"} <ArrowUpRight className="h-3 w-3" />
                 </button>
@@ -337,7 +337,7 @@ export function DashboardOverview({
                         onSelectWallet(w.id);
                         onNavigateTab("activity");
                       }}
-                      className="h-8 shrink-0 rounded-full bg-[rgba(255,255,255,0.05)] hover:bg-[rgba(255,255,255,0.11)] border border-white/[0.10] hover:border-[#AB9FF2]/40 text-xs font-mono text-zinc-200 hover:text-white px-3 transition-all cursor-pointer"
+                      className="h-8 shrink-0 rounded-full bg-[rgba(255,255,255,0.05)] hover:bg-[rgba(255,255,255,0.11)] border border-white/[0.10] hover:border-white/[0.32] text-xs font-mono text-zinc-200 hover:text-white px-3 transition-all cursor-pointer"
                     >
                       <Activity className="h-3 w-3 mr-1.5 text-emerald-400" /> Stream
                     </Button>
@@ -363,7 +363,7 @@ export function DashboardOverview({
         {/* Right: Connected 3-Stage Engine Architecture (4 cols) */}
         <div className="lg:col-span-4 cadelyt-prism-violet cadelyt-interactive-card cadelyt-enter cadelyt-delay-3 rounded-[20px] p-5 sm:p-6 flex flex-col justify-between">
           <div>
-            <div className="text-[10px] font-mono text-[#C4B5FD] uppercase tracking-[0.15em]">
+            <div className="text-[10px] font-mono text-zinc-300 uppercase tracking-[0.15em]">
               Real-Time Engine Architecture
             </div>
             <h3 className="mt-1.5 text-[16px] font-semibold text-white tracking-tight">
@@ -377,9 +377,9 @@ export function DashboardOverview({
             <div className="relative mt-5 space-y-2.5 text-xs font-mono">
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute left-[7px] top-4 bottom-4 w-px bg-gradient-to-b from-emerald-400/50 via-[#AB9FF2]/50 to-cyan-300/35 overflow-hidden"
+                className="pointer-events-none absolute left-[7px] top-4 bottom-4 w-px bg-gradient-to-b from-emerald-400/55 via-white/35 to-zinc-500/40 overflow-hidden"
               >
-                <div className="cadelyt-pipeline-spark h-3 w-full bg-gradient-to-b from-transparent via-cyan-300 to-transparent" />
+                <div className="cadelyt-pipeline-spark h-3 w-full bg-gradient-to-b from-transparent via-white to-transparent" />
               </div>
 
               <div className="flex items-center gap-3">
@@ -393,18 +393,18 @@ export function DashboardOverview({
               </div>
 
               <div className="flex items-center gap-3">
-                <span className="relative z-10 h-3.5 w-3.5 shrink-0 rounded-full border border-[#AB9FF2]/55 bg-[#120e22] flex items-center justify-center">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#C4B5FD] shadow-[0_0_8px_rgba(171,159,242,0.9)]" />
+                <span className="relative z-10 h-3.5 w-3.5 shrink-0 rounded-full border border-white/45 bg-zinc-950 flex items-center justify-center">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[rgba(255,255,255,0.95)] shadow-[0_0_8px_rgba(255,255,255,0.75)]" />
                 </span>
                 <div className="flex-1 flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[rgba(255,255,255,0.045)] border border-white/[0.09] backdrop-blur-md">
                   <span className="text-zinc-400">02 DEDUPLICATION</span>
-                  <span className="text-[#C4B5FD] font-medium">Single-Flight Map</span>
+                  <span className="text-zinc-100 font-medium">Single-Flight Map</span>
                 </div>
               </div>
 
               <div className="flex items-center gap-3">
-                <span className="relative z-10 h-3.5 w-3.5 shrink-0 rounded-full border border-cyan-300/45 bg-[#0a131c] flex items-center justify-center">
-                  <span className="h-1.5 w-1.5 rounded-full bg-cyan-300 shadow-[0_0_8px_rgba(56,189,248,0.85)]" />
+                <span className="relative z-10 h-3.5 w-3.5 shrink-0 rounded-full border border-zinc-400/50 bg-zinc-950 flex items-center justify-center">
+                  <span className="h-1.5 w-1.5 rounded-full bg-zinc-300 shadow-[0_0_8px_rgba(212,212,216,0.6)]" />
                 </span>
                 <div className="flex-1 flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[rgba(255,255,255,0.045)] border border-white/[0.09] backdrop-blur-md">
                   <span className="text-zinc-400">03 PERSISTENCE</span>
@@ -418,7 +418,7 @@ export function DashboardOverview({
             <Button
               size="sm"
               onClick={() => onNavigateTab("activity")}
-              className="w-full h-9 rounded-full bg-[#AB9FF2]/[0.16] hover:bg-[#AB9FF2]/[0.24] border border-[#AB9FF2]/38 text-white text-xs font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-all cursor-pointer"
+              className="w-full h-9 rounded-full bg-[rgba(255,255,255,0.12)] hover:bg-[rgba(255,255,255,0.20)] border border-white/[0.26] text-white text-xs font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] transition-all cursor-pointer"
             >
               Open Live Stream Terminal <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
             </Button>

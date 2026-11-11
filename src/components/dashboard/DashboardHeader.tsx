@@ -38,7 +38,7 @@ export function DashboardHeader({
     <header className="relative h-16 cadelyt-header-surface px-4 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-20">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-[#AB9FF2]/30 to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-white/[0.18] to-transparent"
       />
       {/* Mobile Menu & Breadcrumbs */}
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">

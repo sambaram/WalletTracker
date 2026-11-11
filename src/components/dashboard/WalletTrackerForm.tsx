@@ -77,7 +77,7 @@ export function WalletTrackerForm({
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.10] px-5 sm:px-6 py-4 bg-[rgba(255,255,255,0.03)]">
         <div className="flex items-center gap-3.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.18] bg-[rgba(255,255,255,0.08)] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
-            <Wallet className="h-4 w-4 text-[#C4B5FD]" />
+            <Wallet className="h-4 w-4 text-zinc-100" />
           </div>
           <div>
             <h2 className="text-sm font-semibold tracking-tight text-white">
@@ -96,7 +96,7 @@ export function WalletTrackerForm({
             className={
               isAtCapacity
                 ? "rounded-full border-amber-400/35 bg-amber-500/15 text-amber-200 font-mono text-[10px] px-2.5 py-0.5 tabular-nums"
-                : "rounded-full border-[#AB9FF2]/35 bg-[#AB9FF2]/15 text-[#E9E4FF] font-mono text-[10px] px-2.5 py-0.5 tabular-nums"
+                : "rounded-full border-white/[0.24] bg-[rgba(255,255,255,0.09)] text-zinc-100 font-mono text-[10px] px-2.5 py-0.5 tabular-nums"
             }
           >
             {walletCount} / {walletLimit} Wallets
@@ -157,7 +157,7 @@ export function WalletTrackerForm({
                 onChange={(e) => setAddress(e.target.value)}
                 disabled={submitting || isAtCapacity}
                 aria-invalid={!isValid}
-                className="font-mono text-xs h-10 rounded-xl bg-black/35 border-white/[0.11] text-white placeholder-zinc-500 focus:border-[#AB9FF2]/65 focus:ring-1 focus:ring-[#AB9FF2]/35 transition-all"
+                className="font-mono text-xs h-10 rounded-xl bg-black/35 border-white/[0.11] text-white placeholder-zinc-500 focus:border-white/45 focus:ring-1 focus:ring-white/25 transition-all"
                 autoComplete="off"
                 spellCheck="false"
               />
@@ -173,7 +173,7 @@ export function WalletTrackerForm({
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 disabled={submitting || isAtCapacity}
-                className="text-xs h-10 rounded-xl bg-black/35 border-white/[0.11] text-white placeholder-zinc-500 focus:border-[#AB9FF2]/65 focus:ring-1 focus:ring-[#AB9FF2]/35 transition-all"
+                className="text-xs h-10 rounded-xl bg-black/35 border-white/[0.11] text-white placeholder-zinc-500 focus:border-white/45 focus:ring-1 focus:ring-white/25 transition-all"
               />
             </div>
           </div>
@@ -188,7 +188,7 @@ export function WalletTrackerForm({
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
                 disabled={submitting || isAtCapacity}
-                className="text-xs h-9 rounded-xl bg-black/35 border-white/[0.11] text-white placeholder-zinc-500 focus:border-[#AB9FF2]/65 focus:ring-1 focus:ring-[#AB9FF2]/35 transition-all"
+                className="text-xs h-9 rounded-xl bg-black/35 border-white/[0.11] text-white placeholder-zinc-500 focus:border-white/45 focus:ring-1 focus:ring-white/25 transition-all"
               />
             </div>
 

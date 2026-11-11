@@ -237,7 +237,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
             <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-500">
               TARGET
             </span>
-            <p className="font-mono text-xs text-[#C4B5FD] font-medium tabular-nums">
+            <p className="font-mono text-xs text-zinc-100 font-medium tabular-nums">
               {shortAddress(address, 8)}
             </p>
           </div>
@@ -251,7 +251,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
             disabled={syncing}
             className="h-8 rounded-full border-white/[0.13] bg-[rgba(255,255,255,0.05)] hover:bg-[rgba(255,255,255,0.11)] hover:border-white/[0.22] text-zinc-100 text-xs px-3.5 font-medium transition-all press cursor-pointer"
           >
-            <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5 text-[#C4B5FD]", syncing && "animate-spin text-white")} />
+            <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5 text-zinc-200", syncing && "animate-spin text-white")} />
             {syncing ? "Refreshing…" : "Refresh"}
           </Button>
         </div>
@@ -301,7 +301,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery("")}
-                className="text-[10px] text-[#C4B5FD] hover:text-white uppercase tracking-wider font-mono cursor-pointer"
+                className="text-[10px] text-zinc-200 hover:text-white uppercase tracking-wider font-mono cursor-pointer"
               >
                 Clear
               </button>
@@ -316,7 +316,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                 className={cn(
                   "px-2.5 py-0.5 rounded-full transition-all cursor-pointer",
                   typeFilter === "all"
-                    ? "bg-[#AB9FF2]/22 text-white border border-[#AB9FF2]/40 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
                     : "text-zinc-400 hover:text-zinc-100 border border-transparent",
                 )}
               >
@@ -327,7 +327,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                 className={cn(
                   "px-2.5 py-0.5 rounded-full transition-all cursor-pointer",
                   typeFilter === "swap"
-                    ? "bg-[#AB9FF2]/22 text-white border border-[#AB9FF2]/40 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
                     : "text-zinc-400 hover:text-zinc-100 border border-transparent",
                 )}
               >
@@ -338,7 +338,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                 className={cn(
                   "px-2.5 py-0.5 rounded-full transition-all cursor-pointer",
                   typeFilter === "transfer"
-                    ? "bg-[#AB9FF2]/22 text-white border border-[#AB9FF2]/40 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
                     : "text-zinc-400 hover:text-zinc-100 border border-transparent",
                 )}
               >
@@ -349,7 +349,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                 className={cn(
                   "px-2.5 py-0.5 rounded-full transition-all cursor-pointer",
                   typeFilter === "other"
-                    ? "bg-[#AB9FF2]/22 text-white border border-[#AB9FF2]/40 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
                     : "text-zinc-400 hover:text-zinc-100 border border-transparent",
                 )}
               >
@@ -364,7 +364,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                 className={cn(
                   "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
                   statusFilter === "all"
-                    ? "bg-[#AB9FF2]/22 text-white border border-[#AB9FF2]/40 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
                     : "text-zinc-400 hover:text-zinc-100 border border-transparent",
                 )}
               >
@@ -487,7 +487,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                         className={cn(
                           "transition-colors hover:bg-[rgba(255,255,255,0.035)] text-xs",
                           hasDetails && "cursor-pointer",
-                          isExpanded && "bg-[#AB9FF2]/[0.08]",
+                          isExpanded && "bg-[rgba(255,255,255,0.06)]",
                           newlyReceivedIds.has(row.id) &&
                             "bg-emerald-500/12 border-l-2 border-l-emerald-400",
                         )}
@@ -500,7 +500,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                         <td className="px-3 py-3.5 text-center text-zinc-500">
                           {hasDetails &&
                             (isExpanded ? (
-                              <ChevronDown className="h-3.5 w-3.5 mx-auto text-[#C4B5FD]" />
+                              <ChevronDown className="h-3.5 w-3.5 mx-auto text-zinc-100" />
                             ) : (
                               <ChevronRight className="h-3.5 w-3.5 mx-auto text-zinc-500 hover:text-zinc-200" />
                             ))}
@@ -560,7 +560,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                           <div className="inline-flex items-center justify-end gap-2.5">
                             <button
                               onClick={() => setForensicRow(row)}
-                              className="rounded-full px-2.5 py-1 bg-[#AB9FF2]/[0.13] hover:bg-[#AB9FF2]/[0.24] border border-[#AB9FF2]/32 text-[10px] font-mono text-[#EFEAFF] hover:text-white uppercase tracking-wider transition-all cursor-pointer"
+                              className="rounded-full px-2.5 py-1 bg-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.16)] border border-white/[0.22] text-[10px] font-mono text-zinc-100 hover:text-white uppercase tracking-wider transition-all cursor-pointer"
                               title="Open Full Forensic Inspection"
                             >
                               Inspect

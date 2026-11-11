@@ -91,13 +91,13 @@ export function TransactionForensicsDrawer({
     <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
-        className="w-full sm:max-w-2xl bg-gradient-to-b from-[#0d101c]/95 via-[#090b12]/97 to-[#06070c]/99 backdrop-blur-3xl border-l border-white/[0.12] text-zinc-100 p-0 flex flex-col h-full shadow-[-28px_0_72px_-16px_rgba(124,58,237,0.34)]"
+        className="w-full sm:max-w-2xl bg-gradient-to-b from-[#0b0b0d]/96 via-[#070709]/98 to-[#030304]/99 backdrop-blur-3xl border-l border-white/[0.14] text-zinc-100 p-0 flex flex-col h-full shadow-[-28px_0_72px_-16px_rgba(0,0,0,0.9)]"
       >
         {/* Drawer Header */}
         <div className="border-b border-white/[0.08] px-6 py-4 bg-[rgba(255,255,255,0.025)] backdrop-blur-xl sticky top-0 z-10 flex items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono tracking-widest uppercase bg-[#AB9FF2]/16 text-[#E9E4FF] border border-[#AB9FF2]/35">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono tracking-widest uppercase bg-[rgba(255,255,255,0.11)] text-zinc-100 border border-white/[0.24]">
                 FORENSICS
               </span>
               <span className="text-xs font-mono text-zinc-400 tabular-nums">
@@ -156,7 +156,7 @@ export function TransactionForensicsDrawer({
           {/* SECTION 1: Execution & Involvement Verdict */}
           <div className="space-y-3 pt-0">
             <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
-              <Terminal className="h-3.5 w-3.5 text-[#C4B5FD]" />
+              <Terminal className="h-3.5 w-3.5 text-zinc-200" />
               1. Execution &amp; Involvement Verdict
             </h3>
 
@@ -222,7 +222,7 @@ export function TransactionForensicsDrawer({
           {/* SECTION 2: Fee Accounting Breakdown */}
           <div className="space-y-3 pt-6">
             <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
-              <Zap className="h-3.5 w-3.5 text-[#C4B5FD]" />
+              <Zap className="h-3.5 w-3.5 text-zinc-200" />
               2. Fee Accounting &amp; Network Attribution
             </h3>
 
@@ -343,7 +343,7 @@ export function TransactionForensicsDrawer({
           <div className="space-y-3 pt-6">
             <div className="flex items-center justify-between">
               <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
-                <Layers className="h-3.5 w-3.5 text-[#C4B5FD]" />
+                <Layers className="h-3.5 w-3.5 text-zinc-200" />
                 5. Token Balance Deltas (Net)
               </h3>
               <span className="text-xs font-mono text-zinc-500 tabular-nums">
@@ -428,7 +428,7 @@ export function TransactionForensicsDrawer({
           {/* SECTION 6: Full Identifiers & Diagnostics */}
           <div className="space-y-3 pt-6">
             <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
-              <Code2 className="h-3.5 w-3.5 text-[#C4B5FD]" />
+              <Code2 className="h-3.5 w-3.5 text-zinc-200" />
               6. Cryptographic Identifiers
             </h3>
 

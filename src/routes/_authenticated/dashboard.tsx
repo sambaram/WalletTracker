@@ -138,26 +138,26 @@ function Dashboard() {
   }
 
   return (
-    <div className="relative min-h-screen cadelyt-backdrop-ref text-white flex flex-col md:flex-row antialiased overflow-x-clip selection:bg-violet-500/35 selection:text-white">
+    <div className="relative min-h-screen cadelyt-backdrop-ref text-white flex flex-col md:flex-row antialiased overflow-x-clip selection:bg-[rgba(255,255,255,0.22)] selection:text-white">
       {/* Raycast diagonal light shafts & shifting ambient refraction layer */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden z-0"
       >
-        {/* Primary diagonal beam behind Hero & Watchlist */}
+        {/* Primary diagonal monochrome studio beam behind Hero & Watchlist */}
         <div
           className="cadelyt-beam-primary absolute -top-[28%] left-[12%] h-[920px] w-[540px] rounded-full blur-[78px]"
           style={{
             background:
-              "linear-gradient(180deg, rgba(171, 159, 242, 0.24) 0%, rgba(124, 58, 237, 0.20) 46%, rgba(6, 182, 212, 0.14) 80%, transparent 100%)",
+              "linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(212, 212, 216, 0.085) 46%, rgba(161, 161, 170, 0.04) 80%, transparent 100%)",
           }}
         />
-        {/* Secondary diagonal emerald/cyan beam behind Stream & Engine */}
+        {/* Secondary diagonal silver/emerald beam behind Stream & Engine */}
         <div
           className="cadelyt-beam-secondary absolute -top-[18%] right-[2%] h-[860px] w-[420px] rounded-full blur-[86px]"
           style={{
             background:
-              "linear-gradient(180deg, rgba(6, 182, 212, 0.16) 0%, rgba(16, 185, 129, 0.12) 48%, rgba(124, 58, 237, 0.10) 84%, transparent 100%)",
+              "linear-gradient(180deg, rgba(255, 255, 255, 0.095) 0%, rgba(16, 185, 129, 0.07) 48%, rgba(161, 161, 170, 0.035) 84%, transparent 100%)",
           }}
         />
         {/* Deep lower ambient glow for visionOS card refraction */}
@@ -165,7 +165,7 @@ function Dashboard() {
           className="cadelyt-orb-drift absolute bottom-[-18%] left-[38%] h-[460px] w-[720px] rounded-full blur-[110px]"
           style={{
             background:
-              "radial-gradient(circle, rgba(124, 58, 237, 0.16) 0%, rgba(56, 189, 248, 0.08) 55%, transparent 78%)",
+              "radial-gradient(circle, rgba(255, 255, 255, 0.075) 0%, rgba(161, 161, 170, 0.035) 55%, transparent 78%)",
           }}
         />
       </div>
@@ -308,7 +308,7 @@ function Dashboard() {
                             onClick={() => setSelectedWalletId(w.id)}
                             className={`px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
                               selectedWallet.id === w.id
-                                ? "bg-violet-500/25 text-white border border-[#AB9FF2]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_6px_16px_-6px_rgba(124,58,237,0.5)] font-semibold"
+                                ? "bg-[rgba(255,255,255,0.14)] text-white border border-white/[0.32] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_6px_16px_-6px_rgba(0,0,0,0.65)] font-semibold"
                                 : "text-zinc-400 hover:text-white bg-[rgba(255,255,255,0.03)] border border-white/[0.07] hover:border-white/[0.18]"
                             }`}
                           >
