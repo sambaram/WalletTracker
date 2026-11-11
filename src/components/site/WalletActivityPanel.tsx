@@ -225,19 +225,19 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
   });
 
   return (
-    <section className="cadelyt-glass-indigo rounded-xl overflow-hidden max-w-full mt-6">
+    <section className="cadelyt-linear-panel cadelyt-enter rounded-[20px] overflow-hidden max-w-full mt-6">
       {/* Panel Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-400/20 px-5 sm:px-6 py-4 bg-gradient-to-r from-indigo-500/[0.14] via-violet-500/[0.08] to-cyan-500/[0.06]">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] px-5 sm:px-6 py-4 bg-[rgba(255,255,255,0.02)]">
         <div className="min-w-0">
           <div className="flex items-center gap-2.5">
             <h2 className="text-sm font-semibold tracking-tight text-white">Recent activity</h2>
             <LiveStatusIndicator status={liveStatus} />
           </div>
           <div className="flex items-center gap-2 mt-1">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-indigo-300/70">
+            <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-500">
               TARGET
             </span>
-            <p className="font-mono text-xs text-cyan-200/90 font-medium">
+            <p className="font-mono text-xs text-[#C4B5FD] font-medium tabular-nums">
               {shortAddress(address, 8)}
             </p>
           </div>
@@ -249,9 +249,9 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
             variant="outline"
             onClick={onRefresh}
             disabled={syncing}
-            className="h-8 border-indigo-400/25 bg-[#0a1026]/70 hover:bg-indigo-500/20 hover:border-indigo-300/40 text-indigo-100 text-xs px-3 font-medium transition-all press"
+            className="h-8 rounded-full border-white/[0.13] bg-[rgba(255,255,255,0.05)] hover:bg-[rgba(255,255,255,0.11)] hover:border-white/[0.22] text-zinc-100 text-xs px-3.5 font-medium transition-all press cursor-pointer"
           >
-            <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5 text-cyan-300", syncing && "animate-spin text-white")} />
+            <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5 text-[#C4B5FD]", syncing && "animate-spin text-white")} />
             {syncing ? "Refreshing…" : "Refresh"}
           </Button>
         </div>
@@ -286,22 +286,22 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
         </div>
       )}
 
-      {/* Search and Filters Bar (rendered when activity is loaded) */}
+      {/* Search and Filters Command Bar (rendered when activity is loaded) */}
       {!activity.isLoading && !activity.isError && allRows.length > 0 && (
-        <div className="border-b border-indigo-400/15 px-5 sm:px-6 py-2.5 bg-[#070b1d]/55 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 flex-1 max-w-sm">
-            <Search className="h-3.5 w-3.5 text-indigo-300/70 shrink-0" />
+        <div className="border-b border-white/[0.07] px-5 sm:px-6 py-3 bg-black/25 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5 flex-1 min-w-[200px] max-w-sm">
+            <Search className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
             <input
               type="text"
               placeholder="Filter by signature or token..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="bg-transparent border-0 text-xs text-zinc-100 placeholder-slate-500 focus:outline-none w-full font-mono"
+              className="bg-transparent border-0 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none w-full font-mono"
             />
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery("")}
-                className="text-[10px] text-indigo-300 hover:text-white uppercase tracking-wider font-mono"
+                className="text-[10px] text-[#C4B5FD] hover:text-white uppercase tracking-wider font-mono cursor-pointer"
               >
                 Clear
               </button>
@@ -309,15 +309,15 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Type filter */}
-            <div className="flex flex-wrap items-center bg-[#090e22]/85 rounded-lg border border-indigo-400/20 p-0.5 text-[11px] font-mono">
+            {/* Type filter segmented capsule */}
+            <div className="flex flex-wrap items-center bg-[rgba(255,255,255,0.04)] rounded-full border border-white/[0.09] p-0.5 text-[11px] font-mono">
               <button
                 onClick={() => setTypeFilter("all")}
                 className={cn(
-                  "px-2 py-0.5 rounded-md transition-all",
+                  "px-2.5 py-0.5 rounded-full transition-all cursor-pointer",
                   typeFilter === "all"
-                    ? "bg-gradient-to-r from-indigo-500/35 to-cyan-500/25 text-white border border-indigo-400/30 font-medium"
-                    : "text-zinc-400 hover:text-zinc-100",
+                    ? "bg-[#AB9FF2]/22 text-white border border-[#AB9FF2]/40 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                    : "text-zinc-400 hover:text-zinc-100 border border-transparent",
                 )}
               >
                 All
@@ -325,10 +325,10 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
               <button
                 onClick={() => setTypeFilter("swap")}
                 className={cn(
-                  "px-2 py-0.5 rounded-md transition-all",
+                  "px-2.5 py-0.5 rounded-full transition-all cursor-pointer",
                   typeFilter === "swap"
-                    ? "bg-gradient-to-r from-indigo-500/35 to-cyan-500/25 text-white border border-indigo-400/30 font-medium"
-                    : "text-zinc-400 hover:text-zinc-100",
+                    ? "bg-[#AB9FF2]/22 text-white border border-[#AB9FF2]/40 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                    : "text-zinc-400 hover:text-zinc-100 border border-transparent",
                 )}
               >
                 Swaps
@@ -336,10 +336,10 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
               <button
                 onClick={() => setTypeFilter("transfer")}
                 className={cn(
-                  "px-2 py-0.5 rounded-md transition-all",
+                  "px-2.5 py-0.5 rounded-full transition-all cursor-pointer",
                   typeFilter === "transfer"
-                    ? "bg-gradient-to-r from-indigo-500/35 to-cyan-500/25 text-white border border-indigo-400/30 font-medium"
-                    : "text-zinc-400 hover:text-zinc-100",
+                    ? "bg-[#AB9FF2]/22 text-white border border-[#AB9FF2]/40 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                    : "text-zinc-400 hover:text-zinc-100 border border-transparent",
                 )}
               >
                 Transfers
@@ -347,25 +347,25 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
               <button
                 onClick={() => setTypeFilter("other")}
                 className={cn(
-                  "px-2 py-0.5 rounded-md transition-all",
+                  "px-2.5 py-0.5 rounded-full transition-all cursor-pointer",
                   typeFilter === "other"
-                    ? "bg-gradient-to-r from-indigo-500/35 to-cyan-500/25 text-white border border-indigo-400/30 font-medium"
-                    : "text-zinc-400 hover:text-zinc-100",
+                    ? "bg-[#AB9FF2]/22 text-white border border-[#AB9FF2]/40 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                    : "text-zinc-400 hover:text-zinc-100 border border-transparent",
                 )}
               >
                 Other
               </button>
             </div>
 
-            {/* Status filter */}
-            <div className="flex flex-wrap items-center bg-[#090e22]/85 rounded-lg border border-indigo-400/20 p-0.5 text-[11px] font-mono">
+            {/* Status filter segmented capsule */}
+            <div className="flex flex-wrap items-center bg-[rgba(255,255,255,0.04)] rounded-full border border-white/[0.09] p-0.5 text-[11px] font-mono">
               <button
                 onClick={() => setStatusFilter("all")}
                 className={cn(
-                  "px-2 py-0.5 rounded-md transition-all whitespace-nowrap",
+                  "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
                   statusFilter === "all"
-                    ? "bg-gradient-to-r from-indigo-500/35 to-cyan-500/25 text-white border border-indigo-400/30 font-medium"
-                    : "text-zinc-400 hover:text-zinc-100",
+                    ? "bg-[#AB9FF2]/22 text-white border border-[#AB9FF2]/40 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                    : "text-zinc-400 hover:text-zinc-100 border border-transparent",
                 )}
               >
                 All Status
@@ -373,8 +373,10 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
               <button
                 onClick={() => setStatusFilter("success")}
                 className={cn(
-                  "px-2 py-0.5 rounded transition-colors whitespace-nowrap",
-                  statusFilter === "success" ? "bg-emerald-500/20 text-emerald-400 font-medium" : "text-zinc-400 hover:text-zinc-200",
+                  "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
+                  statusFilter === "success"
+                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-medium"
+                    : "text-zinc-400 hover:text-zinc-200 border border-transparent",
                 )}
               >
                 Successful
@@ -382,8 +384,10 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
               <button
                 onClick={() => setStatusFilter("failed")}
                 className={cn(
-                  "px-2 py-0.5 rounded transition-colors whitespace-nowrap",
-                  statusFilter === "failed" ? "bg-rose-500/20 text-rose-400 font-medium" : "text-zinc-400 hover:text-zinc-200",
+                  "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
+                  statusFilter === "failed"
+                    ? "bg-rose-500/20 text-rose-300 border border-rose-400/30 font-medium"
+                    : "text-zinc-400 hover:text-zinc-200 border border-transparent",
                 )}
               >
                 Failed Only
@@ -429,7 +433,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
         <>
           <div className="overflow-x-auto w-full">
             <table className="w-full text-sm tabular-nums">
-              <thead className="text-[10px] font-mono uppercase tracking-[0.14em] text-indigo-200/75 bg-[#0a1026]/65 border-b border-indigo-400/20">
+              <thead className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400 bg-[rgba(255,255,255,0.025)] border-b border-white/[0.07]">
                 <tr>
                   <th scope="col" className="w-8 px-3 py-2.5 text-center"></th>
                   <th scope="col" className="px-4 py-2.5 text-left font-normal">
@@ -458,7 +462,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-800/40">
+              <tbody className="divide-y divide-white/[0.06]">
                 {filteredRows.map((row) => {
                   const status = statusLabel(row.status);
                   const walletFee =
@@ -481,9 +485,9 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                     <React.Fragment key={row.id}>
                       <tr
                         className={cn(
-                          "transition-colors hover:bg-indigo-500/[0.08] text-xs",
+                          "transition-colors hover:bg-[rgba(255,255,255,0.035)] text-xs",
                           hasDetails && "cursor-pointer",
-                          isExpanded && "bg-indigo-500/[0.1]",
+                          isExpanded && "bg-[#AB9FF2]/[0.08]",
                           newlyReceivedIds.has(row.id) &&
                             "bg-emerald-500/12 border-l-2 border-l-emerald-400",
                         )}
@@ -493,70 +497,70 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                           }
                         }}
                       >
-                        <td className="px-3 py-3 text-center text-zinc-500">
+                        <td className="px-3 py-3.5 text-center text-zinc-500">
                           {hasDetails &&
                             (isExpanded ? (
-                              <ChevronDown className="h-3.5 w-3.5 mx-auto text-zinc-400" />
+                              <ChevronDown className="h-3.5 w-3.5 mx-auto text-[#C4B5FD]" />
                             ) : (
-                              <ChevronRight className="h-3.5 w-3.5 mx-auto text-zinc-600 hover:text-zinc-300" />
+                              <ChevronRight className="h-3.5 w-3.5 mx-auto text-zinc-500 hover:text-zinc-200" />
                             ))}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
+                        <td className="px-4 py-3.5 whitespace-nowrap">
                           <div className="flex items-center gap-2 whitespace-nowrap">
-                            <span className="font-mono text-xs font-medium text-white hover:text-zinc-200">
+                            <span className="font-mono text-xs font-medium text-white">
                               {shortAddress(row.signature, 8)}
                             </span>
                             {row.token_deltas.length > 0 && (
-                              <span className="text-[11px] font-mono text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 whitespace-nowrap shrink-0">
+                              <span className="text-[11px] font-mono text-zinc-300 bg-[rgba(255,255,255,0.05)] px-2 py-0.5 rounded-full border border-white/[0.09] whitespace-nowrap shrink-0">
                                 ({row.token_deltas.length} token delta
                                 {row.token_deltas.length === 1 ? "" : "s"})
                               </span>
                             )}
                           </div>
                         </td>
-                        <td className="tabular px-3 py-3 font-mono text-xs text-zinc-400">
+                        <td className="tabular px-3 py-3.5 font-mono text-xs text-zinc-400">
                           {formatTime(row.block_time)}
                         </td>
-                        <td className="px-3 py-3">
+                        <td className="px-3 py-3.5">
                           <Badge
                             variant={status.variant}
                             className={cn(
-                              "text-[10px] font-mono uppercase tracking-wider font-medium",
+                              "rounded-full text-[10px] font-mono uppercase tracking-wider font-medium px-2.5",
                               row.status === "success" &&
-                                "bg-zinc-800 text-zinc-200 border-zinc-700/60 hover:bg-zinc-800",
+                                "bg-emerald-500/12 text-emerald-300 border-emerald-400/25 hover:bg-emerald-500/12",
                               row.status === "failed" &&
-                                "bg-rose-500/10 text-rose-400 border-rose-500/30 hover:bg-rose-500/10",
+                                "bg-rose-500/12 text-rose-300 border-rose-400/30 hover:bg-rose-500/12",
                             )}
                           >
                             {status.text}
                           </Badge>
                         </td>
-                        <td className="hidden px-3 py-3 text-xs text-zinc-300 md:table-cell">
+                        <td className="hidden px-3 py-3.5 text-xs text-zinc-300 md:table-cell">
                           <div className="font-medium text-zinc-200">
                             {classificationLabel(row.classification)}
                           </div>
                           {row.involvement === "OBSERVED_ONLY" && (
-                            <div className="mt-0.5">
+                            <div className="mt-1">
                               <Badge
                                 variant="outline"
-                                className="text-[10px] text-zinc-400 border-zinc-800 font-mono font-normal py-0"
+                                className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-mono font-normal py-0"
                               >
                                 Observed Only
                               </Badge>
                             </div>
                           )}
                         </td>
-                        <td className="tabular hidden px-3 py-3 text-xs font-mono text-zinc-300 lg:table-cell">
+                        <td className="tabular hidden px-3 py-3.5 text-xs font-mono text-zinc-300 lg:table-cell">
                           {walletFee ?? "—"}
                         </td>
                         <td
-                          className="px-5 py-3 text-right"
+                          className="px-5 py-3.5 text-right"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <div className="inline-flex items-center justify-end gap-3">
+                          <div className="inline-flex items-center justify-end gap-2.5">
                             <button
                               onClick={() => setForensicRow(row)}
-                              className="text-[11px] font-mono text-zinc-400 hover:text-white uppercase tracking-wider underline-offset-4 hover:underline"
+                              className="rounded-full px-2.5 py-1 bg-[#AB9FF2]/[0.13] hover:bg-[#AB9FF2]/[0.24] border border-[#AB9FF2]/32 text-[10px] font-mono text-[#EFEAFF] hover:text-white uppercase tracking-wider transition-all cursor-pointer"
                               title="Open Full Forensic Inspection"
                             >
                               Inspect
@@ -576,7 +580,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
 
                       {/* Expanded Diagnostic Row (Inline Detail) */}
                       {isExpanded && (
-                        <tr className="border-b border-zinc-800/60 bg-zinc-950/65 backdrop-blur-md last:border-0">
+                        <tr className="border-b border-white/[0.07] bg-black/35 backdrop-blur-md last:border-0">
                           <td colSpan={7} className="px-6 py-4">
                             <div className="space-y-3.5 text-xs">
                               {row.involvement === "OBSERVED_ONLY" && (
@@ -733,9 +737,9 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                   <h4 className="font-medium text-white mb-2 text-xs font-mono uppercase tracking-wider">
                                     Token Balance Deltas (Net)
                                   </h4>
-                                  <div className="rounded border border-zinc-800 bg-black overflow-hidden">
+                                  <div className="rounded-xl border border-white/[0.09] bg-black/45 overflow-hidden">
                                     <table className="w-full text-xs">
-                                      <thead className="bg-zinc-900/60 text-zinc-400 text-[10px] font-mono uppercase tracking-wider">
+                                      <thead className="bg-[rgba(255,255,255,0.03)] text-zinc-400 text-[10px] font-mono uppercase tracking-wider border-b border-white/[0.07]">
                                         <tr>
                                           <th className="px-3 py-1.5 text-left font-normal">
                                             Token Mint
@@ -799,7 +803,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
           </div>
 
           {activity.data?.ok && activity.data.truncated && (
-            <p className="border-t border-zinc-800/60 px-5 sm:px-6 py-2.5 text-xs font-mono text-zinc-500 bg-zinc-950/25">
+            <p className="border-t border-white/[0.07] px-5 sm:px-6 py-2.5 text-xs font-mono text-zinc-500 bg-[rgba(255,255,255,0.015)]">
               Showing the most recent transactions only.
             </p>
           )}

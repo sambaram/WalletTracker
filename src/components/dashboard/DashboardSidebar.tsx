@@ -63,7 +63,7 @@ export function DashboardSidebar({
       label: "Tracked Wallets",
       icon: Wallet,
       badge: (
-        <span className="font-mono text-[10px] tabular px-1.5 py-0.5 rounded-md bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 border border-cyan-400/30 text-cyan-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
+        <span className="font-mono text-[10px] tabular px-2 py-0.5 rounded-full bg-[rgba(255,255,255,0.06)] border border-white/[0.11] text-zinc-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
           {walletCount}/{walletLimit}
         </span>
       ),
@@ -89,7 +89,7 @@ export function DashboardSidebar({
       label: "Billing & Quota",
       icon: CreditCard,
       badge: isPro ? (
-        <span className="text-[10px] font-mono uppercase text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded font-medium">
+        <span className="text-[10px] font-mono uppercase text-emerald-300 bg-emerald-500/12 border border-emerald-400/25 px-1.5 py-0.5 rounded-full font-medium">
           Pro
         </span>
       ) : null,
@@ -109,12 +109,12 @@ export function DashboardSidebar({
   return (
     <aside
       className={cn(
-        "flex flex-col h-full bg-gradient-to-b from-[#0b0e20]/82 via-[#070917]/86 to-[#050712]/90 backdrop-blur-2xl border-r border-indigo-400/18 text-zinc-300 select-none shadow-[inset_-1px_0_0_rgba(129,140,248,0.1)]",
+        "flex flex-col h-full cadelyt-sidebar-surface text-zinc-300 select-none",
         className,
       )}
     >
       {/* Brand Header */}
-      <div className="h-16 px-4 flex items-center justify-between gap-2 border-b border-indigo-400/15 bg-gradient-to-r from-indigo-500/[0.08] via-violet-500/[0.04] to-transparent">
+      <div className="h-16 px-4 flex items-center justify-between gap-2 border-b border-white/[0.075]">
         <Link to="/" className="flex items-center group focus:outline-none min-w-0 shrink">
           <img
             src="/logo-cadelyt.png"
@@ -122,18 +122,18 @@ export function DashboardSidebar({
             className="h-[18px] w-auto object-contain brightness-100 group-hover:brightness-125 transition-all"
           />
         </Link>
-        <div className="flex items-center gap-1.5 shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+        <div className="flex items-center gap-1.5 shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-500/[0.09] border border-emerald-400/25 shadow-[inset_0_1px_0_rgba(167,243,208,0.12)]">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.75)]"></span>
           <span className="text-[10px] font-mono text-emerald-300 uppercase tracking-wider">Mainnet</span>
         </div>
       </div>
 
       {/* Selected Wallet Quick Context */}
       {selectedWallet && (
-        <div className="mx-3 mt-3 p-3 rounded-xl cadelyt-glass-cyan">
+        <div className="mx-3 mt-3.5 p-3 rounded-xl cadelyt-linear-panel">
           <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 mb-1.5">
-            <span className="uppercase tracking-wider flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/80" />
+            <span className="uppercase tracking-[0.14em] flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.75)]" />
               Active Target
             </span>
             <button
@@ -147,7 +147,7 @@ export function DashboardSidebar({
             <span className="text-xs font-medium text-white truncate">
               {selectedWallet.label || "Unlabeled"}
             </span>
-            <span className="text-[11px] font-mono text-zinc-400 shrink-0">
+            <span className="text-[11px] font-mono text-zinc-400 shrink-0 tabular">
               {shortAddress(selectedWallet.address, 4)}
             </span>
           </div>
@@ -167,23 +167,25 @@ export function DashboardSidebar({
               key={item.id}
               onClick={() => handleTabSelect(item.id)}
               className={cn(
-                "w-full relative flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all duration-200 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-400/70",
+                "w-full relative flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all duration-200 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#AB9FF2]/70",
                 isActive
-                  ? "bg-gradient-to-r from-indigo-500/28 via-violet-500/18 to-cyan-500/10 text-white border border-indigo-400/35 shadow-[0_8px_24px_-8px_rgba(99,102,241,0.55),inset_0_1px_0_rgba(255,255,255,0.16)] font-semibold"
-                  : "text-zinc-300/80 border border-transparent hover:text-white hover:bg-gradient-to-r hover:from-indigo-500/[0.12] hover:to-transparent hover:border-indigo-400/15",
+                  ? "bg-gradient-to-r from-[#AB9FF2]/[0.16] via-violet-500/[0.11] to-transparent text-white border border-[#AB9FF2]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_10px_24px_-12px_rgba(124,58,237,0.55)] font-semibold"
+                  : "text-zinc-400 border border-transparent hover:text-white hover:bg-[rgba(255,255,255,0.04)] hover:border-white/[0.07]",
               )}
             >
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-gradient-to-b from-cyan-400 via-indigo-400 to-violet-500 shadow-[0_0_10px_rgba(56,189,248,0.65)]"
+                  className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-r-full bg-gradient-to-b from-[#AB9FF2] to-violet-500 shadow-[0_0_10px_rgba(171,159,242,0.85)]"
                 />
               )}
               <div className="flex items-center gap-2.5">
                 <Icon
                   className={cn(
-                    "h-4 w-4 transition-colors",
-                    isActive ? "text-white" : "text-zinc-500 group-hover:text-zinc-200",
+                    "h-4 w-4 transition-all duration-200",
+                    isActive
+                      ? "text-[#C4B5FD]"
+                      : "text-zinc-500 group-hover:text-zinc-200 group-hover:scale-105",
                   )}
                 />
                 <span>{item.label}</span>
@@ -195,31 +197,31 @@ export function DashboardSidebar({
       </nav>
 
       {/* System & Quota Callout */}
-      <div className="p-3.5 mx-3 mb-3 rounded-xl cadelyt-glass-indigo text-xs">
+      <div className="p-3.5 mx-3 mb-3 rounded-xl cadelyt-linear-panel text-xs">
         <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono mb-2 uppercase tracking-wider">
           <span>Watchlist Quota</span>
           <span className="text-white font-semibold tabular">
             {walletCount} / {walletLimit}
           </span>
         </div>
-        <div className="w-full bg-indigo-950/60 border border-indigo-400/15 h-1.5 rounded-full overflow-hidden mb-2.5">
+        <div className="w-full bg-[rgba(255,255,255,0.06)] border border-white/[0.08] h-1.5 rounded-full overflow-hidden mb-2.5">
           <div
             className={cn(
-              "h-full rounded-full transition-all duration-300",
+              "h-full rounded-full transition-all duration-500 cadelyt-quota-fill",
               walletCount >= walletLimit
-                ? "bg-gradient-to-r from-amber-400 to-orange-400 shadow-[0_0_10px_rgba(251,191,36,0.6)]"
-                : "bg-gradient-to-r from-indigo-400 via-violet-400 to-cyan-400 shadow-[0_0_12px_rgba(99,102,241,0.65)]",
+                ? "bg-gradient-to-r from-amber-400 via-orange-400 to-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.55)]"
+                : "bg-gradient-to-r from-[#AB9FF2] via-violet-400 to-cyan-400 shadow-[0_0_12px_rgba(124,58,237,0.6)]",
             )}
             style={{ width: `${Math.min(100, (walletCount / Math.max(1, walletLimit)) * 100)}%` }}
           />
         </div>
         <div className="flex items-center justify-between text-[10px] font-mono">
-          <span className={isPro ? "text-cyan-300 font-medium" : "text-indigo-200/75"}>
+          <span className={isPro ? "text-[#C4B5FD] font-medium" : "text-zinc-400"}>
             {isPro ? "PRO PILOT · 25 MAX" : "FREE TIER · 3 MAX"}
           </span>
           <button
             onClick={() => handleTabSelect("billing")}
-            className="text-cyan-300 hover:text-white underline underline-offset-4 cursor-pointer transition-colors"
+            className="text-[#C4B5FD] hover:text-white underline underline-offset-4 cursor-pointer transition-colors"
           >
             {isPro ? "Extend" : "Upgrade"}
           </button>
@@ -227,10 +229,10 @@ export function DashboardSidebar({
       </div>
 
       {/* User Session & Logout */}
-      <div className="p-3 border-t border-indigo-400/15 bg-gradient-to-r from-indigo-500/[0.08] via-violet-500/[0.04] to-transparent">
+      <div className="p-3 border-t border-white/[0.07] bg-[rgba(255,255,255,0.015)]">
         <div className="flex items-center justify-between px-2 py-1.5 rounded-lg">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-7 w-7 rounded-full bg-gradient-to-br from-indigo-500/35 to-cyan-500/25 border border-indigo-400/35 flex items-center justify-center text-[11px] font-mono font-semibold text-white shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+            <div className="h-7 w-7 rounded-full bg-gradient-to-br from-[#AB9FF2]/35 to-violet-600/30 border border-[#AB9FF2]/35 flex items-center justify-center text-[11px] font-mono font-semibold text-white shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]">
               {userEmail ? userEmail.charAt(0).toUpperCase() : "U"}
             </div>
             <div className="min-w-0 flex flex-col">

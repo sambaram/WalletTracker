@@ -252,9 +252,238 @@
   }
 }
 
+/* ===== CADELYT Reference-Driven Surfaces & Lively Motion System ===== */
+@keyframes cadelyt-beam-sway {
+  0% {
+    transform: translate3d(-1.5%, -1%, 0) rotate(-34deg) scale(1);
+    opacity: 0.82;
+  }
+  50% {
+    transform: translate3d(1.5%, 1%, 0) rotate(-33deg) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-0.5%, 1.5%, 0) rotate(-35deg) scale(0.99);
+    opacity: 0.86;
+  }
+}
+
+@keyframes cadelyt-orb-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.06);
+  }
+}
+
+@keyframes cadelyt-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cadelyt-sheen-pass {
+  0% {
+    transform: translateX(-130%) skewX(-18deg);
+  }
+  42%, 100% {
+    transform: translateX(230%) skewX(-18deg);
+  }
+}
+
+@keyframes cadelyt-ekg-flow {
+  0% {
+    stroke-dashoffset: 180;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes cadelyt-pipeline-flow {
+  0% {
+    transform: translateY(-6px);
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(48px);
+    opacity: 0.15;
+  }
+}
+
+@keyframes cadelyt-quota-sheen {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@utility cadelyt-backdrop-ref {
+  background-color: #08090a;
+  background-image:
+    radial-gradient(ellipse 68% 50% at 14% 0%, rgba(124, 58, 237, 0.14) 0%, transparent 62%),
+    radial-gradient(ellipse 52% 44% at 88% 4%, rgba(6, 182, 212, 0.10) 0%, transparent 58%);
+}
+
+@utility cadelyt-sidebar-surface {
+  background: linear-gradient(180deg, rgba(11, 12, 18, 0.80) 0%, rgba(8, 9, 13, 0.88) 100%);
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  border-right: 1px solid rgba(255, 255, 255, 0.075);
+  box-shadow: inset -1px 0 0 rgba(171, 159, 242, 0.06);
+}
+
+@utility cadelyt-header-surface {
+  background: linear-gradient(90deg, rgba(10, 11, 16, 0.78) 0%, rgba(12, 13, 20, 0.74) 100%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.075);
+}
+
+@utility cadelyt-hero-phantom {
+  background:
+    radial-gradient(ellipse 85% 90% at 12% 10%, rgba(171, 159, 242, 0.34) 0%, rgba(124, 58, 237, 0.24) 44%, rgba(28, 25, 68, 0.44) 82%, rgba(14, 15, 24, 0.68) 100%);
+  backdrop-filter: blur(32px) saturate(185%);
+  -webkit-backdrop-filter: blur(32px) saturate(185%);
+  border: 1px solid rgba(171, 159, 242, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(124, 58, 237, 0.22),
+    0 28px 64px -24px rgba(124, 58, 237, 0.44),
+    0 18px 42px -20px rgba(0, 0, 0, 0.72);
+}
+
+@utility cadelyt-prism {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.042) 55%, rgba(171, 159, 242, 0.055) 100%);
+  backdrop-filter: blur(32px) saturate(185%);
+  -webkit-backdrop-filter: blur(32px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 20px 46px -22px rgba(0, 0, 0, 0.76);
+}
+
+@utility cadelyt-prism-violet {
+  background: linear-gradient(150deg, rgba(171, 159, 242, 0.145) 0%, rgba(124, 58, 237, 0.07) 52%, rgba(255, 255, 255, 0.04) 100%);
+  backdrop-filter: blur(32px) saturate(185%);
+  -webkit-backdrop-filter: blur(32px) saturate(185%);
+  border: 1px solid rgba(171, 159, 242, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 22px 50px -24px rgba(91, 33, 182, 0.42);
+}
+
+@utility cadelyt-stream-glass {
+  background: linear-gradient(145deg, rgba(10, 22, 22, 0.74) 0%, rgba(11, 14, 19, 0.80) 62%, rgba(16, 185, 129, 0.075) 100%);
+  backdrop-filter: blur(26px) saturate(170%);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  border: 1px solid rgba(16, 185, 129, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.18),
+    0 18px 44px -22px rgba(16, 185, 129, 0.25);
+}
+
+@utility cadelyt-linear-panel {
+  background: linear-gradient(180deg, rgba(20, 22, 28, 0.72) 0%, rgba(12, 14, 19, 0.78) 100%);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    0 22px 50px -24px rgba(0, 0, 0, 0.82);
+}
+
+@utility cadelyt-linear-row {
+  background: rgba(255, 255, 255, 0.024);
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.cadelyt-linear-row:hover {
+  background: rgba(255, 255, 255, 0.048);
+  border-color: rgba(171, 159, 242, 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 26px -14px rgba(124, 58, 237, 0.32);
+  transform: translateY(-1px);
+}
+
+.cadelyt-interactive-card {
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), border-color 260ms ease, box-shadow 260ms ease;
+}
+
+.cadelyt-interactive-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.cadelyt-beam-primary {
+  animation: cadelyt-beam-sway 22s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.cadelyt-beam-secondary {
+  animation: cadelyt-beam-sway 28s ease-in-out infinite alternate-reverse;
+  will-change: transform, opacity;
+}
+
+.cadelyt-orb-drift {
+  animation: cadelyt-orb-float 16s ease-in-out infinite;
+  will-change: transform;
+}
+
+.cadelyt-enter {
+  animation: cadelyt-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cadelyt-delay-1 { animation-delay: 55ms; }
+.cadelyt-delay-2 { animation-delay: 110ms; }
+.cadelyt-delay-3 { animation-delay: 165ms; }
+.cadelyt-delay-4 { animation-delay: 220ms; }
+
+.cadelyt-sheen-sweep {
+  position: relative;
+  overflow: hidden;
+}
+
+.cadelyt-sheen-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.08) 50%, transparent 100%);
+  transform: translateX(-130%) skewX(-18deg);
+  animation: cadelyt-sheen-pass 8.5s ease-in-out infinite;
+}
+
+.cadelyt-ekg-line {
+  stroke-dasharray: 180;
+  animation: cadelyt-ekg-flow 4.5s linear infinite;
+}
+
+.cadelyt-pipeline-spark {
+  animation: cadelyt-pipeline-flow 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.cadelyt-quota-fill {
+  background-size: 200% 100%;
+  animation: cadelyt-quota-sheen 4s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
   .reveal { opacity: 1; transform: none; }

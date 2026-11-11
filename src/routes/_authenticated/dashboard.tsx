@@ -138,15 +138,36 @@ function Dashboard() {
   }
 
   return (
-    <div className="relative min-h-screen cadelyt-backdrop text-white flex flex-col md:flex-row antialiased overflow-x-clip selection:bg-indigo-500/35 selection:text-white">
-      {/* Ambient layered lighting for liquid glass depth */}
+    <div className="relative min-h-screen cadelyt-backdrop-ref text-white flex flex-col md:flex-row antialiased overflow-x-clip selection:bg-violet-500/35 selection:text-white">
+      {/* Raycast diagonal light shafts & shifting ambient refraction layer */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden z-0"
       >
-        <div className="absolute top-[-14%] left-[14%] h-[480px] w-[640px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.28)_0%,rgba(124,58,237,0.12)_48%,transparent_72%)] blur-3xl" />
-        <div className="absolute top-[-8%] right-[4%] h-[420px] w-[540px] rounded-full bg-[radial-gradient(circle,rgba(6,182,212,0.22)_0%,rgba(59,130,246,0.1)_46%,transparent_72%)] blur-3xl" />
-        <div className="absolute bottom-[-16%] left-[44%] h-[460px] w-[620px] rounded-full bg-[radial-gradient(circle,rgba(139,92,246,0.22)_0%,rgba(16,185,129,0.08)_50%,transparent_74%)] blur-3xl" />
+        {/* Primary diagonal beam behind Hero & Watchlist */}
+        <div
+          className="cadelyt-beam-primary absolute -top-[28%] left-[12%] h-[920px] w-[540px] rounded-full blur-[78px]"
+          style={{
+            background:
+              "linear-gradient(180deg, rgba(171, 159, 242, 0.24) 0%, rgba(124, 58, 237, 0.20) 46%, rgba(6, 182, 212, 0.14) 80%, transparent 100%)",
+          }}
+        />
+        {/* Secondary diagonal emerald/cyan beam behind Stream & Engine */}
+        <div
+          className="cadelyt-beam-secondary absolute -top-[18%] right-[2%] h-[860px] w-[420px] rounded-full blur-[86px]"
+          style={{
+            background:
+              "linear-gradient(180deg, rgba(6, 182, 212, 0.16) 0%, rgba(16, 185, 129, 0.12) 48%, rgba(124, 58, 237, 0.10) 84%, transparent 100%)",
+          }}
+        />
+        {/* Deep lower ambient glow for visionOS card refraction */}
+        <div
+          className="cadelyt-orb-drift absolute bottom-[-18%] left-[38%] h-[460px] w-[720px] rounded-full blur-[110px]"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(124, 58, 237, 0.16) 0%, rgba(56, 189, 248, 0.08) 55%, transparent 78%)",
+          }}
+        />
       </div>
 
       {/* Desktop Persistent Sidebar */}
@@ -168,7 +189,7 @@ function Dashboard() {
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent
           side="left"
-          className="p-0 w-72 bg-gradient-to-b from-[#0b1026]/95 via-[#070919]/95 to-[#050611]/98 backdrop-blur-2xl border-r border-indigo-400/20 shadow-[20px_0_50px_-15px_rgba(79,70,229,0.35)]"
+          className="p-0 w-72 cadelyt-sidebar-surface border-r border-white/[0.08] shadow-[20px_0_50px_-15px_rgba(0,0,0,0.8)]"
         >
           <DashboardSidebar
             activeTab={activeTab}
@@ -196,7 +217,8 @@ function Dashboard() {
           onQuickAddWallet={() => setActiveTab("wallets")}
         />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1280px] w-full mx-auto">
+          <div key={activeTab} className="cadelyt-enter space-y-6">
           {/* TAB 1: OVERVIEW */}
           {activeTab === "overview" && (
             <DashboardOverview
@@ -257,7 +279,7 @@ function Dashboard() {
           {activeTab === "activity" && (
             <div className="space-y-4">
               {wallets.length === 0 ? (
-                <div className="cadelyt-glass-indigo rounded-xl p-10 sm:p-12 text-center space-y-4">
+                <div className="cadelyt-prism-violet rounded-2xl p-10 sm:p-12 text-center space-y-4">
                   <h3 className="text-base font-semibold text-white tracking-tight">
                     No Monitored Wallets
                   </h3>
@@ -266,7 +288,7 @@ function Dashboard() {
                   </p>
                   <button
                     onClick={() => setActiveTab("wallets")}
-                    className="inline-flex items-center justify-center h-9 px-4 text-xs font-medium bg-gradient-to-r from-indigo-500 via-violet-500 to-cyan-500 text-white hover:brightness-110 shadow-[0_8px_24px_-6px_rgba(99,102,241,0.6)] border border-white/15 rounded-lg transition-all"
+                    className="inline-flex items-center justify-center h-9 px-5 text-xs font-semibold bg-primary text-primary-foreground hover:opacity-95 shadow-[0_10px_28px_-8px_rgba(255,255,255,0.45)] rounded-full transition-all active:scale-[0.98] cursor-pointer"
                   >
                     Track a Wallet
                   </button>
@@ -274,9 +296,9 @@ function Dashboard() {
               ) : selectedWallet ? (
                 <div className="space-y-4">
                   {wallets.length > 1 && (
-                    <div className="cadelyt-glass-indigo flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-2.5 text-xs font-mono">
-                      <span className="text-[11px] uppercase tracking-[0.14em] text-indigo-200/75 flex items-center gap-2">
-                        <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
+                    <div className="cadelyt-linear-panel flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-xs font-mono">
+                      <span className="text-[11px] uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-2">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
                         Streaming Target
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -284,10 +306,10 @@ function Dashboard() {
                           <button
                             key={w.id}
                             onClick={() => setSelectedWalletId(w.id)}
-                            className={`px-2.5 py-1 rounded-md text-xs transition-all ${
+                            className={`px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
                               selectedWallet.id === w.id
-                                ? "bg-gradient-to-r from-indigo-500/45 via-violet-500/35 to-cyan-500/30 text-white border border-cyan-400/40 shadow-[0_6px_18px_-6px_rgba(56,189,248,0.55),inset_0_1px_0_rgba(255,255,255,0.2)] font-semibold"
-                                : "text-zinc-300 hover:text-white bg-[#0a1026]/70 border border-indigo-400/20 hover:border-indigo-400/35"
+                                ? "bg-violet-500/25 text-white border border-[#AB9FF2]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_6px_16px_-6px_rgba(124,58,237,0.5)] font-semibold"
+                                : "text-zinc-400 hover:text-white bg-[rgba(255,255,255,0.03)] border border-white/[0.07] hover:border-white/[0.18]"
                             }`}
                           >
                             {w.label || w.address.slice(0, 6)}
@@ -333,6 +355,7 @@ function Dashboard() {
               />
             </div>
           )}
+          </div>
         </main>
       </div>
     </div>

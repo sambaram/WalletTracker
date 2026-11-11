@@ -28,7 +28,7 @@ export function DashboardSettingsView({
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Account Identity */}
-      <div className="cadelyt-glass-indigo rounded-xl p-5 sm:p-6">
+      <div className="cadelyt-linear-panel cadelyt-enter rounded-[20px] p-5 sm:p-6">
         <h2 className="text-sm font-semibold tracking-tight text-white mb-1">
           Account &amp; Authentication
         </h2>
@@ -37,34 +37,34 @@ export function DashboardSettingsView({
         </p>
 
         <div className="space-y-3 text-xs font-mono">
-          <div className="cadelyt-glass-subtle flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-lg">
+          <div className="cadelyt-linear-row flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl">
             <div className="min-w-0">
               <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
                 Authenticated Email
               </span>
-              <span className="text-white text-xs break-all">{userEmail || "Session Active"}</span>
+              <span className="text-white text-xs break-all mt-0.5 block">{userEmail || "Session Active"}</span>
             </div>
             <Badge
               variant="outline"
-              className="border-emerald-500/30 bg-emerald-500/10 text-emerald-300 text-[10px]"
+              className="rounded-full border-emerald-400/30 bg-emerald-500/12 text-emerald-300 text-[10px] px-2.5"
             >
               Verified
             </Badge>
           </div>
 
-          <div className="cadelyt-glass-subtle flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-lg">
+          <div className="cadelyt-linear-row flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl">
             <div className="min-w-0 flex-1">
               <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
                 Internal User ID
               </span>
-              <span className="text-zinc-300 text-xs break-all">{userId || "—"}</span>
+              <span className="text-zinc-300 text-xs break-all mt-0.5 block">{userId || "—"}</span>
             </div>
             {userId && (
               <Button
                 size="sm"
                 variant="ghost"
                 onClick={copyUserId}
-                className="h-7 text-xs text-zinc-400 hover:text-white hover:bg-zinc-900/80 shrink-0"
+                className="h-7 rounded-full text-xs text-zinc-300 hover:text-white hover:bg-[rgba(255,255,255,0.08)] border border-white/[0.08] px-3 shrink-0 cursor-pointer"
               >
                 {copied ? (
                   <Check className="h-3 w-3 text-emerald-400 mr-1" />
@@ -79,7 +79,7 @@ export function DashboardSettingsView({
       </div>
 
       {/* Infrastructure & RPC Connection Status */}
-      <div className="cadelyt-glass-cyan rounded-xl p-5 sm:p-6">
+      <div className="cadelyt-prism cadelyt-enter cadelyt-delay-1 rounded-[20px] p-5 sm:p-6">
         <h2 className="text-sm font-semibold tracking-tight text-white mb-1">
           RPC Telemetry &amp; Node Health
         </h2>
@@ -88,42 +88,45 @@ export function DashboardSettingsView({
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
-          <div className="cadelyt-glass-subtle p-3.5 rounded-lg space-y-1">
+          <div className="cadelyt-linear-row p-4 rounded-xl space-y-1">
             <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
               Primary RPC Provider
             </span>
-            <span className="text-white font-medium">QuickNode Dedicated</span>
+            <span className="text-white font-semibold block">QuickNode Dedicated</span>
             <span className="text-[10px] text-zinc-400 block">Solana Mainnet Cluster</span>
           </div>
 
-          <div className="cadelyt-glass-subtle p-3.5 rounded-lg space-y-1">
+          <div className="cadelyt-linear-row p-4 rounded-xl space-y-1">
             <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
               Upstream Protocol
             </span>
-            <span className="text-emerald-400 font-medium">WSS logsSubscribe</span>
+            <span className="text-emerald-300 font-semibold inline-flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
+              WSS logsSubscribe
+            </span>
             <span className="text-[10px] text-zinc-400 block">Mentions filter active</span>
           </div>
 
-          <div className="cadelyt-glass-subtle p-3.5 rounded-lg space-y-1">
+          <div className="cadelyt-linear-row p-4 rounded-xl space-y-1">
             <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
               Resilience Layer
             </span>
-            <span className="text-white font-medium">Exponential Backoff</span>
+            <span className="text-white font-semibold block">Exponential Backoff</span>
             <span className="text-[10px] text-zinc-400 block">Full jitter + Retry-After RFC 7231</span>
           </div>
 
-          <div className="cadelyt-glass-subtle p-3.5 rounded-lg space-y-1">
+          <div className="cadelyt-linear-row p-4 rounded-xl space-y-1">
             <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
               Concurrency Bound
             </span>
-            <span className="text-white font-medium">Max 8 In-Flight Requests</span>
+            <span className="text-white font-semibold block">Max 8 In-Flight Requests</span>
             <span className="text-[10px] text-zinc-400 block">Zero RPC 429 exhaustion</span>
           </div>
         </div>
       </div>
 
       {/* Session Termination */}
-      <div className="rounded-xl border border-rose-500/30 bg-gradient-to-br from-rose-950/35 via-[#180814]/80 to-[#0d0610]/85 backdrop-blur-xl shadow-[0_14px_38px_-14px_rgba(244,63,94,0.28),inset_0_1px_0_rgba(255,255,255,0.08)] p-5 sm:p-6">
+      <div className="cadelyt-enter cadelyt-delay-2 rounded-[20px] border border-rose-500/25 bg-gradient-to-br from-rose-950/30 via-[#15080f]/80 to-[#0a060c]/85 backdrop-blur-2xl shadow-[0_18px_44px_-18px_rgba(244,63,94,0.28),inset_0_1px_0_rgba(255,255,255,0.1)] p-5 sm:p-6">
         <h2 className="text-sm font-semibold tracking-tight text-white mb-1">
           Terminate Session
         </h2>
@@ -135,7 +138,7 @@ export function DashboardSettingsView({
           size="sm"
           variant="destructive"
           onClick={onSignOut}
-          className="h-8 bg-rose-500/15 text-rose-300 border border-rose-500/35 hover:bg-rose-500/25 text-xs font-medium"
+          className="h-9 px-4 rounded-full bg-rose-500/15 text-rose-200 border border-rose-400/35 hover:bg-rose-500/25 text-xs font-medium cursor-pointer transition-all"
         >
           <LogOut className="mr-1.5 h-3.5 w-3.5" />
           Sign Out of Terminal

@@ -49,25 +49,25 @@ export function TrackedWalletsList({
   };
 
   return (
-    <div className="cadelyt-glass rounded-xl overflow-hidden mt-6">
-      {/* Header with Search */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-400/20 px-5 sm:px-6 py-4 bg-gradient-to-r from-cyan-500/[0.12] via-indigo-500/[0.08] to-transparent">
+    <div className="cadelyt-linear-panel cadelyt-enter cadelyt-delay-1 rounded-[20px] overflow-hidden mt-6">
+      {/* Header with Command Search */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] px-5 sm:px-6 py-4 bg-[rgba(255,255,255,0.02)]">
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-white">Watchlist</h2>
-          <p className="text-xs text-zinc-300/80 mt-0.5 tabular-nums">
+          <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
             {wallets.length} monitored wallet{wallets.length === 1 ? "" : "s"} on Solana Mainnet
           </p>
         </div>
 
         <div className="relative w-full sm:w-64">
-          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-indigo-300/70" />
+          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-400" />
           <input
             type="text"
             placeholder="Search watchlist..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search watchlist"
-            className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-indigo-400/25 bg-[#060919]/75 text-xs font-mono text-zinc-100 placeholder-slate-500 focus:outline-none focus:border-cyan-400/60"
+            className="w-full pl-9 pr-3 py-1.5 rounded-full border border-white/[0.11] bg-black/35 text-xs font-mono text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#AB9FF2]/60 transition-colors"
           />
         </div>
       </div>
@@ -76,9 +76,9 @@ export function TrackedWalletsList({
       <div>
         {isLoading ? (
           <div className="space-y-2 p-6">
-            <Skeleton className="h-12 bg-zinc-900/70" />
-            <Skeleton className="h-12 bg-zinc-900/70" />
-            <Skeleton className="h-12 bg-zinc-900/70" />
+            <Skeleton className="h-12 bg-[rgba(255,255,255,0.04)]" />
+            <Skeleton className="h-12 bg-[rgba(255,255,255,0.04)]" />
+            <Skeleton className="h-12 bg-[rgba(255,255,255,0.04)]" />
           </div>
         ) : filteredWallets.length === 0 ? (
           <div className="p-12 text-center">
@@ -90,7 +90,7 @@ export function TrackedWalletsList({
           </div>
         ) : (
           <table className="block md:table w-full text-xs">
-            <thead className="hidden md:table-header-group bg-[#0a1026]/65 text-indigo-200/75 text-[10px] font-mono uppercase tracking-[0.14em] border-b border-indigo-400/20">
+            <thead className="hidden md:table-header-group bg-[rgba(255,255,255,0.025)] text-zinc-400 text-[10px] font-mono uppercase tracking-[0.14em] border-b border-white/[0.07]">
               <tr>
                 <th className="px-6 py-3 text-left font-normal">Wallet &amp; Address</th>
                 <th className="px-4 py-3 text-left font-normal">Tags</th>
@@ -98,37 +98,37 @@ export function TrackedWalletsList({
                 <th className="px-6 py-3 text-right font-normal">Actions</th>
               </tr>
             </thead>
-            <tbody className="block md:table-row-group divide-y divide-indigo-400/12">
+            <tbody className="block md:table-row-group divide-y divide-white/[0.065]">
               {filteredWallets.map((w) => {
                 const isSelected = selectedWalletId === w.id;
                 return (
                   <tr
                     key={w.id}
                     className={cn(
-                      "block md:table-row p-4 md:p-0 transition-all hover:bg-indigo-500/[0.08]",
+                      "block md:table-row p-4 md:p-0 transition-all hover:bg-[rgba(255,255,255,0.035)]",
                       isSelected &&
-                        "bg-gradient-to-r from-indigo-500/18 via-violet-500/10 to-cyan-500/[0.04] md:border-l-2 md:border-l-cyan-400",
+                        "bg-gradient-to-r from-[#AB9FF2]/[0.11] via-violet-500/[0.05] to-transparent md:border-l-2 md:border-l-[#AB9FF2]",
                     )}
                   >
                     {/* Wallet Identity */}
                     <td className="block md:table-cell md:px-6 md:py-3.5 pb-2">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-medium text-white text-xs">
+                        <span className="font-semibold text-white text-[13px] whitespace-nowrap">
                           {w.label || "Unlabeled"}
                         </span>
                         {isSelected && (
-                          <Badge className="bg-gradient-to-r from-cyan-500/25 to-indigo-500/25 text-cyan-200 border border-cyan-400/35 text-[9px] font-mono uppercase py-0 px-1.5 h-4">
+                          <Badge className="rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 text-[9px] font-mono uppercase py-0 px-2 h-4">
                             Active Stream
                           </Badge>
                         )}
                       </div>
                       <div className="flex items-center gap-1.5 mt-1">
-                        <span className="font-mono text-[11px] text-zinc-400">
+                        <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
                           {shortAddress(w.address, 6)}
                         </span>
                         <button
                           onClick={() => copyToClipboard(w.address, w.id)}
-                          className="text-zinc-500 hover:text-zinc-200 transition-colors"
+                          className="text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer"
                           title="Copy address"
                           aria-label={`Copy address for ${w.label || shortAddress(w.address)}`}
                         >
@@ -154,11 +154,11 @@ export function TrackedWalletsList({
                     {/* Tags */}
                     <td className="block md:table-cell md:px-4 md:py-3.5 py-1.5">
                       {w.tags.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap gap-1.5">
                           {w.tags.map((tag, i) => (
                             <span
                               key={i}
-                              className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono bg-zinc-900/80 text-zinc-300 border border-zinc-800/80"
+                              className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono bg-[rgba(255,255,255,0.04)] text-zinc-300 border border-white/[0.08]"
                             >
                               {tag}
                             </span>
@@ -173,12 +173,12 @@ export function TrackedWalletsList({
                     <td className="block md:table-cell md:px-4 md:py-3.5 py-1.5">
                       {w.is_paused ? (
                         <span className="inline-flex items-center gap-1.5 text-zinc-400 font-mono text-[11px]">
-                          <span className="h-1.5 w-1.5 rounded-full bg-zinc-600" />
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-400/75" />
                           Paused
                         </span>
                       ) : w.last_synced_at ? (
-                        <span className="inline-flex items-center gap-1.5 text-zinc-300 font-mono text-[11px] tabular-nums">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        <span className="inline-flex items-center gap-1.5 text-zinc-200 font-mono text-[11px] tabular-nums">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.75)]" />
                           Synced{" "}
                           {new Date(w.last_synced_at).toLocaleTimeString([], {
                             hour: "2-digit",
@@ -201,13 +201,13 @@ export function TrackedWalletsList({
                           variant={isSelected ? "secondary" : "outline"}
                           onClick={() => onSelectWallet(isSelected ? null : w.id)}
                           className={cn(
-                            "h-7 text-xs font-mono px-2.5 transition-all",
+                            "h-7 rounded-full text-xs font-mono px-3 transition-all cursor-pointer",
                             isSelected
-                              ? "bg-gradient-to-r from-indigo-500/30 to-cyan-500/20 text-cyan-100 border border-cyan-400/35"
-                              : "border-indigo-400/25 bg-[#0a1026]/70 text-indigo-100 hover:bg-indigo-500/20 hover:border-indigo-300/40 hover:text-white",
+                              ? "bg-[#AB9FF2]/20 text-white border border-[#AB9FF2]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                              : "border-white/[0.11] bg-[rgba(255,255,255,0.04)] text-zinc-200 hover:bg-[rgba(255,255,255,0.10)] hover:border-white/[0.2] hover:text-white",
                           )}
                         >
-                          <Activity className="mr-1 h-3 w-3" />
+                          <Activity className="mr-1 h-3 w-3 text-emerald-400" />
                           {isSelected ? "Hide Activity" : "Activity"}
                         </Button>
 
@@ -215,7 +215,7 @@ export function TrackedWalletsList({
                           size="sm"
                           variant="ghost"
                           onClick={() => onTogglePause(w.id, w.is_paused)}
-                          className="h-7 text-xs font-mono text-zinc-400 hover:text-white hover:bg-zinc-900/80 px-2"
+                          className="h-7 rounded-full text-xs font-mono text-zinc-400 hover:text-white hover:bg-[rgba(255,255,255,0.06)] px-2.5 cursor-pointer"
                           title={w.is_paused ? "Resume monitoring" : "Pause monitoring"}
                         >
                           {w.is_paused ? (
@@ -233,7 +233,7 @@ export function TrackedWalletsList({
                           size="sm"
                           variant="ghost"
                           onClick={() => onRemoveWallet(w.id)}
-                          className="h-7 text-xs font-mono text-zinc-500 hover:text-rose-400 hover:bg-rose-950/30 px-2 ml-auto md:ml-0"
+                          className="h-7 rounded-full text-xs font-mono text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 px-2 ml-auto md:ml-0 cursor-pointer"
                           title="Remove wallet"
                           aria-label={`Remove wallet ${w.label || shortAddress(w.address)}`}
                         >
