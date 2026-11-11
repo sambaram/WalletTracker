@@ -43,7 +43,7 @@ export const PRICING_PLANS: PlanItem[] = [
     features: [
       "Up to 25 tracked wallets",
       "1-minute refresh interval",
-      "Telegram instant transaction alerts",
+      "Real-time WebSocket transaction alerts",
       "On-chain Solana payment settlement",
       "30-day activity history",
     ],

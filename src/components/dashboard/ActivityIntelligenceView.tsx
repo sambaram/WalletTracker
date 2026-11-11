@@ -1,16 +1,5 @@
 import React from "react";
-import {
-  Cpu,
-  ShieldCheck,
-  Zap,
-  Activity,
-  Layers,
-  FileSearch,
-  Search,
-  ArrowRight,
-  ExternalLink,
-  Info,
-} from "lucide-react";
+import { Cpu, ShieldCheck, Zap, Activity, FileSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { DashboardTab } from "./DashboardSidebar";
@@ -34,22 +23,22 @@ export function ActivityIntelligenceView({
   return (
     <div className="space-y-6">
       {/* Header Overview Card */}
-      <div className="rounded-xl border border-zinc-800/80 bg-[#09090b] shadow-2xl overflow-hidden p-6">
+      <div className="cadelyt-glass rounded-xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/80">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/70">
               <Cpu className="h-5 w-5 text-white" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-semibold tracking-tight text-white">
-                  Activity Intelligence & Forensics Engine
+                  Activity Intelligence &amp; Forensics Engine
                 </h2>
-                <Badge className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 font-mono text-[10px] tracking-wide py-0.5">
+                <Badge className="bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 font-mono text-[10px] tracking-wide py-0.5">
                   Real-time Enriched
                 </Badge>
               </div>
-              <p className="text-xs text-zinc-400 mt-0.5">
+              <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
                 Multi-pass Solana transaction analysis separating genuine wallet action from passive observation.
               </p>
             </div>
@@ -71,22 +60,23 @@ export function ActivityIntelligenceView({
         </div>
 
         {/* Intelligence Pillars Grid */}
-        <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4 pt-6 border-t border-zinc-800/80">
-          <div className="rounded-lg border border-zinc-800/60 bg-zinc-950/40 p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-mono text-zinc-400">
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
-              <span className="uppercase tracking-wider">OBSERVED-ONLY ISOLATION</span>
+        <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4 pt-6 border-t border-zinc-800/60">
+          <div className="cadelyt-glass-subtle cadelyt-glass-hover rounded-lg p-4 space-y-2">
+            <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
+              <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
+              <span className="uppercase tracking-[0.12em]">Observed-Only Isolation</span>
             </div>
             <p className="text-xs text-zinc-300 leading-relaxed">
               Third-party arbitrage, liquidations, and multi-hop DEX routings that mention a tracked
-              wallet are marked as <strong>Observed Only</strong> with <strong>0 SOL</strong> wallet fee.
+              wallet are marked as <strong className="text-white">Observed Only</strong> with{" "}
+              <strong className="text-white">0 SOL</strong> wallet fee.
             </p>
           </div>
 
-          <div className="rounded-lg border border-zinc-800/60 bg-zinc-950/40 p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-mono text-zinc-400">
-              <Zap className="h-4 w-4 text-amber-400" />
-              <span className="uppercase tracking-wider">MEV TIP VERIFICATION</span>
+          <div className="cadelyt-glass-subtle cadelyt-glass-hover rounded-lg p-4 space-y-2">
+            <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
+              <Zap className="h-4 w-4 text-amber-400 shrink-0" />
+              <span className="uppercase tracking-[0.12em]">MEV Tip Verification</span>
             </div>
             <p className="text-xs text-zinc-300 leading-relaxed">
               Jito and Helius bundles are decoded for tip transfers. Reverted transactions accurately
@@ -94,10 +84,10 @@ export function ActivityIntelligenceView({
             </p>
           </div>
 
-          <div className="rounded-lg border border-zinc-800/60 bg-zinc-950/40 p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-mono text-zinc-400">
-              <FileSearch className="h-4 w-4 text-sky-400" />
-              <span className="uppercase tracking-wider">SPL TOKEN BALANCE DELTAS</span>
+          <div className="cadelyt-glass-subtle cadelyt-glass-hover rounded-lg p-4 space-y-2">
+            <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
+              <FileSearch className="h-4 w-4 text-sky-400 shrink-0" />
+              <span className="uppercase tracking-[0.12em]">SPL Token Balance Deltas</span>
             </div>
             <p className="text-xs text-zinc-300 leading-relaxed">
               Net balance changes are computed from pre- and post-token balances across all mints,
@@ -108,12 +98,12 @@ export function ActivityIntelligenceView({
       </div>
 
       {/* 10 Forensics Sections Reference Card */}
-      <div className="rounded-xl border border-zinc-800/80 bg-[#09090b] shadow-2xl overflow-hidden p-6">
-        <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-400 font-semibold mb-4">
+      <div className="cadelyt-glass rounded-xl p-5 sm:p-6">
+        <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 font-semibold mb-2">
           Integrated Forensics Drawer Architecture
         </h3>
         <p className="text-xs text-zinc-400 mb-6 leading-relaxed">
-          Clicking <strong>Inspect</strong> on any transaction in the Live Activity table reveals the complete 10-section forensic audit:
+          Clicking <strong className="text-zinc-200">Inspect</strong> on any transaction in the Live Activity table reveals the complete 10-section forensic audit:
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs font-mono">
@@ -131,11 +121,13 @@ export function ActivityIntelligenceView({
           ].map((item) => (
             <div
               key={item.num}
-              className="p-3 rounded-lg border border-zinc-800/60 bg-zinc-950/40 space-y-1"
+              className="cadelyt-glass-subtle cadelyt-glass-hover p-3.5 rounded-lg space-y-1.5"
             >
-              <div className="text-[10px] text-zinc-500 font-bold">{item.num}</div>
-              <div className="text-white font-medium text-xs truncate">{item.title}</div>
-              <div className="text-[11px] text-zinc-400 leading-tight">{item.desc}</div>
+              <div className="inline-flex items-center justify-center rounded border border-zinc-800/80 bg-zinc-900/70 px-1.5 py-0.5 text-[10px] text-zinc-400 font-semibold tabular-nums">
+                {item.num}
+              </div>
+              <div className="text-white font-medium text-xs leading-snug">{item.title}</div>
+              <div className="text-[11px] text-zinc-400 leading-snug">{item.desc}</div>
             </div>
           ))}
         </div>

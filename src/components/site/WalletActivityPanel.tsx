@@ -225,9 +225,9 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
   });
 
   return (
-    <section className="rounded-xl border border-zinc-800/80 bg-[#09090b] shadow-2xl overflow-hidden mt-6">
+    <section className="cadelyt-glass rounded-xl overflow-hidden max-w-full mt-6">
       {/* Panel Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/80 px-6 py-4 bg-zinc-950/40">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/60 px-5 sm:px-6 py-4 bg-zinc-950/35">
         <div className="min-w-0">
           <div className="flex items-center gap-2.5">
             <h2 className="text-sm font-semibold tracking-tight text-white">Recent activity</h2>
@@ -288,7 +288,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
 
       {/* Search and Filters Bar (rendered when activity is loaded) */}
       {!activity.isLoading && !activity.isError && allRows.length > 0 && (
-        <div className="border-b border-zinc-800/80 px-6 py-2.5 bg-zinc-950/20 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="border-b border-zinc-800/60 px-5 sm:px-6 py-2.5 bg-zinc-950/25 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 flex-1 max-w-sm">
             <Search className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
             <input
@@ -308,9 +308,9 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Type filter */}
-            <div className="flex items-center bg-zinc-900/90 rounded border border-zinc-800 p-0.5 text-[11px] font-mono">
+            <div className="flex flex-wrap items-center bg-zinc-900/90 rounded border border-zinc-800 p-0.5 text-[11px] font-mono">
               <button
                 onClick={() => setTypeFilter("all")}
                 className={cn(
@@ -350,11 +350,11 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
             </div>
 
             {/* Status filter */}
-            <div className="flex items-center bg-zinc-900/90 rounded border border-zinc-800 p-0.5 text-[11px] font-mono">
+            <div className="flex flex-wrap items-center bg-zinc-900/90 rounded border border-zinc-800 p-0.5 text-[11px] font-mono">
               <button
                 onClick={() => setStatusFilter("all")}
                 className={cn(
-                  "px-2 py-0.5 rounded transition-colors",
+                  "px-2 py-0.5 rounded transition-colors whitespace-nowrap",
                   statusFilter === "all" ? "bg-zinc-800 text-white font-medium" : "text-zinc-400 hover:text-zinc-200",
                 )}
               >
@@ -363,7 +363,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
               <button
                 onClick={() => setStatusFilter("success")}
                 className={cn(
-                  "px-2 py-0.5 rounded transition-colors",
+                  "px-2 py-0.5 rounded transition-colors whitespace-nowrap",
                   statusFilter === "success" ? "bg-emerald-500/20 text-emerald-400 font-medium" : "text-zinc-400 hover:text-zinc-200",
                 )}
               >
@@ -372,7 +372,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
               <button
                 onClick={() => setStatusFilter("failed")}
                 className={cn(
-                  "px-2 py-0.5 rounded transition-colors",
+                  "px-2 py-0.5 rounded transition-colors whitespace-nowrap",
                   statusFilter === "failed" ? "bg-rose-500/20 text-rose-400 font-medium" : "text-zinc-400 hover:text-zinc-200",
                 )}
               >
@@ -391,7 +391,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
           <Skeleton className="h-10 bg-zinc-900/80 border border-zinc-800/40" />
         </div>
       ) : activity.isError ? (
-        <div className="p-8 text-center bg-zinc-950/40">
+        <div className="p-8 text-center bg-zinc-950/30">
           <p className="text-sm text-destructive font-mono">
             {activity.error instanceof Error ? activity.error.message : "Could not load activity."}
           </p>
@@ -417,9 +417,9 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
         </div>
       ) : (
         <>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 bg-zinc-950/60 border-b border-zinc-800/80">
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-sm tabular-nums">
+              <thead className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400 bg-zinc-950/50 border-b border-zinc-800/60">
                 <tr>
                   <th scope="col" className="w-8 px-3 py-2.5 text-center"></th>
                   <th scope="col" className="px-4 py-2.5 text-left font-normal">
@@ -491,13 +491,13 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                               <ChevronRight className="h-3.5 w-3.5 mx-auto text-zinc-600 hover:text-zinc-300" />
                             ))}
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2">
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <div className="flex items-center gap-2 whitespace-nowrap">
                             <span className="font-mono text-xs font-medium text-white hover:text-zinc-200">
                               {shortAddress(row.signature, 8)}
                             </span>
                             {row.token_deltas.length > 0 && (
-                              <span className="text-[11px] font-mono text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800">
+                              <span className="text-[11px] font-mono text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 whitespace-nowrap shrink-0">
                                 ({row.token_deltas.length} token delta
                                 {row.token_deltas.length === 1 ? "" : "s"})
                               </span>
@@ -566,7 +566,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
 
                       {/* Expanded Diagnostic Row (Inline Detail) */}
                       {isExpanded && (
-                        <tr className="border-b border-zinc-800/80 bg-zinc-950/80 last:border-0">
+                        <tr className="border-b border-zinc-800/60 bg-zinc-950/65 backdrop-blur-md last:border-0">
                           <td colSpan={7} className="px-6 py-4">
                             <div className="space-y-3.5 text-xs">
                               {row.involvement === "OBSERVED_ONLY" && (
@@ -789,7 +789,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
           </div>
 
           {activity.data?.ok && activity.data.truncated && (
-            <p className="border-t border-zinc-800/80 px-6 py-2.5 text-xs font-mono text-zinc-500 bg-zinc-950/20">
+            <p className="border-t border-zinc-800/60 px-5 sm:px-6 py-2.5 text-xs font-mono text-zinc-500 bg-zinc-950/25">
               Showing the most recent transactions only.
             </p>
           )}

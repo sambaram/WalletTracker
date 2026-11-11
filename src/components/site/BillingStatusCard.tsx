@@ -131,8 +131,8 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
   };
 
   return (
-    <section className="rounded-xl border border-zinc-800/80 bg-[#09090b] shadow-2xl overflow-hidden mt-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/80 px-6 py-4 bg-zinc-950/40">
+    <section className="cadelyt-glass rounded-xl overflow-hidden mt-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/60 px-5 sm:px-6 py-4 bg-zinc-950/35">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/80">
             <CreditCard className="h-4 w-4 text-zinc-300" />
@@ -190,7 +190,7 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
                 <Skeleton className="h-4 w-36 bg-zinc-900" />
               </div>
             ) : entitlement?.isActivePro ? (
-              <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-4 space-y-2.5 text-xs">
+              <div className="cadelyt-glass-subtle rounded-lg p-4 space-y-2.5 text-xs">
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Plan Tier</span>
                   <span className="font-semibold text-white font-mono">Pro Pilot</span>
@@ -215,7 +215,7 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
                 </div>
               </div>
             ) : (
-              <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-4 space-y-2.5 text-xs">
+              <div className="cadelyt-glass-subtle rounded-lg p-4 space-y-2.5 text-xs">
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Current Tier</span>
                   <span className="font-medium text-zinc-200 font-mono">Free Tier</span>
@@ -225,8 +225,8 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
                   <span className="font-medium text-zinc-200 font-mono">3 tracked wallets</span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-zinc-400">Telegram Alerts</span>
-                  <span className="font-medium text-zinc-200">Standard notifications</span>
+                  <span className="text-zinc-400">Live Stream</span>
+                  <span className="font-medium text-zinc-200">Real-time dashboard</span>
                 </div>
               </div>
             )}
@@ -241,7 +241,7 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
           </div>
 
           {/* Pro Pilot Activation / Extension Box */}
-          <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-5 flex flex-col justify-between">
+          <div className="cadelyt-glass-subtle rounded-xl p-5 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between">
                 <h3 className="font-medium text-white flex items-center gap-1.5 text-xs uppercase font-mono tracking-wider">
@@ -252,13 +252,13 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
               </div>
 
               <p className="mt-2 text-xs text-zinc-400 leading-relaxed">
-                Upgrade to 25 monitored wallets and priority Telegram alert fanout. Fixed rate pilot:{" "}
+                Upgrade to 25 monitored wallets and extended live activity throughput. Fixed rate pilot:{" "}
                 <strong className="text-white font-mono">0.05 SOL</strong> for 30 days.
               </p>
 
               {/* Active Invoice Details */}
               {activeInvoice ? (
-                <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-900/80 p-4 space-y-3">
+                <div className="mt-4 cadelyt-glass-subtle rounded-lg p-4 space-y-3">
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-zinc-400">Amount Required:</span>
                     <span className="font-mono font-semibold text-white">

@@ -8,7 +8,6 @@ import { addWallet, removeWallet, updateWallet } from "@/lib/wallets.functions";
 import { getUserEntitlement } from "@/lib/billing.functions";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { WalletActivityPanel } from "@/components/site/WalletActivityPanel";
-import { TelegramSettingsCard } from "@/components/site/TelegramSettingsCard";
 import { BillingStatusCard } from "@/components/site/BillingStatusCard";
 import { DashboardSidebar, type DashboardTab } from "@/components/dashboard/DashboardSidebar";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
@@ -73,7 +72,7 @@ function Dashboard() {
         return 3;
       }
       const { data } = await supabase.rpc("user_wallet_limit", { _user: userId });
-      return data ?? 3;
+      return typeof data === "number" && Number.isFinite(data) && data > 0 ? data : 3;
     },
   });
 
@@ -139,7 +138,7 @@ function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white flex flex-col md:flex-row antialiased selection:bg-zinc-800 selection:text-white">
+    <div className="min-h-screen cadelyt-backdrop text-white flex flex-col md:flex-row antialiased selection:bg-zinc-800 selection:text-white">
       {/* Desktop Persistent Sidebar */}
       <div className="hidden md:block w-64 shrink-0">
         <DashboardSidebar
@@ -157,7 +156,10 @@ function Dashboard() {
 
       {/* Mobile Drawer Navigation (Sheet) */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" className="p-0 w-72 bg-[#09090b] border-r border-zinc-800/80">
+        <SheetContent
+          side="left"
+          className="p-0 w-72 bg-[#070709]/95 backdrop-blur-2xl border-r border-zinc-800/70"
+        >
           <DashboardSidebar
             activeTab={activeTab}
             onTabChange={setActiveTab}
@@ -222,12 +224,12 @@ function Dashboard() {
               {selectedWallet && (
                 <div className="pt-2">
                   <div className="flex items-center justify-between mb-3 px-1">
-                    <span className="text-xs font-mono uppercase tracking-wider text-zinc-400 font-medium">
-                      ACTIVE STREAM // {selectedWallet.label || "TARGET"}
+                    <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 font-medium">
+                      Active Stream // {selectedWallet.label || "Target"}
                     </span>
                     <button
                       onClick={() => setActiveTab("activity")}
-                      className="text-xs font-mono text-zinc-400 hover:text-white underline underline-offset-4"
+                      className="text-xs font-mono text-zinc-400 hover:text-white underline underline-offset-4 transition-colors"
                     >
                       Focus Full Screen
                     </button>
@@ -241,18 +243,20 @@ function Dashboard() {
             </div>
           )}
 
-          {/* TAB 3: LIVE ACTIVITY ENGINE (CENTERPIECE) */}
+          {/* TAB 3: LIVE ACTIVITY ENGINE */}
           {activeTab === "activity" && (
             <div className="space-y-4">
               {wallets.length === 0 ? (
-                <div className="rounded-xl border border-zinc-800/80 bg-[#09090b] p-12 text-center space-y-4 shadow-2xl">
-                  <h3 className="text-base font-semibold text-white">No Monitored Wallets</h3>
-                  <p className="text-xs text-zinc-400 max-w-md mx-auto">
-                    To start streaming live Solana transactions and Activity Intelligence, add a wallet to your watchlist.
+                <div className="cadelyt-glass rounded-xl p-10 sm:p-12 text-center space-y-4">
+                  <h3 className="text-base font-semibold text-white tracking-tight">
+                    No Monitored Wallets
+                  </h3>
+                  <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
+                    Add a Solana address to start streaming live transactions and Activity Intelligence.
                   </p>
                   <button
                     onClick={() => setActiveTab("wallets")}
-                    className="inline-flex items-center justify-center h-8 px-4 text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 rounded-md transition-colors"
+                    className="inline-flex items-center justify-center h-9 px-4 text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg transition-colors"
                   >
                     Track a Wallet
                   </button>
@@ -260,17 +264,19 @@ function Dashboard() {
               ) : selectedWallet ? (
                 <div className="space-y-4">
                   {wallets.length > 1 && (
-                    <div className="flex items-center justify-between bg-zinc-950/60 border border-zinc-800/80 rounded-lg p-2.5 px-4 text-xs font-mono">
-                      <span className="text-zinc-400">STREAMING TARGET:</span>
-                      <div className="flex items-center gap-2">
+                    <div className="cadelyt-glass-subtle flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-2.5 text-xs font-mono">
+                      <span className="text-[11px] uppercase tracking-[0.14em] text-zinc-400">
+                        Streaming Target
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {wallets.map((w) => (
                           <button
                             key={w.id}
                             onClick={() => setSelectedWalletId(w.id)}
-                            className={`px-2 py-1 rounded text-xs transition-colors ${
+                            className={`px-2.5 py-1 rounded-md text-xs transition-colors ${
                               selectedWallet.id === w.id
-                                ? "bg-primary text-primary-foreground font-medium"
-                                : "text-zinc-400 hover:text-white bg-zinc-900 border border-zinc-800"
+                                ? "bg-primary text-primary-foreground font-medium shadow-sm"
+                                : "text-zinc-400 hover:text-white bg-zinc-900/70 border border-zinc-800/80"
                             }`}
                           >
                             {w.label || w.address.slice(0, 6)}
@@ -299,21 +305,14 @@ function Dashboard() {
             />
           )}
 
-          {/* TAB 5: TELEGRAM ALERTS */}
-          {activeTab === "alerts" && (
-            <div className="space-y-4">
-              <TelegramSettingsCard />
-            </div>
-          )}
-
-          {/* TAB 6: BILLING & QUOTA */}
+          {/* TAB 5: BILLING & QUOTA */}
           {activeTab === "billing" && (
             <div className="space-y-4">
               <BillingStatusCard />
             </div>
           )}
 
-          {/* TAB 7: SETTINGS */}
+          {/* TAB 6: SETTINGS */}
           {activeTab === "settings" && (
             <div className="space-y-4">
               <DashboardSettingsView

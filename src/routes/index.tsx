@@ -23,7 +23,7 @@ export const Route = createFileRoute("/")({
 const capabilities = [
   ["Wallet tracking", "Add any public Solana address, label it, tag it, and keep a clean watchlist."],
   ["Smart money analytics", "Sample-size aware metrics with a transparent, documented methodology."],
-  ["Transaction alerts", "In-app notifications for new qualifying activity, with optional Telegram."],
+  ["Live activity alerts", "Real-time notifications and streaming telemetry for qualifying on-chain activity."],
   ["Token intelligence", "See which tokens a wallet touches, classified from token-flow evidence."],
   ["Historical activity", "Browse prior transactions with explorer links and classification confidence."],
 ];
@@ -32,7 +32,7 @@ const steps = [
   ["Add a wallet", "Paste a public address. No keys, no seed phrases — ever."],
   ["Monitor activity", "A monitoring checkpoint is set so only new activity counts."],
   ["Investigate evidence", "Inspect swaps, transfers and tokens with confidence labels."],
-  ["Receive alerts", "Get notified in-app, and optionally on Telegram."],
+  ["Stream live updates", "Monitor real-time wallet moves directly inside the CADELYT terminal."],
 ];
 
 function Home() {

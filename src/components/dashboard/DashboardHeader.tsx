@@ -1,8 +1,7 @@
 import React from "react";
 import { Link } from "@tanstack/react-router";
-import { Menu, Plus, Activity, ChevronRight, Layers, ArrowRight } from "lucide-react";
+import { Menu, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { shortAddress } from "@/lib/solana";
 import type { DashboardTab } from "./DashboardSidebar";
 
@@ -23,66 +22,73 @@ export function DashboardHeader({
   selectedWalletId,
   onSelectWallet,
   onOpenMobileMenu,
-  onQuickAddWallet,
 }: DashboardHeaderProps) {
-  const selectedWallet = wallets.find((w) => w.id === selectedWalletId);
-
-  const tabLabels: Record<DashboardTab, string> = {
-    overview: "Overview",
-    wallets: "Tracked Wallets",
-    activity: "Live Activity Stream",
-    intelligence: "Activity Intelligence",
-    alerts: "Telegram Notifications",
-    billing: "Billing & Subscription",
-    settings: "Terminal Settings",
+  const tabMeta: Record<DashboardTab, { title: string; subtitle: string }> = {
+    overview: { title: "Overview", subtitle: "Terminal command summary" },
+    wallets: { title: "Tracked Wallets", subtitle: "Solana watchlist & targets" },
+    activity: { title: "Live Activity Stream", subtitle: "Real-time QuickNode multiplex" },
+    intelligence: { title: "Activity Intelligence", subtitle: "Multi-pass forensic engine" },
+    billing: { title: "Billing & Subscription", subtitle: "Solana Pro Pilot entitlement" },
+    settings: { title: "Terminal Settings", subtitle: "Session & RPC telemetry" },
   };
 
+  const current = tabMeta[activeTab];
+
   return (
-    <header className="h-16 border-b border-zinc-800/80 bg-[#09090b]/90 backdrop-blur-md px-6 flex items-center justify-between sticky top-0 z-20">
+    <header className="h-16 border-b border-[rgba(255,255,255,0.07)] bg-[#060609]/80 backdrop-blur-xl px-4 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-20">
       {/* Mobile Menu & Breadcrumbs */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
         <Button
           size="icon"
           variant="ghost"
           onClick={onOpenMobileMenu}
-          className="md:hidden h-8 w-8 text-zinc-400 hover:text-white"
+          aria-label="Open navigation menu"
+          className="md:hidden h-8 w-8 text-zinc-300 hover:text-white hover:bg-[rgba(255,255,255,0.06)] shrink-0"
         >
           <Menu className="h-4 w-4" />
         </Button>
 
-        <Link to="/" className="md:hidden flex items-center">
+        <Link to="/" className="md:hidden flex items-center shrink-0">
           <img
             src="/logo-cadelyt.png"
             alt="CADELYT"
-            className="h-[18px] w-auto object-contain"
+            className="h-[16px] w-auto object-contain"
           />
         </Link>
 
-        <div className="flex items-center gap-2 text-xs font-mono">
-          <span className="text-zinc-500 uppercase tracking-wider hidden sm:inline">CADELYT</span>
-          <span className="text-zinc-600 hidden sm:inline">/</span>
-          <span className="text-white font-medium uppercase tracking-wider">
-            {tabLabels[activeTab]}
+        <div className="hidden md:flex flex-col min-w-0">
+          <div className="flex items-center gap-2 text-xs font-mono">
+            <span className="text-zinc-500 uppercase tracking-wider">Terminal</span>
+            <span className="text-zinc-700">/</span>
+            <span className="text-white font-semibold uppercase tracking-wider truncate">
+              {current.title}
+            </span>
+          </div>
+          <span className="text-[11px] text-zinc-400 truncate">
+            {current.subtitle}
           </span>
         </div>
+
+        <span className="md:hidden text-[11px] font-mono text-zinc-400 uppercase tracking-wider truncate border-l border-[rgba(255,255,255,0.1)] pl-2.5">
+          {current.title}
+        </span>
       </div>
 
       {/* Header Controls */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
         {/* Wallet Quick Switcher (when wallets exist) */}
         {wallets.length > 0 && (
-          <div className="hidden sm:flex items-center gap-2 bg-zinc-900/80 border border-zinc-800 rounded-lg px-2.5 py-1 text-xs font-mono">
-            <span className="text-zinc-500 text-[10px] uppercase tracking-wider">ACTIVE:</span>
+          <div className="hidden sm:flex items-center gap-2 cadelyt-glass-subtle rounded-lg px-2.5 py-1.5 text-xs font-mono">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" />
+            <span className="text-zinc-500 text-[10px] uppercase tracking-wider hidden lg:inline">Target:</span>
             <select
-              value={selectedWalletId ?? ""}
+              aria-label="Active target wallet"
+              value={selectedWalletId ?? wallets[0]?.id ?? ""}
               onChange={(e) => onSelectWallet(e.target.value ? e.target.value : null)}
-              className="bg-transparent text-zinc-200 text-xs focus:outline-none cursor-pointer pr-1"
+              className="bg-transparent text-zinc-100 text-xs focus:outline-none cursor-pointer pr-1 max-w-[190px]"
             >
-              <option value="" className="bg-zinc-900 text-zinc-400">
-                All Wallets ({wallets.length})
-              </option>
               {wallets.map((w) => (
-                <option key={w.id} value={w.id} className="bg-zinc-900 text-white">
+                <option key={w.id} value={w.id} className="bg-[#09090b] text-white">
                   {w.label ? `${w.label} (${shortAddress(w.address, 4)})` : shortAddress(w.address, 6)}
                 </option>
               ))}
@@ -91,7 +97,7 @@ export function DashboardHeader({
         )}
 
         {/* Network status pill */}
-        <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-zinc-800/80 bg-zinc-900/60 text-[11px] font-mono text-zinc-400">
+        <div className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full cadelyt-glass-subtle text-[11px] font-mono text-zinc-300">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
           <span>Solana Mainnet</span>
         </div>
@@ -101,10 +107,11 @@ export function DashboardHeader({
           <Button
             size="sm"
             onClick={() => onTabChange("wallets")}
-            className="h-8 bg-primary text-primary-foreground hover:bg-primary/90 font-medium text-xs px-3 press"
+            className="h-8 bg-primary text-primary-foreground hover:bg-primary/90 font-medium text-xs px-2.5 sm:px-3.5 rounded-lg press shadow-sm"
           >
-            <Plus className="mr-1 h-3.5 w-3.5" />
-            Add Wallet
+            <Plus className="sm:mr-1 h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Add Wallet</span>
+            <span className="sm:hidden">Track</span>
           </Button>
         )}
       </div>

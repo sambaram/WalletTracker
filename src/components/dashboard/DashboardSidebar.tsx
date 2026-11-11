@@ -2,19 +2,15 @@ import React from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Activity,
-  Bell,
   CreditCard,
   LayoutGrid,
   LogOut,
-  ShieldCheck,
   Wallet,
   Cpu,
   Settings,
   ChevronRight,
-  ExternalLink,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { shortAddress } from "@/lib/solana";
 
@@ -23,7 +19,6 @@ export type DashboardTab =
   | "wallets"
   | "activity"
   | "intelligence"
-  | "alerts"
   | "billing"
   | "settings";
 
@@ -68,7 +63,7 @@ export function DashboardSidebar({
       label: "Tracked Wallets",
       icon: Wallet,
       badge: (
-        <span className="font-mono text-[10px] tabular px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">
+        <span className="font-mono text-[10px] tabular px-1.5 py-0.5 rounded-md bg-[rgba(255,255,255,0.06)] border border-[rgba(255,255,255,0.07)] text-zinc-300">
           {walletCount}/{walletLimit}
         </span>
       ),
@@ -78,7 +73,7 @@ export function DashboardSidebar({
       label: "Live Activity",
       icon: Activity,
       badge: (
-        <span className="flex h-2 w-2 relative">
+        <span className="flex h-2 w-2 relative" title="Live network stream">
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
           <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
         </span>
@@ -90,16 +85,13 @@ export function DashboardSidebar({
       icon: Cpu,
     },
     {
-      id: "alerts",
-      label: "Telegram Alerts",
-      icon: Bell,
-    },
-    {
       id: "billing",
       label: "Billing & Quota",
       icon: CreditCard,
       badge: isPro ? (
-        <span className="text-[10px] font-mono uppercase text-emerald-400 font-medium">Pro</span>
+        <span className="text-[10px] font-mono uppercase text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded font-medium">
+          Pro
+        </span>
       ) : null,
     },
     {
@@ -117,45 +109,45 @@ export function DashboardSidebar({
   return (
     <aside
       className={cn(
-        "flex flex-col h-full bg-[#09090b] border-r border-zinc-800/80 text-zinc-300 select-none",
+        "flex flex-col h-full bg-[#060609]/90 backdrop-blur-xl border-r border-[rgba(255,255,255,0.07)] text-zinc-300 select-none",
         className,
       )}
     >
       {/* Brand Header */}
-      <div className="h-16 px-5 flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/40">
-        <Link to="/" className="flex items-center gap-2 group">
+      <div className="h-16 px-4 flex items-center justify-between gap-2 border-b border-[rgba(255,255,255,0.07)] bg-[rgba(255,255,255,0.015)]">
+        <Link to="/" className="flex items-center group focus:outline-none min-w-0 shrink">
           <img
             src="/logo-cadelyt.png"
             alt="CADELYT"
             className="h-[18px] w-auto object-contain brightness-100 group-hover:brightness-125 transition-all"
           />
-          <span className="text-[9px] font-mono tracking-widest text-zinc-500 uppercase">
-            v2.4
-          </span>
         </Link>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-          <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">Mainnet</span>
+          <span className="text-[10px] font-mono text-emerald-300 uppercase tracking-wider">Mainnet</span>
         </div>
       </div>
 
       {/* Selected Wallet Quick Context */}
       {selectedWallet && (
-        <div className="px-4 py-3 border-b border-zinc-800/60 bg-zinc-900/30">
-          <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400 mb-1">
-            <span className="uppercase tracking-wider">Active Wallet</span>
+        <div className="mx-3 mt-3 p-3 rounded-xl cadelyt-glass-subtle">
+          <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 mb-1.5">
+            <span className="uppercase tracking-wider flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/80" />
+              Active Target
+            </span>
             <button
               onClick={() => handleTabSelect("activity")}
-              className="text-zinc-400 hover:text-white flex items-center gap-0.5 transition-colors"
+              className="text-zinc-300 hover:text-white flex items-center gap-0.5 transition-colors cursor-pointer"
             >
               Stream <ChevronRight className="h-3 w-3" />
             </button>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-white truncate max-w-[130px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-white truncate">
               {selectedWallet.label || "Unlabeled"}
             </span>
-            <span className="text-[11px] font-mono text-zinc-400">
+            <span className="text-[11px] font-mono text-zinc-400 shrink-0">
               {shortAddress(selectedWallet.address, 4)}
             </span>
           </div>
@@ -163,9 +155,9 @@ export function DashboardSidebar({
       )}
 
       {/* Main Navigation */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        <div className="px-3 pb-2 text-[10px] font-mono uppercase tracking-widest text-zinc-500 font-medium">
-          Navigation
+      <nav aria-label="Dashboard Navigation" className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+        <div className="px-3 pb-2 text-[10px] font-mono uppercase tracking-[0.18em] text-zinc-500 font-medium">
+          Terminal
         </div>
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -175,17 +167,23 @@ export function DashboardSidebar({
               key={item.id}
               onClick={() => handleTabSelect(item.id)}
               className={cn(
-                "w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all text-left group",
+                "w-full relative flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400",
                 isActive
-                  ? "bg-zinc-800/90 text-white shadow-xs font-semibold"
-                  : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60",
+                  ? "bg-[rgba(255,255,255,0.08)] text-white border border-[rgba(255,255,255,0.1)] shadow-sm font-semibold"
+                  : "text-zinc-400 border border-transparent hover:text-zinc-100 hover:bg-[rgba(255,255,255,0.04)]",
               )}
             >
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-0.5 rounded-r-full bg-primary"
+                />
+              )}
               <div className="flex items-center gap-2.5">
                 <Icon
                   className={cn(
                     "h-4 w-4 transition-colors",
-                    isActive ? "text-white" : "text-zinc-500 group-hover:text-zinc-300",
+                    isActive ? "text-white" : "text-zinc-500 group-hover:text-zinc-200",
                   )}
                 />
                 <span>{item.label}</span>
@@ -197,27 +195,31 @@ export function DashboardSidebar({
       </nav>
 
       {/* System & Quota Callout */}
-      <div className="p-3 mx-3 mb-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 text-xs">
-        <div className="flex items-center justify-between text-[11px] text-zinc-400 font-mono mb-1.5">
-          <span>CAPACITY</span>
-          <span className="text-white font-medium">
+      <div className="p-3.5 mx-3 mb-3 rounded-xl cadelyt-glass-subtle text-xs">
+        <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono mb-2 uppercase tracking-wider">
+          <span>Watchlist Quota</span>
+          <span className="text-white font-semibold tabular">
             {walletCount} / {walletLimit}
           </span>
         </div>
-        <div className="w-full bg-zinc-800 h-1 rounded-full overflow-hidden mb-2">
+        <div className="w-full bg-[rgba(255,255,255,0.07)] h-1.5 rounded-full overflow-hidden mb-2.5">
           <div
             className={cn(
-              "h-full rounded-full transition-all",
-              walletCount >= walletLimit ? "bg-amber-400" : "bg-primary",
+              "h-full rounded-full transition-all duration-300",
+              walletCount >= walletLimit
+                ? "bg-amber-400"
+                : "bg-gradient-to-r from-emerald-400/90 to-cyan-400/90",
             )}
-            style={{ width: `${Math.min(100, (walletCount / walletLimit) * 100)}%` }}
+            style={{ width: `${Math.min(100, (walletCount / Math.max(1, walletLimit)) * 100)}%` }}
           />
         </div>
         <div className="flex items-center justify-between text-[10px] font-mono">
-          <span className="text-zinc-500">{isPro ? "PRO PILOT" : "FREE TIER"}</span>
+          <span className={isPro ? "text-emerald-400 font-medium" : "text-zinc-400"}>
+            {isPro ? "PRO PILOT · 25 MAX" : "FREE TIER · 3 MAX"}
+          </span>
           <button
             onClick={() => handleTabSelect("billing")}
-            className="text-zinc-400 hover:text-white underline underline-offset-2"
+            className="text-zinc-300 hover:text-white underline underline-offset-4 cursor-pointer"
           >
             {isPro ? "Extend" : "Upgrade"}
           </button>
@@ -225,14 +227,14 @@ export function DashboardSidebar({
       </div>
 
       {/* User Session & Logout */}
-      <div className="p-3 border-t border-zinc-800/80 bg-zinc-950/40">
-        <div className="flex items-center justify-between px-2 py-1.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="h-7 w-7 rounded-full bg-zinc-800 flex items-center justify-center text-[11px] font-mono font-medium text-zinc-200 shrink-0">
+      <div className="p-3 border-t border-[rgba(255,255,255,0.07)] bg-[rgba(255,255,255,0.015)]">
+        <div className="flex items-center justify-between px-2 py-1.5 rounded-lg">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="h-7 w-7 rounded-full bg-[rgba(255,255,255,0.08)] border border-[rgba(255,255,255,0.14)] flex items-center justify-center text-[11px] font-mono font-semibold text-white shrink-0">
               {userEmail ? userEmail.charAt(0).toUpperCase() : "U"}
             </div>
             <div className="min-w-0 flex flex-col">
-              <span className="text-xs font-medium text-zinc-200 truncate">
+              <span className="text-xs font-medium text-zinc-100 truncate">
                 {userEmail ? userEmail.split("@")[0] : "Authenticated"}
               </span>
               <span className="text-[10px] font-mono text-zinc-500 truncate">
@@ -244,8 +246,9 @@ export function DashboardSidebar({
             size="icon"
             variant="ghost"
             onClick={onSignOut}
-            className="h-7 w-7 text-zinc-400 hover:text-rose-400 hover:bg-zinc-900"
+            className="h-7 w-7 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10"
             title="Sign out"
+            aria-label="Sign out"
           >
             <LogOut className="h-3.5 w-3.5" />
           </Button>
