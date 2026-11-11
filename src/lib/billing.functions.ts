@@ -59,6 +59,18 @@ export interface UserEntitlement {
   isActivePro: boolean;
   currentPeriodEnd: string | null;
   billingEnabled?: boolean;
+  isProduction?: boolean;
+}
+
+/**
+ * Returns true only when executing inside a live production deployment runtime
+ * (`VERCEL_ENV === "production"`). Local development, Vite previews, Vercel preview
+ * branches, and unit tests cleanly evaluate to false.
+ */
+export function isProductionRuntime(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env["VERCEL_ENV"]?.trim().toLowerCase() === "production";
 }
 
 export interface BillingActionDb {
@@ -453,6 +465,7 @@ export const getUserEntitlement = createServerFn({ method: "GET" })
     const treasuryCheck = getValidatedBillingAddress();
     const entitlement = evaluateUserEntitlement(sub);
     entitlement.billingEnabled = treasuryCheck.ok;
+    entitlement.isProduction = isProductionRuntime();
     return {
       ok: true,
       entitlement,

@@ -19,7 +19,7 @@ export interface BillingStatusCardProps {
   isProduction?: boolean;
 }
 
-export function BillingStatusCard({ isProduction = false }: BillingStatusCardProps) {
+export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const qc = useQueryClient();
   const getEntitlement = useServerFn(getUserEntitlement);
   const createInvoice = useServerFn(createBillingInvoice);
@@ -70,6 +70,8 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
   });
 
   const entitlement = entitlementData?.ok ? entitlementData.entitlement : null;
+  const showModeSkeleton = isProduction === undefined && isLoading;
+  const resolvedIsProduction = isProduction ?? entitlement?.isProduction ?? false;
 
   async function handleCreateInvoice() {
     setIsGeneratingInvoice(true);
@@ -140,7 +142,9 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold tracking-tight text-white">Subscription &amp; Billing</h2>
-              {isProduction ? (
+              {showModeSkeleton ? (
+                <Skeleton className="h-5 w-16 rounded-full bg-[rgba(255,255,255,0.06)]" />
+              ) : resolvedIsProduction ? (
                 <Badge variant="outline" className="rounded-full border-emerald-400/30 bg-emerald-500/12 text-emerald-300 font-mono text-[10px] tracking-wide px-2.5 py-0.5">
                   Live mode
                 </Badge>
