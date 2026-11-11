@@ -23,6 +23,14 @@ import {
   type ActivityRow,
 } from "@/lib/activity.functions";
 import { explorerTxUrl, shortAddress } from "@/lib/solana";
+import {
+  describeSolDeltaSemantics,
+  formatClassificationLabel,
+  formatSignedLamportsToSol,
+  parseIntegerBigInt,
+  resolveSolDeltaLamports,
+  resolveTokenDeltaView,
+} from "@/lib/solana-format";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useLiveActivity, type LiveConnectionStatus } from "@/hooks/useLiveActivity";
@@ -36,13 +44,6 @@ function statusLabel(status: string) {
   if (status === "success") return { text: "Success", variant: "secondary" as const };
   if (status === "failed") return { text: "Failed", variant: "destructive" as const };
   return { text: "Unknown", variant: "outline" as const };
-}
-
-function classificationLabel(classification: string) {
-  if (classification === "transfer") return "Transfer";
-  if (classification === "swap") return "Swap";
-  if (classification === "other") return "Other";
-  return "Unclassified";
 }
 
 function formatTime(iso: string | null) {
@@ -188,6 +189,11 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
       if (!res.checkpoint_saved) {
         setNotice(CHECKPOINT_SAVE_FAILED_MESSAGE);
         toast.error(CHECKPOINT_SAVE_FAILED_MESSAGE);
+      } else if (res.backfill_incomplete) {
+        const message =
+          "Backfill incomplete — older transactions remain unsynced. The stored checkpoint was not advanced.";
+        setNotice(message);
+        toast.info(message);
       } else if (res.partial && (res.unavailable ?? 0) > 0) {
         setNotice(
           `Partial data: ${res.unavailable} transaction(s) could not be fully loaded from the RPC.`,
@@ -465,18 +471,29 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
               <tbody className="divide-y divide-white/[0.06]">
                 {filteredRows.map((row) => {
                   const status = statusLabel(row.status);
+                  const isUnknownRole = !row.involvement || row.involvement === "UNKNOWN";
+                  const tokenMetadataStatus =
+                    row.token_metadata_status ?? row.intelligence?.token_metadata_status ?? null;
                   const walletFee =
                     row.wallet_fee_lamports !== null && row.wallet_fee_lamports !== undefined
                       ? formatFee(row.wallet_fee_lamports)
-                      : row.involvement === "OBSERVED_ONLY" || row.is_fee_payer === false
-                        ? "0 SOL"
-                        : formatFee(row.fee_lamports);
+                      : isUnknownRole
+                        ? "—"
+                        : row.involvement === "OBSERVED_ONLY" || row.is_fee_payer === false
+                          ? "0 SOL"
+                          : formatFee(row.fee_lamports);
                   const isExpanded = expandedRowId === row.id;
+                  const solDeltaLamports = resolveSolDeltaLamports(row);
+                  const solDeltaRaw = parseIntegerBigInt(solDeltaLamports);
+                  const formattedSolDelta = formatSignedLamportsToSol(solDeltaLamports);
                   const hasDetails =
                     row.token_deltas.length > 0 ||
                     row.slot !== null ||
                     row.involvement === "OBSERVED_ONLY" ||
                     row.status === "failed" ||
+                    solDeltaLamports !== null ||
+                    tokenMetadataStatus === "unavailable" ||
+                    tokenMetadataStatus === "partial" ||
                     Boolean(row.mev_tip) ||
                     Boolean(row.failure_message) ||
                     Boolean(row.intelligence);
@@ -537,7 +554,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                         </td>
                         <td className="hidden px-3 py-3.5 text-xs text-zinc-300 md:table-cell">
                           <div className="font-medium text-zinc-200">
-                            {classificationLabel(row.classification)}
+                            {formatClassificationLabel(row.classification)}
                           </div>
                           {row.involvement === "OBSERVED_ONLY" && (
                             <div className="mt-1">
@@ -546,6 +563,16 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                 className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-mono font-normal py-0"
                               >
                                 Observed Only
+                              </Badge>
+                            </div>
+                          )}
+                          {row.involvement === "UNKNOWN" && (
+                            <div className="mt-1">
+                              <Badge
+                                variant="outline"
+                                className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-mono font-normal py-0"
+                              >
+                                Role Unknown
                               </Badge>
                             </div>
                           )}
@@ -585,9 +612,25 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                             <div className="space-y-3.5 text-xs">
                               {row.involvement === "OBSERVED_ONLY" && (
                                 <div className="rounded border border-zinc-800/80 bg-zinc-900/60 px-3.5 py-2.5 text-xs text-zinc-300">
-                                  Observed in transaction — no wallet action or balance impact.
+                                  {tokenMetadataStatus === "complete"
+                                    ? "Observed in transaction — no wallet action or balance impact."
+                                    : "Observed in transaction — no wallet action detected; balance impact was not fully verified."}
                                 </div>
                               )}
+                              {row.involvement === "UNKNOWN" && (
+                                <div className="rounded border border-zinc-800/80 bg-zinc-900/60 px-3.5 py-2.5 text-xs text-zinc-300">
+                                  Wallet role unavailable — transaction metadata could not be resolved.
+                                </div>
+                              )}
+                              {row.token_deltas.length === 0 &&
+                                (tokenMetadataStatus === "unavailable" ||
+                                  tokenMetadataStatus === "partial") && (
+                                  <div className="rounded border border-amber-500/25 bg-amber-950/15 px-3.5 py-2.5 text-xs text-amber-200">
+                                    {tokenMetadataStatus === "unavailable"
+                                      ? "Token balance metadata unavailable for this transaction."
+                                      : "Token balance metadata incomplete — some token accounts could not be attributed to this wallet."}
+                                  </div>
+                                )}
 
                               <div className="grid grid-cols-2 gap-4 border-b border-zinc-800/60 pb-3 md:grid-cols-4">
                                 <div>
@@ -600,10 +643,31 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                 </div>
                                 <div>
                                   <span className="text-zinc-500 font-mono uppercase text-[10px] tracking-wider block">
-                                    Classification
+                                    Operation Category
                                   </span>
-                                  <p className="text-zinc-200 mt-0.5 capitalize">
-                                    {row.classification || "unclassified"}
+                                  <p className="text-zinc-200 mt-0.5">
+                                    {formatClassificationLabel(row.classification)}
+                                    {row.status === "failed" ? " (Attempted / Failed)" : ""}
+                                  </p>
+                                </div>
+                                <div>
+                                  <span className="text-zinc-500 font-mono uppercase text-[10px] tracking-wider block">
+                                    Native SOL Delta
+                                  </span>
+                                  <p
+                                    className={cn(
+                                      "font-mono mt-0.5 font-medium tabular-nums break-all",
+                                      solDeltaRaw !== null && solDeltaRaw > 0n && "text-emerald-400",
+                                      solDeltaRaw !== null && solDeltaRaw < 0n && "text-rose-400",
+                                      (solDeltaRaw === null || solDeltaRaw === 0n) && "text-zinc-300",
+                                    )}
+                                  >
+                                    {formattedSolDelta ?? "Unavailable"}
+                                  </p>
+                                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                                    {solDeltaLamports === null
+                                      ? "Raw pre/post balance metadata unavailable for this record."
+                                      : describeSolDeltaSemantics(row)}
                                   </p>
                                 </div>
                                 <div>
@@ -611,11 +675,31 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                     Fee Details
                                   </span>
                                   <div className="font-mono mt-0.5 space-y-0.5 text-xs text-zinc-200">
-                                    {row.is_fee_payer === false ||
-                                    row.involvement === "OBSERVED_ONLY" ||
-                                    (row.wallet_fee_lamports === 0 &&
-                                      row.transaction_fee_lamports &&
-                                      row.transaction_fee_lamports > 0) ? (
+                                    {row.wallet_fee_lamports !== null &&
+                                    row.wallet_fee_lamports !== undefined ? (
+                                      <>
+                                        <p>
+                                          Tracked Wallet Fee: {formatFee(row.wallet_fee_lamports)}
+                                        </p>
+                                        <p className="text-zinc-500 text-[11px]">
+                                          Transaction Network Fee:{" "}
+                                          {formatFee(
+                                            row.transaction_fee_lamports ?? row.fee_lamports,
+                                          )}
+                                        </p>
+                                      </>
+                                    ) : isUnknownRole ? (
+                                      <>
+                                        <p>Tracked Wallet Fee: —</p>
+                                        <p className="text-zinc-500 text-[11px]">
+                                          Transaction Network Fee:{" "}
+                                          {formatFee(
+                                            row.transaction_fee_lamports ?? row.fee_lamports,
+                                          )}
+                                        </p>
+                                      </>
+                                    ) : row.is_fee_payer === false ||
+                                      row.involvement === "OBSERVED_ONLY" ? (
                                       <>
                                         <p>Tracked Wallet Fee: 0 SOL</p>
                                         <p className="text-zinc-500 text-[11px]">
@@ -737,7 +821,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                   <h4 className="font-medium text-white mb-2 text-xs font-mono uppercase tracking-wider">
                                     Token Balance Deltas (Net)
                                   </h4>
-                                  <div className="rounded-xl border border-white/[0.09] bg-black/45 overflow-hidden">
+                                  <div className="rounded-xl border border-white/[0.09] bg-black/45 overflow-x-auto">
                                     <table className="w-full text-xs">
                                       <thead className="bg-[rgba(255,255,255,0.03)] text-zinc-400 text-[10px] font-mono uppercase tracking-wider border-b border-white/[0.07]">
                                         <tr>
@@ -754,15 +838,8 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                       </thead>
                                       <tbody className="divide-y divide-zinc-800/40">
                                         {row.token_deltas.map((delta, idx) => {
-                                          const isPositive =
-                                            delta.uiAmountDelta !== null
-                                              ? delta.uiAmountDelta > 0
-                                              : !delta.amountDelta.startsWith("-") &&
-                                                delta.amountDelta !== "0";
-                                          const isNegative =
-                                            delta.uiAmountDelta !== null
-                                              ? delta.uiAmountDelta < 0
-                                              : delta.amountDelta.startsWith("-");
+                                          const { formatted, isPositive, isNegative } =
+                                            resolveTokenDeltaView(delta);
                                           return (
                                             <tr key={idx} className="hover:bg-zinc-900/40">
                                               <td className="px-3 py-2 font-mono text-[11px] text-zinc-300">
@@ -776,9 +853,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                                   !isPositive && !isNegative && "text-zinc-400",
                                                 )}
                                               >
-                                                {delta.uiAmountDelta !== null
-                                                  ? `${delta.uiAmountDelta > 0 ? "+" : ""}${delta.uiAmountDelta}`
-                                                  : `${isPositive ? "+" : ""}${delta.amountDelta}`}
+                                                {formatted}
                                               </td>
                                               <td className="tabular px-3 py-2 text-right text-zinc-500 font-mono">
                                                 {delta.decimals}

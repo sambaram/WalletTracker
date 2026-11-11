@@ -15,6 +15,14 @@
  */
 
 import type { RawTransaction, SignatureInfo } from "./solana-rpc.server";
+import {
+  formatSignedLamportsToSol,
+  formatTokenRawDelta,
+  parseIntegerBigInt,
+  rawBigIntToSafeNumber,
+} from "./solana-format";
+
+export { formatSignedLamportsToSol, formatTokenRawDelta };
 
 export type ActivityStatus = "success" | "failed" | "unknown";
 export type ActivityClassification = "swap" | "transfer" | "other" | "unknown";
@@ -33,15 +41,29 @@ export type WalletInvolvementType =
   | "SIGNER_FEE_PAYER"
   | "SIGNER_NON_PAYER"
   | "WRITABLE_TARGET"
-  | "THIRD_PARTY";
+  | "THIRD_PARTY"
+  /** Role could not be established because transaction metadata is unavailable. */
+  | "UNKNOWN";
+
+/**
+ * Availability of the token-balance snapshots used for a row.
+ *  - complete:    both RPC snapshots were present and every wallet account was attributable.
+ *  - partial:     both snapshots were present, but at least one wallet account could not
+ *                 be valued (missing ownership, malformed amount, contradictory metadata).
+ *  - unavailable: at least one snapshot was missing (null/undefined); no delta can be proven.
+ */
+export type TokenMetadataStatus = "complete" | "partial" | "unavailable";
 
 export type WalletInvolvement = {
   is_signer: boolean;
   is_fee_payer: boolean;
   is_writable: boolean;
+  /** Raw signed native SOL balance delta in lamports (as integer string, excludes network fee for fee payer). Null when balance metadata is unavailable. */
+  sol_delta_lamports?: string | null;
   has_sol_balance_change: boolean;
   has_token_balance_change: boolean;
-  wallet_fee_lamports: number;
+  /** Null when the wallet is the fee payer but the network fee is unavailable. */
+  wallet_fee_lamports: number | null;
   transaction_fee_lamports: number | null;
   involvement: WalletInvolvementType;
 };
@@ -69,11 +91,15 @@ export type ActivityIntelligence = {
   is_signer: boolean;
   is_fee_payer: boolean;
   is_writable: boolean;
+  sol_delta_lamports?: string | null;
   has_sol_balance_change: boolean;
   has_token_balance_change: boolean;
-  wallet_fee_lamports: number;
+  /** Null when the wallet is the fee payer but the network fee is unavailable. */
+  wallet_fee_lamports: number | null;
   transaction_fee_lamports: number | null;
   involvement: WalletInvolvementType;
+  /** Token-balance snapshot availability. Absent on historical rows written before this field existed. */
+  token_metadata_status?: TokenMetadataStatus;
   wallet: WalletInvolvement;
   mev_tip: MevTip | null;
   failure: FailureIntelligence | null;
@@ -87,6 +113,7 @@ export type NormalizedActivity = {
   fee_lamports: number | null;
   classification: ActivityClassification;
   token_deltas: TokenDelta[];
+  token_metadata_status: TokenMetadataStatus;
   intelligence: ActivityIntelligence;
 };
 
@@ -231,41 +258,23 @@ function statusFromErr(err: unknown): ActivityStatus {
   return "failed";
 }
 
-function toBigInt(value: string): bigint | null {
-  try {
-    return BigInt(value);
-  } catch {
-    return null;
-  }
+/**
+ * Token account raw amounts are unsigned u64 integers. Malformed, negative, or
+ * unsafe values are rejected instead of being folded into a balance delta.
+ */
+function toTokenRawAmount(value: string): bigint | null {
+  const parsed = parseIntegerBigInt(value);
+  if (parsed === null || parsed < 0n) return null;
+  return parsed;
 }
 
 /**
  * Converts a raw BigInt delta to a floating-point ui amount using exact decimal arithmetic,
  * avoiding IEEE-754 precision artifacts.
- * Returns null if the amount exceeds safe integer bounds or decimals is invalid.
+ * Returns null if the quantity cannot be represented without floating-point precision loss or decimals are invalid.
  */
 export function rawToUiAmount(raw: bigint, decimals: number): number | null {
-  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18) return null;
-
-  const isNegative = raw < 0n;
-  const abs = isNegative ? -raw : raw;
-  const divisor = 10n ** BigInt(decimals);
-  const integerPart = abs / divisor;
-  const fractionalPart = abs % divisor;
-
-  if (integerPart > BigInt(Number.MAX_SAFE_INTEGER)) {
-    return null;
-  }
-
-  let fracStr = fractionalPart.toString().padStart(decimals, "0");
-  fracStr = fracStr.replace(/0+$/, "");
-
-  const str = fracStr.length > 0
-    ? `${isNegative ? "-" : ""}${integerPart.toString()}.${fracStr}`
-    : `${isNegative ? "-" : ""}${integerPart.toString()}`;
-
-  const num = Number(str);
-  return Number.isFinite(num) ? num : null;
+  return rawBigIntToSafeNumber(raw, decimals);
 }
 
 export function getAccountKey(
@@ -281,47 +290,85 @@ export function getAccountKey(
   return null;
 }
 
-function isAccountOwnedByWallet(
-  entry: { accountIndex: number; owner?: string | undefined } | undefined,
+type TokenBalanceEntry = NonNullable<
+  NonNullable<RawTransaction["meta"]>["preTokenBalances"]
+>[number];
+
+type TokenOwnership = "owned" | "not_owned" | "unknown";
+
+/**
+ * Resolves whether a token-account snapshot entry belongs to the tracked wallet.
+ *
+ * Missing owner metadata is NOT proof of a zero balance: it yields "unknown"
+ * unless the transaction account key itself resolves to the wallet (a positive
+ * signal only — a token account's accountIndex normally points at the token
+ * account, not its owner).
+ */
+function resolveTokenOwnership(
+  entry: TokenBalanceEntry | undefined,
   walletAddress: string,
   accountKeys?: (string | { pubkey: string })[] | null,
-): boolean {
-  if (!entry) return false;
-  if (entry.owner && entry.owner === walletAddress) return true;
+): TokenOwnership {
+  if (!entry) return "not_owned";
+  if (typeof entry.owner === "string" && entry.owner.length > 0) {
+    return entry.owner === walletAddress ? "owned" : "not_owned";
+  }
   const pubkey = getAccountKey(accountKeys, entry.accountIndex);
-  if (pubkey && pubkey === walletAddress) return true;
+  if (pubkey === walletAddress) return "owned";
+  return "unknown";
+}
+
+function hasDuplicateAccountIndex(entries: readonly TokenBalanceEntry[]): boolean {
+  const seen = new Set<number>();
+  for (const entry of entries) {
+    if (seen.has(entry.accountIndex)) return true;
+    seen.add(entry.accountIndex);
+  }
   return false;
 }
 
 /**
- * Computes net token balance changes for a tracked wallet, grouped by token mint.
+ * Computes net token balance changes AND reports snapshot availability.
+ *
+ * An entire snapshot that is null/undefined is UNAVAILABLE and is never
+ * treated as an empty array. Only a present (possibly empty) pair of
+ * snapshots permits the per-account "absent entry means zero" inference that
+ * supports token-account creation and closure.
  */
-export function computeTokenDeltas(
+export function computeTokenDeltasDetailed(
   meta: RawTransaction["meta"],
   walletAddress?: string | null,
   accountKeys?: (string | { pubkey: string })[] | null,
-): TokenDelta[] {
-  if (!meta) return [];
-  const pre = meta.preTokenBalances ?? [];
-  const post = meta.postTokenBalances ?? [];
-  if (pre.length === 0 && post.length === 0) return [];
+): { deltas: TokenDelta[]; status: TokenMetadataStatus } {
+  if (!meta) return { deltas: [], status: "unavailable" };
+
+  const preKnown = Array.isArray(meta.preTokenBalances);
+  const postKnown = Array.isArray(meta.postTokenBalances);
+  if (!preKnown || !postKnown) return { deltas: [], status: "unavailable" };
+
+  const pre = (meta.preTokenBalances ?? []) as TokenBalanceEntry[];
+  const post = (meta.postTokenBalances ?? []) as TokenBalanceEntry[];
+  if (pre.length === 0 && post.length === 0) {
+    return { deltas: [], status: "complete" };
+  }
+
+  let partial = hasDuplicateAccountIndex(pre) || hasDuplicateAccountIndex(post);
 
   // Group balances by accountIndex
   const accountIndices = new Set<number>();
   for (const b of pre) accountIndices.add(b.accountIndex);
   for (const b of post) accountIndices.add(b.accountIndex);
 
-  const preByAccount = new Map<number, (typeof pre)[number]>();
+  const preByAccount = new Map<number, TokenBalanceEntry>();
   for (const b of pre) preByAccount.set(b.accountIndex, b);
 
-  const postByAccount = new Map<number, (typeof post)[number]>();
+  const postByAccount = new Map<number, TokenBalanceEntry>();
   for (const b of post) postByAccount.set(b.accountIndex, b);
 
   type MintAccumulator = {
     mint: string;
     decimals: number;
     netRaw: bigint;
-    hasNullUi: boolean;
   };
   const mintMap = new Map<string, MintAccumulator>();
 
@@ -331,40 +378,64 @@ export function computeTokenDeltas(
     const ref = after ?? before;
     if (!ref) continue;
 
-    const beforeBelongs = !walletAddress || isAccountOwnedByWallet(before, walletAddress, accountKeys);
-    const afterBelongs = !walletAddress || isAccountOwnedByWallet(after, walletAddress, accountKeys);
+    // No wallet filter: preserve the historical "whole transaction" mode.
+    const beforeOwnership: TokenOwnership = walletAddress
+      ? resolveTokenOwnership(before, walletAddress, accountKeys)
+      : "owned";
+    const afterOwnership: TokenOwnership = walletAddress
+      ? resolveTokenOwnership(after, walletAddress, accountKeys)
+      : "owned";
+
+    if (beforeOwnership === "unknown" || afterOwnership === "unknown") {
+      // An explicit different owner on the other side proves the account is not
+      // the wallet's (ownership is immutable). Otherwise the account may belong
+      // to the wallet and its value must stay unavailable.
+      const otherExplicitlyNotOwned =
+        (beforeOwnership === "unknown" && after !== undefined && afterOwnership === "not_owned") ||
+        (afterOwnership === "unknown" && before !== undefined && beforeOwnership === "not_owned");
+      if (!otherExplicitlyNotOwned) partial = true;
+      continue;
+    }
+
+    const beforeBelongs = beforeOwnership === "owned";
+    const afterBelongs = afterOwnership === "owned";
 
     if (!beforeBelongs && !afterBelongs) continue;
 
-    const beforeRaw = beforeBelongs && before ? toBigInt(before.uiTokenAmount.amount) : 0n;
-    const afterRaw = afterBelongs && after ? toBigInt(after.uiTokenAmount.amount) : 0n;
+    // A token account's mint, decimals, and owner are immutable on-chain. If
+    // the two snapshots disagree the response is internally inconsistent, so
+    // subtracting them would attribute value across mints/owners. Refuse.
+    if (before && after) {
+      if (
+        before.mint !== after.mint ||
+        before.uiTokenAmount.decimals !== after.uiTokenAmount.decimals ||
+        (before.owner !== undefined && after.owner !== undefined && before.owner !== after.owner)
+      ) {
+        partial = true;
+        continue;
+      }
+    }
 
-    if (beforeRaw === null || afterRaw === null) continue;
+    const beforeRaw = beforeBelongs && before ? toTokenRawAmount(before.uiTokenAmount.amount) : 0n;
+    const afterRaw = afterBelongs && after ? toTokenRawAmount(after.uiTokenAmount.amount) : 0n;
+
+    if (beforeRaw === null || afterRaw === null) {
+      partial = true;
+      continue;
+    }
 
     const deltaRaw = afterRaw - beforeRaw;
     const mint = ref.mint;
     const decimals = ref.uiTokenAmount.decimals;
 
-    const beforeNull =
-      beforeBelongs &&
-      before !== undefined &&
-      (before.uiTokenAmount.uiAmount === null || before.uiTokenAmount.uiAmount === undefined);
-    const afterNull =
-      afterBelongs &&
-      after !== undefined &&
-      (after.uiTokenAmount.uiAmount === null || after.uiTokenAmount.uiAmount === undefined);
-    const hasNull = beforeNull || afterNull;
-
     const existing = mintMap.get(mint);
     if (existing) {
       existing.netRaw += deltaRaw;
-      if (hasNull) existing.hasNullUi = true;
     } else {
       mintMap.set(mint, {
         mint,
         decimals,
         netRaw: deltaRaw,
-        hasNullUi: hasNull,
       });
     }
   }
@@ -373,7 +444,8 @@ export function computeTokenDeltas(
   for (const acc of mintMap.values()) {
     if (acc.netRaw === 0n) continue;
 
-    const uiAmountDelta = acc.hasNullUi ? null : rawToUiAmount(acc.netRaw, acc.decimals);
+    // Never treat null RPC uiAmount as missing token data when raw amount and decimals exist.
+    const uiAmountDelta = rawToUiAmount(acc.netRaw, acc.decimals);
 
     deltas.push({
       mint: acc.mint,
@@ -383,7 +455,19 @@ export function computeTokenDeltas(
     });
   }
 
-  return deltas;
+  return { deltas, status: partial ? "partial" : "complete" };
+}
+
+/**
+ * Backwards-compatible wrapper returning deltas only. Callers that need the
+ * availability distinction must use `computeTokenDeltasDetailed`.
+ */
+export function computeTokenDeltas(
+  meta: RawTransaction["meta"],
+  walletAddress?: string | null,
+  accountKeys?: (string | { pubkey: string })[] | null,
+): TokenDelta[] {
+  return computeTokenDeltasDetailed(meta, walletAddress, accountKeys).deltas;
 }
 
 // ---------------------------------------------------------------------------
@@ -667,15 +751,32 @@ export function deriveWalletInvolvement(params: {
   const { tx, walletAddress, tokenDeltas } = params;
   const transactionFee = normalizeFee(tx?.meta?.fee);
 
+  // Without a transaction message there is no evidence of participation or
+  // balance impact. Never turn missing metadata into a confident signer or
+  // OBSERVED_ONLY claim.
+  if (!tx?.transaction?.message) {
+    return {
+      is_signer: false,
+      is_fee_payer: false,
+      is_writable: false,
+      sol_delta_lamports: null,
+      has_sol_balance_change: false,
+      has_token_balance_change: tokenDeltas.length > 0,
+      wallet_fee_lamports: null,
+      transaction_fee_lamports: transactionFee,
+      involvement: "UNKNOWN",
+    };
+  }
+
   if (!walletAddress) {
-    const fee = transactionFee ?? 0;
     return {
       is_signer: true,
       is_fee_payer: true,
       is_writable: true,
+      sol_delta_lamports: null,
       has_sol_balance_change: false,
       has_token_balance_change: tokenDeltas.length > 0,
-      wallet_fee_lamports: fee,
+      wallet_fee_lamports: transactionFee,
       transaction_fee_lamports: transactionFee,
       involvement: "SIGNER_FEE_PAYER",
     };
@@ -723,42 +824,78 @@ export function deriveWalletInvolvement(params: {
         }
       }
     }
-  } else if (walletIndex === -1) {
-    // Check address lookup table loaded addresses
-    const metaLoaded = (tx?.meta as Record<string, unknown> | null | undefined)?.["loadedAddresses"];
-    const loaded = (tx?.transaction?.message?.loadedAddresses ?? metaLoaded) as {
-      writable?: string[];
-      readonly?: string[];
-    } | undefined;
+  }
 
-    if (loaded) {
-      if (Array.isArray(loaded.writable) && loaded.writable.includes(walletAddress)) {
-        is_writable = true;
+  let balanceIndex = walletIndex;
+  const metaLoaded = (tx?.meta as Record<string, unknown> | null | undefined)?.["loadedAddresses"];
+  const loaded = (tx?.transaction?.message?.loadedAddresses ?? metaLoaded) as {
+    writable?: string[];
+    readonly?: string[];
+  } | undefined;
+
+  if (walletIndex === -1 && loaded) {
+    const loadedWritable = Array.isArray(loaded.writable) ? loaded.writable : [];
+    const loadedReadonly = Array.isArray(loaded.readonly) ? loaded.readonly : [];
+    const wIdx = loadedWritable.indexOf(walletAddress);
+    const rIdx = loadedReadonly.indexOf(walletAddress);
+    if (wIdx !== -1) {
+      is_writable = true;
+    }
+    // Compiled-message account order is: static keys, then loaded writable,
+    // then loaded readonly. Only trust that mapping when the balance arrays
+    // contain EXACTLY one entry per account; a partial or ambiguous account
+    // list must never cause another account's balance to be read.
+    const staticCount = accountKeys?.length ?? 0;
+    const totalExpected = staticCount + loadedWritable.length + loadedReadonly.length;
+    const preLen = tx?.meta?.preBalances?.length ?? 0;
+    const postLen = tx?.meta?.postBalances?.length ?? 0;
+    if (staticCount > 0 && preLen === totalExpected && postLen === totalExpected) {
+      if (wIdx !== -1) {
+        balanceIndex = staticCount + wIdx;
+      } else if (rIdx !== -1) {
+        balanceIndex = staticCount + loadedWritable.length + rIdx;
       }
     }
   }
 
-  // SOL balance change calculation
+  // SOL balance change calculation using integer-safe BigInt arithmetic.
+  // Semantics: for the fee payer, pure SOL wallet movement excludes the network fee
+  // (pureMovement = (post - pre) + fee); network fee is kept separate.
   let has_sol_balance_change = false;
+  let sol_delta_lamports: string | null = null;
   const meta = tx?.meta;
-  if (walletIndex !== -1 && meta?.preBalances && meta?.postBalances) {
-    const pre = meta.preBalances[walletIndex];
-    const post = meta.postBalances[walletIndex];
-    if (typeof pre === "number" && typeof post === "number") {
-      const delta = post - pre;
+  if (
+    balanceIndex !== -1 &&
+    meta?.preBalances &&
+    meta?.postBalances &&
+    balanceIndex < meta.preBalances.length &&
+    balanceIndex < meta.postBalances.length
+  ) {
+    const pre = parseIntegerBigInt(meta.preBalances[balanceIndex]);
+    const post = parseIntegerBigInt(meta.postBalances[balanceIndex]);
+    // Lamport balances are unsigned u64. Negative or unsafe values are
+    // malformed metadata, not evidence of a balance movement.
+    if (pre !== null && post !== null && pre >= 0n && post >= 0n) {
+      const rawDelta = post - pre;
       if (is_fee_payer) {
-        // Exclude fee deduction from pure SOL balance change
-        const fee = normalizeFee(meta.fee) ?? 0;
-        const pureChange = delta + fee;
-        has_sol_balance_change = pureChange !== 0;
+        if (transactionFee !== null) {
+          const movement = rawDelta + BigInt(transactionFee);
+          sol_delta_lamports = movement.toString();
+          has_sol_balance_change = movement !== 0n;
+        } else {
+          sol_delta_lamports = null;
+          has_sol_balance_change = rawDelta !== 0n;
+        }
       } else {
-        has_sol_balance_change = delta !== 0;
+        sol_delta_lamports = rawDelta.toString();
+        has_sol_balance_change = rawDelta !== 0n;
       }
     }
   }
 
   const has_token_balance_change = tokenDeltas.length > 0;
-  const wallet_fee_lamports = is_fee_payer ? (transactionFee ?? 0) : 0;
+  // A fee payer with unknown fee metadata must not be shown as having paid 0.
+  const wallet_fee_lamports = is_fee_payer ? transactionFee : 0;
 
   // Derive involvement category
   let involvement: WalletInvolvementType;
@@ -778,6 +915,7 @@ export function deriveWalletInvolvement(params: {
     is_signer,
     is_fee_payer,
     is_writable,
+    sol_delta_lamports,
     has_sol_balance_change,
     has_token_balance_change,
     wallet_fee_lamports,
@@ -839,6 +977,20 @@ function hasDexInvocation(
   return false;
 }
 
+function isMevTipTransferInstruction(ix: unknown): boolean {
+  if (!ix || typeof ix !== "object") return false;
+  const parsed = (ix as { parsed?: { type?: string; info?: Record<string, unknown> } }).parsed;
+  if (
+    parsed?.type !== "transfer" &&
+    parsed?.type !== "transferChecked" &&
+    parsed?.type !== "transferWithSeed"
+  ) {
+    return false;
+  }
+  const dest = parsed.info?.["destination"];
+  return typeof dest === "string" && (JITO_TIP_ACCOUNTS.has(dest) || HELIUS_TIP_ACCOUNTS.has(dest));
+}
+
 function hasTransferInvocation(
   tx?: RawTransaction | null,
   failure?: FailureIntelligence | null,
@@ -848,7 +1000,13 @@ function hasTransferInvocation(
     failure?.program_id === TOKEN_PROGRAM_ID ||
     failure?.program_id === TOKEN_2022_PROGRAM_ID
   ) {
-    return true;
+    const failedIx =
+      typeof failure.instruction_index === "number"
+        ? tx?.transaction?.message?.instructions?.[failure.instruction_index]
+        : undefined;
+    if (!isMevTipTransferInstruction(failedIx)) {
+      return true;
+    }
   }
   if (!tx?.transaction?.message) return false;
 
@@ -856,6 +1014,7 @@ function hasTransferInvocation(
   if (Array.isArray(instructions)) {
     for (const ix of instructions) {
       if (!ix || typeof ix !== "object") continue;
+      if (isMevTipTransferInstruction(ix)) continue;
       const parsed = (ix as { parsed?: { type?: string } }).parsed;
       if (
         parsed?.type === "transfer" ||
@@ -912,7 +1071,9 @@ function normalizeSlot(slot: number | null | undefined): number | null {
 }
 
 function normalizeFee(fee: number | null | undefined): number | null {
-  return typeof fee === "number" && Number.isInteger(fee) && fee >= 0 ? fee : null;
+  // Safe-integer only: an unsafe number may already be a rounded u64 and must
+  // never be converted to BigInt as if its precision were intact.
+  return typeof fee === "number" && Number.isSafeInteger(fee) && fee >= 0 ? fee : null;
 }
 
 /**
@@ -930,7 +1091,10 @@ export function normalizeActivity(
   const meta = tx?.meta ?? null;
   const status = normalizeStatus(meta, info.err);
   const accountKeys = tx?.transaction?.message?.accountKeys ?? null;
-  const tokenDeltas = computeTokenDeltas(meta, walletAddress, accountKeys);
+  const tokenComputation = computeTokenDeltasDetailed(meta, walletAddress, accountKeys);
+  const tokenDeltas = tokenComputation.deltas;
+  // A missing transaction or metadata response is not evidence of a transfer.
+  const metadataUnavailable = tx === null || meta === null;
 
   const failure = status === "failed" ? decodeFailureIntelligence(meta?.err ?? info.err, tx) : null;
   const mev_tip = detectMevTip(tx, status);
@@ -940,12 +1104,14 @@ export function normalizeActivity(
     tokenDeltas,
   });
 
-  const classification = classifyActivity({
-    tokenDeltas,
-    status,
-    tx,
-    failure,
-  });
+  const classification: ActivityClassification = metadataUnavailable
+    ? "unknown"
+    : classifyActivity({
+        tokenDeltas,
+        status,
+        tx,
+        failure,
+      });
 
   let fee_lamports: number | null;
   if (tx?.meta?.fee === undefined || tx?.meta?.fee === null) {
@@ -959,6 +1125,7 @@ export function normalizeActivity(
   const intelligence: ActivityIntelligence = {
     ...involvement,
     wallet: involvement,
+    token_metadata_status: tokenComputation.status,
     mev_tip,
     failure,
   };
@@ -971,6 +1138,7 @@ export function normalizeActivity(
     fee_lamports,
     classification,
     token_deltas: tokenDeltas,
+    token_metadata_status: tokenComputation.status,
     intelligence,
   };
 }

@@ -22,6 +22,14 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { explorerTxUrl, explorerAccountUrl, shortAddress } from "@/lib/solana";
+import {
+  describeSolDeltaSemantics,
+  formatClassificationLabel,
+  formatSignedLamportsToSol,
+  parseIntegerBigInt,
+  resolveSolDeltaLamports,
+  resolveTokenDeltaView,
+} from "@/lib/solana-format";
 import type { ActivityRow } from "@/lib/activity.functions";
 import { cn } from "@/lib/utils";
 
@@ -74,13 +82,23 @@ export function TransactionForensicsDrawer({
   }
 
   const isSuccess = row.status === "success";
+  const isFailed = row.status === "failed";
   const isObservedOnly = row.involvement === "OBSERVED_ONLY";
+  const isUnknownRole = !row.involvement || row.involvement === "UNKNOWN";
+  const tokenMetadataStatus =
+    row.token_metadata_status ?? row.intelligence?.token_metadata_status ?? null;
+  const solDeltaLamports = resolveSolDeltaLamports(row);
+  const solDeltaRaw = parseIntegerBigInt(solDeltaLamports);
+  const formattedSolDelta = formatSignedLamportsToSol(solDeltaLamports);
+  const classificationText = formatClassificationLabel(row.classification);
   const effectiveWalletFee =
     row.wallet_fee_lamports !== null && row.wallet_fee_lamports !== undefined
       ? row.wallet_fee_lamports
-      : isObservedOnly || row.is_fee_payer === false
-        ? 0
-        : row.fee_lamports;
+      : isUnknownRole
+        ? null
+        : isObservedOnly || row.is_fee_payer === false
+          ? 0
+          : row.fee_lamports;
 
   const networkFeeLamports =
     row.transaction_fee_lamports !== null && row.transaction_fee_lamports !== undefined
@@ -111,10 +129,14 @@ export function TransactionForensicsDrawer({
                   <ShieldCheck className="h-3 w-3" />
                   Success
                 </span>
-              ) : (
+              ) : isFailed ? (
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-300 bg-rose-500/12 px-2.5 py-0.5 rounded-full border border-rose-400/25">
                   <AlertTriangle className="h-3 w-3" />
                   Failed
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-300 bg-zinc-500/12 px-2.5 py-0.5 rounded-full border border-zinc-400/25">
+                  Unknown
                 </span>
               )}
             </SheetTitle>
@@ -160,7 +182,22 @@ export function TransactionForensicsDrawer({
               1. Execution &amp; Involvement Verdict
             </h3>
 
-            {isObservedOnly ? (
+            {isUnknownRole ? (
+              <div className="cadelyt-linear-panel rounded-xl p-4 space-y-2">
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="rounded-full border-white/[0.15] bg-[rgba(255,255,255,0.05)] text-zinc-200 text-xs">
+                    Role Unknown
+                  </Badge>
+                  <span className="text-xs text-zinc-400">Metadata unavailable</span>
+                </div>
+                <p className="text-xs text-zinc-300">
+                  Wallet involvement could not be determined from the available transaction metadata.
+                </p>
+                <p className="text-[11px] text-zinc-500 font-mono leading-relaxed">
+                  No signer, fee-payer, participant, or balance-impact claim is made for this record.
+                </p>
+              </div>
+            ) : isObservedOnly ? (
               <div className="cadelyt-linear-panel rounded-xl p-4 space-y-2">
                 <div className="flex items-center gap-2">
                   <Badge variant="outline" className="rounded-full border-white/[0.15] bg-[rgba(255,255,255,0.05)] text-zinc-200 text-xs">
@@ -169,24 +206,43 @@ export function TransactionForensicsDrawer({
                   <span className="text-xs text-zinc-400">Non-signatory mention</span>
                 </div>
                 <p className="text-xs text-zinc-300">
-                  Observed in transaction — no wallet action or balance impact.
+                  {tokenMetadataStatus === "complete"
+                    ? "Observed in transaction — no wallet action or balance impact."
+                    : "Observed in transaction — no wallet action detected; balance impact was not fully verified."}
                 </p>
                 <p className="text-[11px] text-zinc-500 font-mono leading-relaxed">
-                  Wallet ({shortAddress(walletAddress, 6)}) was referenced in account keys or an inner instruction but did not authorize execution, pay fees, or alter token balances.
+                  Wallet ({shortAddress(walletAddress, 6)}) was referenced in account keys or an inner instruction but did not authorize execution or pay fees.
+                  {tokenMetadataStatus === "complete"
+                    ? " No token balance change was recorded."
+                    : " Token balance metadata was incomplete or unavailable."}
                 </p>
               </div>
             ) : (
               <div className="cadelyt-prism-violet rounded-xl p-4 space-y-2">
                 <div className="flex items-center gap-2">
                   <Badge className="rounded-full bg-primary text-primary-foreground text-xs font-semibold px-3">
-                    {row.involvement === "SIGNER_FEE_PAYER" || row.is_fee_payer
+                    {row.involvement === "SIGNER_FEE_PAYER"
                       ? "Fee Payer & Signer"
-                      : "Participating Signer"}
+                      : row.involvement === "SIGNER_NON_PAYER"
+                        ? "Co-signer"
+                        : row.involvement === "WRITABLE_TARGET"
+                          ? "Writable Account"
+                          : "Third Party"}
                   </Badge>
-                  <span className="text-xs text-zinc-300">Authorized on-chain action</span>
+                  <span className="text-xs text-zinc-300">
+                    {row.involvement === "SIGNER_FEE_PAYER" || row.involvement === "SIGNER_NON_PAYER"
+                      ? "Authorized on-chain action"
+                      : "Non-signatory involvement"}
+                  </span>
                 </div>
                 <p className="text-xs text-zinc-200">
-                  Tracked wallet actively authorized and participated in this transaction.
+                  {row.involvement === "SIGNER_FEE_PAYER"
+                    ? "Tracked wallet signed this transaction and paid its network fee."
+                    : row.involvement === "SIGNER_NON_PAYER"
+                      ? "Tracked wallet signed this transaction; another account paid the network fee."
+                      : row.involvement === "WRITABLE_TARGET"
+                        ? "Tracked wallet was a writable account but did not sign. Balance changes are reported from account snapshots only."
+                        : "Tracked wallet was referenced in this transaction but did not sign it."}
                 </p>
               </div>
             )}
@@ -194,10 +250,13 @@ export function TransactionForensicsDrawer({
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
               <div className="cadelyt-linear-row rounded-xl p-3">
                 <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 block">
-                  Classification
+                  Operation Category
                 </span>
-                <span className="text-xs font-medium text-white capitalize mt-0.5 block">
-                  {row.classification || "Unclassified"}
+                <span className="text-xs font-medium text-white mt-0.5 block">
+                  {classificationText}
+                </span>
+                <span className="text-[10px] font-mono text-zinc-500 mt-0.5 block">
+                  {isFailed ? "Reverted on-chain" : isSuccess ? "Confirmed" : "Unverified"}
                 </span>
               </div>
               <div className="cadelyt-linear-row rounded-xl p-3">
@@ -219,14 +278,38 @@ export function TransactionForensicsDrawer({
             </div>
           </div>
 
-          {/* SECTION 2: Fee Accounting Breakdown */}
+          {/* SECTION 2: Fee & Native SOL Accounting Breakdown */}
           <div className="space-y-3 pt-6">
             <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
               <Zap className="h-3.5 w-3.5 text-zinc-200" />
-              2. Fee Accounting &amp; Network Attribution
+              2. Fee Accounting &amp; Native SOL Delta
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="cadelyt-linear-panel rounded-xl p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-zinc-300 font-medium">Native SOL Delta</span>
+                  <Badge variant="outline" className="rounded-full border-white/[0.12] text-[10px] font-mono text-zinc-400">
+                    {row.is_fee_payer === true ? "EXCL. FEE" : "NET"}
+                  </Badge>
+                </div>
+                <div
+                  className={cn(
+                    "text-lg font-mono tabular-nums font-bold mt-2 break-all",
+                    solDeltaRaw !== null && solDeltaRaw > 0n && "text-emerald-400",
+                    solDeltaRaw !== null && solDeltaRaw < 0n && "text-rose-400",
+                    (solDeltaRaw === null || solDeltaRaw === 0n) && "text-zinc-200",
+                  )}
+                >
+                  {formattedSolDelta ?? "Unavailable"}
+                </div>
+                <p className="text-[11px] text-zinc-400 mt-1">
+                  {solDeltaLamports === null
+                    ? "Raw pre/post balance metadata unavailable for this record."
+                    : describeSolDeltaSemantics(row)}
+                </p>
+              </div>
+
               <div className="cadelyt-prism rounded-xl p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-zinc-300 font-medium">Tracked Wallet Fee</span>
@@ -238,9 +321,11 @@ export function TransactionForensicsDrawer({
                   {formatFee(effectiveWalletFee)}
                 </div>
                 <p className="text-[11px] text-zinc-400 mt-1">
-                  {effectiveWalletFee === 0
-                    ? "Tracked wallet paid 0 SOL in network gas fees."
-                    : "Paid from tracked wallet balance as fee payer."}
+                  {effectiveWalletFee === null || effectiveWalletFee === undefined
+                    ? "Wallet fee unavailable for this record."
+                    : effectiveWalletFee === 0
+                      ? "Tracked wallet paid 0 SOL in network gas fees."
+                      : "Paid from tracked wallet balance as fee payer."}
                 </p>
               </div>
 
@@ -353,10 +438,14 @@ export function TransactionForensicsDrawer({
 
             {row.token_deltas.length === 0 ? (
               <p className="text-xs text-zinc-500 italic p-3 rounded-xl border border-white/[0.08] bg-[rgba(255,255,255,0.02)]">
-                No SPL token balance changes occurred for this tracked wallet in this transaction.
+                {tokenMetadataStatus === "unavailable"
+                  ? "Token balance metadata unavailable for this transaction."
+                  : tokenMetadataStatus === "partial"
+                    ? "Token balance metadata incomplete — some token accounts could not be attributed to this wallet."
+                    : "No token balance delta recorded for this tracked wallet in this transaction."}
               </p>
             ) : (
-              <div className="cadelyt-linear-panel rounded-xl overflow-hidden">
+              <div className="cadelyt-linear-panel rounded-xl overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead className="bg-[rgba(255,255,255,0.03)] border-b border-white/[0.07] text-[10px] font-mono uppercase tracking-wider text-zinc-400">
                     <tr>
@@ -367,14 +456,7 @@ export function TransactionForensicsDrawer({
                   </thead>
                   <tbody className="divide-y divide-white/[0.06]">
                     {row.token_deltas.map((delta, idx) => {
-                      const isPositive =
-                        delta.uiAmountDelta !== null
-                          ? delta.uiAmountDelta > 0
-                          : !delta.amountDelta.startsWith("-") && delta.amountDelta !== "0";
-                      const isNegative =
-                        delta.uiAmountDelta !== null
-                          ? delta.uiAmountDelta < 0
-                          : delta.amountDelta.startsWith("-");
+                      const { formatted, isPositive, isNegative } = resolveTokenDeltaView(delta);
 
                       return (
                         <tr key={idx} className="hover:bg-[rgba(255,255,255,0.035)] transition-colors">
@@ -409,9 +491,7 @@ export function TransactionForensicsDrawer({
                               !isPositive && !isNegative && "text-zinc-400",
                             )}
                           >
-                            {delta.uiAmountDelta !== null
-                              ? `${delta.uiAmountDelta > 0 ? "+" : ""}${delta.uiAmountDelta}`
-                              : `${isPositive ? "+" : ""}${delta.amountDelta}`}
+                            {formatted}
                           </td>
                           <td className="px-4 py-2.5 text-right font-mono tabular-nums text-zinc-500">
                             {delta.decimals}

@@ -82,6 +82,10 @@ describe("WalletActivityPanel Component", () => {
       status: "success",
       classification: "transfer",
       fee_lamports: 5000,
+      involvement: "SIGNER_FEE_PAYER",
+      is_fee_payer: true,
+      wallet_fee_lamports: 5000,
+      transaction_fee_lamports: 5000,
       token_deltas: [
         {
           mint: "So11111111111111111111111111111111111111112",
@@ -249,6 +253,7 @@ describe("WalletActivityPanel Component", () => {
       classification: "swap",
       fee_lamports: 0,
       token_deltas: [],
+      token_metadata_status: "complete",
       created_at: "2026-10-26T12:00:00.000Z",
       involvement: "OBSERVED_ONLY",
       is_signer: false,

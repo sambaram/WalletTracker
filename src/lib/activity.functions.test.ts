@@ -1071,6 +1071,71 @@ describe("Activity intelligence serialization and unpacking", () => {
     }
   });
 
+  it("executeListWalletActivity exposes persisted sol_delta_lamports and has_sol_balance_change", async () => {
+    const { executeListWalletActivity } = await import("./activity.functions");
+
+    const walletInvolvement = {
+      involvement: "SIGNER_FEE_PAYER",
+      is_signer: true,
+      is_fee_payer: true,
+      is_writable: true,
+      sol_delta_lamports: "606619324",
+      has_sol_balance_change: true,
+      has_token_balance_change: true,
+      token_metadata_status: "complete",
+      wallet_fee_lamports: 55777,
+      transaction_fee_lamports: 55777,
+    };
+
+    const rowFromDb = {
+      id: "row-l1b-sol-delta",
+      signature: "sig-l1b-sol-delta",
+      slot: 468070559,
+      block_time: "2026-11-11T09:00:00Z",
+      status: "success",
+      fee_lamports: 55777,
+      classification: "swap",
+      token_deltas: {
+        deltas: [
+          {
+            mint: "TiMSdJrkVwUpeEWJpuqRvHt4wVS7uH77LbNPGGVJXNw",
+            amountDelta: "-81658579550",
+            decimals: 6,
+            uiAmountDelta: -81658.57955,
+          },
+        ],
+        intelligence: {
+          ...walletInvolvement,
+          wallet: walletInvolvement,
+          mev_tip: null,
+          failure: null,
+        },
+      },
+      created_at: "2026-11-11T09:00:00Z",
+    };
+
+    const mockSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            order: () => ({
+              limit: async () => ({ data: [rowFromDb], error: null }),
+            }),
+          }),
+        }),
+      }),
+    };
+
+    const res = await executeListWalletActivity(mockSupabase, WALLET_ID, 25);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const row = res.rows[0]!;
+    expect(row.sol_delta_lamports).toBe("606619324");
+    expect(row.has_sol_balance_change).toBe(true);
+    expect(row.token_metadata_status).toBe("complete");
+    expect(row.token_deltas[0]?.amountDelta).toBe("-81658579550");
+  });
+
   it("executeListWalletActivity preserves backwards compatibility with legacy array rows", async () => {
     const { executeListWalletActivity } = await import("./activity.functions");
 
@@ -1123,6 +1188,85 @@ describe("Activity intelligence serialization and unpacking", () => {
       expect(row.failure_program_id).toBeNull();
       expect(row.failure_instruction_index).toBeNull();
       expect(row.mev_tip).toBeNull();
+      // A legacy row carries no SOL delta. It must stay unavailable, never 0.
+      expect(row.sol_delta_lamports).toBeNull();
+      expect(row.has_sol_balance_change).toBeUndefined();
+      expect(row.token_metadata_status).toBeNull();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Bounded backfill: the durable checkpoint must never skip unprocessed history.
+// ---------------------------------------------------------------------------
+
+describe("runSync - bounded backfill safety", () => {
+  it("does not advance the checkpoint when the page ceiling is reached before the stored checkpoint", async () => {
+    const { client, calls } = makeClient({ wallet: { checkpoint_signature: "sig-old" } });
+    let pageNo = 0;
+    const services = makeServices({
+      getSignaturesForAddress: vi.fn(async () => {
+        pageNo += 1;
+        return page([`sig-new-${pageNo}`]);
+      }),
+    });
+
+    const res = await runSync(
+      { walletId: WALLET_ID, limit: 1, userId: USER_ID, supabase: client },
+      services,
+    );
+
+    expect(res).toMatchObject({
+      ok: true,
+      backfill_incomplete: true,
+      partial: true,
+      inserted: 8,
+      checkpoint_saved: true,
+    });
+    expect(firstUpsert(calls).rows).toHaveLength(8);
+
+    // The stored checkpoint survives, so the unprocessed middle stays
+    // recoverable by a later historical sync instead of being skipped.
+    const update = firstUpdate(calls);
+    expect(update.patch).not.toHaveProperty("checkpoint_signature");
+    expect(update.patch).toMatchObject({ sync_status: "partial" });
+  });
+
+  it("recovers a transaction missed by live ingestion and advances the checkpoint safely", async () => {
+    const { client, calls } = makeClient({ wallet: { checkpoint_signature: "sig-3" } });
+    const pagesByCursor: Record<string, SignatureInfo[]> = {
+      "": page(["sig-2"]),
+      "sig-2": page(["sig-3"]),
+    };
+    const services = makeServices({
+      getSignaturesForAddress: vi.fn(
+        async (
+          _config: RpcConfig,
+          _address: string,
+          _limit: number,
+          _fetchImpl?: typeof fetch,
+          options?: { before?: string },
+        ) => pagesByCursor[options?.before ?? ""] ?? [],
+      ),
+    });
+
+    const res = await runSync(
+      { walletId: WALLET_ID, limit: 1, userId: USER_ID, supabase: client },
+      services,
+    );
+
+    expect(res).toMatchObject({
+      ok: true,
+      backfill_incomplete: false,
+      partial: false,
+      inserted: 1,
+    });
+    // The historical sync is what recovers on-chain activity that live
+    // ingestion either missed or deliberately did not checkpoint.
+    expect(firstUpsert(calls).rows?.map((row) => row["signature"])).toEqual(["sig-2"]);
+    expect(firstUpdate(calls).patch).toMatchObject({
+      checkpoint_signature: "sig-2",
+      sync_status: "ok",
+    });
   });
 });

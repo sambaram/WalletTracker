@@ -20,6 +20,7 @@ import {
   type MevTip,
   type NormalizedActivity,
   type TokenDelta,
+  type TokenMetadataStatus,
   type WalletInvolvementType,
 } from "./solana-activity";
 import { nextCheckpoint, sliceNewSignatures } from "./solana-checkpoint";
@@ -45,6 +46,10 @@ export type ActivityRow = {
   is_signer?: boolean;
   is_fee_payer?: boolean;
   is_writable?: boolean;
+  sol_delta_lamports?: string | null;
+  has_sol_balance_change?: boolean;
+  /** Absent on historical rows written before token metadata availability was tracked. */
+  token_metadata_status?: TokenMetadataStatus | null;
   wallet_fee_lamports?: number | null;
   transaction_fee_lamports?: number | null;
   failure_message?: string | null;
@@ -65,6 +70,12 @@ export type SyncResult =
       unavailable: number;
       /** True when some transactions could not be fully resolved. */
       partial: boolean;
+      /**
+       * True when the page ceiling was reached before the stored checkpoint.
+       * The durable checkpoint was NOT advanced; the unprocessed history stays
+       * recoverable on a later run.
+       */
+      backfill_incomplete?: boolean;
       /**
        * False when this run's activity was written but the checkpoint could
        * NOT be advanced. The activity is kept and the next refresh re-scans
@@ -337,15 +348,28 @@ export async function runSync(
     };
   }
 
-  // Backward signature pagination:
-  // If a wallet has more than `limit` transactions between syncs, paginate backwards
-  // up to MAX_PAGES (4 pages, max 100 signatures) until the stored checkpoint is reached.
-  const MAX_PAGES = 4;
+  // Backward signature pagination.
+  //
+  // The first sync covers one page. Later syncs page backward up to a bounded
+  // hard ceiling (MAX_BACKFILL_PAGES) while looking for the stored checkpoint,
+  // so a moderate backlog can drain in one run. If the hard ceiling is reached
+  // before the stored checkpoint, the middle of the history is unprocessed and
+  // the durable checkpoint MUST NOT advance — see `backfillIncomplete` below.
+  const MAX_BACKFILL_PAGES = 8;
   const checkpoint = wallet.checkpoint_signature;
   const pending: SignatureInfo[] = [];
+  const pageCeiling = checkpoint === null ? 1 : MAX_BACKFILL_PAGES;
+  let pagesFetched = 0;
+  let reachedCheckpoint = false;
+  let pageCapReached = false;
   let beforeCursor: string | undefined = undefined;
 
-  for (let pageNum = 0; pageNum < MAX_PAGES; pageNum++) {
+  while (true) {
+    if (pagesFetched >= pageCeiling) {
+      pageCapReached = true;
+      break;
+    }
+
     let pageSignatures: SignatureInfo[];
     try {
       pageSignatures = beforeCursor
@@ -369,25 +393,34 @@ export async function runSync(
       console.error("syncWalletActivity:rpc", "unknown");
       return { ok: false, error: "Solana RPC request failed.", code: "unknown" };
     }
+    pagesFetched++;
 
     if (!pageSignatures || pageSignatures.length === 0) break;
 
-    const { pending: pagePending, reachedCheckpoint } = sliceNewSignatures(
+    const { pending: pagePending, reachedCheckpoint: foundCheckpoint } = sliceNewSignatures(
       pageSignatures,
       checkpoint,
       limit,
     );
     pending.push(...pagePending);
+    reachedCheckpoint = foundCheckpoint;
 
-    // Stop if we hit the checkpoint, reached end of available history, or if there is no checkpoint (first sync)
-    if (reachedCheckpoint || checkpoint === null || pageSignatures.length < limit) {
-      break;
-    }
+    if (reachedCheckpoint) break;
+    // A short page means there is no older history left to fetch.
+    if (pageSignatures.length < limit) break;
+    // The first sync intentionally covers the most recent page only.
+    if (checkpoint === null) break;
 
     // Continue backward from the oldest signature on the current page
     beforeCursor = pageSignatures[pageSignatures.length - 1]?.signature;
     if (!beforeCursor) break;
   }
+
+  // Reaching the ceiling without the stored checkpoint means signatures between
+  // the oldest processed entry and that checkpoint were never handled. Keeping
+  // the previous checkpoint makes them recoverable on a later run instead of
+  // silently skipping them.
+  const backfillIncomplete = pageCapReached && !reachedCheckpoint && checkpoint !== null;
 
   // Deduplicate pending signatures by signature string
   const uniquePending: SignatureInfo[] = [];
@@ -465,15 +498,16 @@ export async function runSync(
   }
 
   // The checkpoint may only advance over activity that was fully processed.
-  // If we stopped early (rate limit) we must NOT move it, or unprocessed
-  // transactions would be skipped forever on the next sync.
+  // If we stopped early (rate limit) or hit the page ceiling before the stored
+  // checkpoint, we must NOT move it, or unprocessed transactions would be
+  // skipped forever on the next sync.
   const checkpointToStore = nextCheckpoint(normalized, { stoppedEarly: stoppedOnRateLimit });
-  const partial = stoppedOnRateLimit || unavailable > 0 || detailFailures > 0;
+  const partial = stoppedOnRateLimit || unavailable > 0 || detailFailures > 0 || backfillIncomplete;
 
   // State this run must persist: always the sync markers, plus the checkpoint
   // when the run is allowed to move it. Spreading `null` writes no key, so an
   // explicit NULL can never erase the stored checkpoint.
-  const checkpointWrite = planCheckpointWrite(checkpointToStore, {
+  const checkpointWrite = planCheckpointWrite(backfillIncomplete ? null : checkpointToStore, {
     stoppedEarly: stoppedOnRateLimit,
     partial,
   });
@@ -495,6 +529,7 @@ export async function runSync(
       duplicates: 0,
       unavailable,
       partial,
+      backfill_incomplete: backfillIncomplete,
       checkpoint_saved: !saved.error && saved.rows === 1,
       // Nothing was inserted, so there is nothing new to alert about.
       inserted_activity_ids: [],
@@ -536,6 +571,7 @@ export async function runSync(
         duplicates: 0,
         unavailable: 0,
         partial: false,
+        backfill_incomplete: false,
         checkpoint_saved: false,
         inserted_activity_ids: [],
         last_synced_at: now,
@@ -668,6 +704,7 @@ export async function runSync(
     duplicates,
     unavailable,
     partial,
+    backfill_incomplete: backfillIncomplete,
     checkpoint_saved: checkpointSaved,
     inserted_activity_ids: insertedActivityIds,
     last_synced_at: now,
@@ -907,6 +944,17 @@ export async function executeListWalletActivity(
         is_signer: intelligence?.is_signer ?? row.is_signer,
         is_fee_payer: intelligence?.is_fee_payer ?? row.is_fee_payer,
         is_writable: intelligence?.is_writable ?? row.is_writable,
+        sol_delta_lamports:
+          intelligence?.sol_delta_lamports ??
+          intelligence?.wallet?.sol_delta_lamports ??
+          row.sol_delta_lamports ??
+          null,
+        has_sol_balance_change:
+          intelligence?.has_sol_balance_change ??
+          intelligence?.wallet?.has_sol_balance_change ??
+          row.has_sol_balance_change,
+        token_metadata_status:
+          intelligence?.token_metadata_status ?? row.token_metadata_status ?? null,
         wallet_fee_lamports:
           intelligence?.wallet_fee_lamports ?? row.wallet_fee_lamports ?? null,
         transaction_fee_lamports:

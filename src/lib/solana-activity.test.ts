@@ -691,10 +691,13 @@ describe("normalizeActivity — missing metadata regression", () => {
     expect(row?.block_time).toBe(new Date(1_700_000_000_000).toISOString());
   });
 
-  it("uses the signature err when metadata is absent but the signature reports one", () => {
+  it("uses the signature err when metadata is absent but never invents a classification", () => {
     const row = normalizeActivity({ signature: sig, slot: 10, err: { InstructionError: [0, "Custom"] } }, { slot: 10 });
     expect(row?.status).toBe("failed");
-    expect(row?.classification).toBe("other");
+    // No transaction metadata: the failure category is unknown, not "other".
+    expect(row?.classification).toBe("unknown");
+    expect(row?.intelligence.involvement).toBe("UNKNOWN");
+    expect(row?.token_metadata_status).toBe("unavailable");
   });
 
   it("reports success only with positive metadata evidence", () => {
@@ -715,10 +718,14 @@ describe("normalizeActivity — missing metadata regression", () => {
     expect(row?.status).toBe("unknown");
   });
 
-  it("keeps success when tx is null but the signature explicitly reports no error", () => {
+  it("keeps the signature status but does not claim a transfer when tx is null", () => {
     const row = normalizeActivity({ signature: sig, slot: 10, err: null }, null);
     expect(row?.status).toBe("success");
-    expect(row?.classification).toBe("transfer");
+    // A missing transaction response is not evidence of a transfer.
+    expect(row?.classification).toBe("unknown");
+    expect(row?.intelligence.involvement).toBe("UNKNOWN");
+    expect(row?.token_metadata_status).toBe("unavailable");
+    expect(row?.fee_lamports).toBeNull();
   });
 });
 

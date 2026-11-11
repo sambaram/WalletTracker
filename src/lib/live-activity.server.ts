@@ -22,7 +22,6 @@ import {
   type ActivityRow,
 } from "./activity.functions";
 import type { SolanaLogNotification } from "./quicknode-wss.server";
-import { nextCheckpoint } from "./solana-checkpoint";
 
 export type LiveProcessResult =
   | { ok: true; row: ActivityRow; inserted: boolean }
@@ -240,20 +239,13 @@ export async function processLiveNotification(
   const recordId = insertedRows?.[0]?.id ?? `live-${normalized.signature.slice(0, 16)}`;
   const createdAt = insertedRows?.[0]?.created_at ?? new Date().toISOString();
 
-  // 5. Update wallet checkpoint if this was a new insertion
-  if (inserted) {
-    const nextSig = nextCheckpoint([normalized], { stoppedEarly: false });
-    if (nextSig) {
-      await supabase
-        .from("tracked_wallets")
-        .update({
-          checkpoint_signature: nextSig,
-          last_synced_at: new Date().toISOString(),
-          sync_status: "ok",
-        })
-        .eq("id", wallet.id);
-    }
-  }
+  // 5. Live insertion deliberately does NOT advance `tracked_wallets.checkpoint_signature`.
+  //
+  // Live events can arrive out of order, after a listener gap, or concurrently
+  // with a historical sync. The durable checkpoint is owned exclusively by the
+  // historical sync, which is the only path that can prove contiguous coverage.
+  // Advancing it here could regress or skip history; the next historical sync
+  // re-scans and deduplicates any row inserted by this live path.
 
   // 6. Format the enriched ActivityRow for delivery
   const { token_deltas, intelligence } = unpackTokenDeltasAndIntelligence(
@@ -274,6 +266,12 @@ export async function processLiveNotification(
     ...(intelligence?.is_signer !== undefined ? { is_signer: intelligence.is_signer } : {}),
     ...(intelligence?.is_fee_payer !== undefined ? { is_fee_payer: intelligence.is_fee_payer } : {}),
     ...(intelligence?.is_writable !== undefined ? { is_writable: intelligence.is_writable } : {}),
+    sol_delta_lamports:
+      intelligence?.sol_delta_lamports ?? intelligence?.wallet?.sol_delta_lamports ?? null,
+    ...(intelligence?.has_sol_balance_change !== undefined
+      ? { has_sol_balance_change: intelligence.has_sol_balance_change }
+      : {}),
+    token_metadata_status: intelligence?.token_metadata_status ?? null,
     wallet_fee_lamports: intelligence?.wallet_fee_lamports ?? null,
     transaction_fee_lamports: intelligence?.transaction_fee_lamports ?? null,
     failure_message: intelligence?.failure?.message ?? null,
