@@ -96,13 +96,13 @@ export function TransactionForensicsDrawer({
     <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
-        className="w-full sm:max-w-2xl bg-[#070709]/95 backdrop-blur-2xl border-l border-zinc-800/70 text-zinc-100 p-0 flex flex-col h-full shadow-2xl"
+        className="w-full sm:max-w-2xl bg-gradient-to-b from-[#0c1129]/95 via-[#070a1a]/96 to-[#050612]/98 backdrop-blur-2xl border-l border-indigo-400/25 text-zinc-100 p-0 flex flex-col h-full shadow-[-24px_0_64px_-16px_rgba(79,70,229,0.35)]"
       >
         {/* Drawer Header */}
-        <div className="border-b border-zinc-800/60 px-6 py-4 bg-zinc-950/60 backdrop-blur-xl sticky top-0 z-10 flex items-center justify-between gap-3">
+        <div className="border-b border-indigo-400/20 px-6 py-4 bg-gradient-to-r from-indigo-500/[0.14] via-violet-500/[0.08] to-transparent backdrop-blur-xl sticky top-0 z-10 flex items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono tracking-widest uppercase bg-zinc-800 text-zinc-300 border border-zinc-700/50">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono tracking-widest uppercase bg-gradient-to-r from-indigo-500/25 to-cyan-500/20 text-cyan-200 border border-indigo-400/35">
                 FORENSICS
               </span>
               <span className="text-xs font-mono text-zinc-400">

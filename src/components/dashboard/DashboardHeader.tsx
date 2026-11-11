@@ -35,7 +35,11 @@ export function DashboardHeader({
   const current = tabMeta[activeTab];
 
   return (
-    <header className="h-16 border-b border-[rgba(255,255,255,0.07)] bg-[#060609]/80 backdrop-blur-xl px-4 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-20">
+    <header className="relative h-16 border-b border-indigo-400/20 bg-gradient-to-r from-[#0c1128]/78 via-[#080c1d]/76 to-[#071525]/78 backdrop-blur-2xl px-4 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-20 shadow-[0_12px_32px_-16px_rgba(30,41,59,0.75)]">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent"
+      />
       {/* Mobile Menu & Breadcrumbs */}
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
         <Button
@@ -78,7 +82,7 @@ export function DashboardHeader({
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
         {/* Wallet Quick Switcher (when wallets exist) */}
         {wallets.length > 0 && (
-          <div className="hidden sm:flex items-center gap-2 cadelyt-glass-subtle rounded-lg px-2.5 py-1.5 text-xs font-mono">
+          <div className="hidden sm:flex items-center gap-2 cadelyt-glass-indigo rounded-lg px-2.5 py-1.5 text-xs font-mono">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" />
             <span className="text-zinc-500 text-[10px] uppercase tracking-wider hidden lg:inline">Target:</span>
             <select
@@ -97,7 +101,7 @@ export function DashboardHeader({
         )}
 
         {/* Network status pill */}
-        <div className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full cadelyt-glass-subtle text-[11px] font-mono text-zinc-300">
+        <div className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full cadelyt-glass-emerald text-[11px] font-mono text-emerald-200">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
           <span>Solana Mainnet</span>
         </div>
@@ -107,7 +111,7 @@ export function DashboardHeader({
           <Button
             size="sm"
             onClick={() => onTabChange("wallets")}
-            className="h-8 bg-primary text-primary-foreground hover:bg-primary/90 font-medium text-xs px-2.5 sm:px-3.5 rounded-lg press shadow-sm"
+            className="h-8 bg-gradient-to-r from-indigo-500 via-violet-500 to-cyan-500 text-white hover:brightness-110 font-medium text-xs px-2.5 sm:px-3.5 rounded-lg press border border-white/15 shadow-[0_8px_22px_-6px_rgba(99,102,241,0.65)] transition-all"
           >
             <Plus className="sm:mr-1 h-3.5 w-3.5" />
             <span className="hidden sm:inline">Add Wallet</span>

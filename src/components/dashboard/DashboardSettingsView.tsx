@@ -28,7 +28,7 @@ export function DashboardSettingsView({
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Account Identity */}
-      <div className="cadelyt-glass rounded-xl p-5 sm:p-6">
+      <div className="cadelyt-glass-indigo rounded-xl p-5 sm:p-6">
         <h2 className="text-sm font-semibold tracking-tight text-white mb-1">
           Account &amp; Authentication
         </h2>
@@ -79,7 +79,7 @@ export function DashboardSettingsView({
       </div>
 
       {/* Infrastructure & RPC Connection Status */}
-      <div className="cadelyt-glass rounded-xl p-5 sm:p-6">
+      <div className="cadelyt-glass-cyan rounded-xl p-5 sm:p-6">
         <h2 className="text-sm font-semibold tracking-tight text-white mb-1">
           RPC Telemetry &amp; Node Health
         </h2>
@@ -123,7 +123,7 @@ export function DashboardSettingsView({
       </div>
 
       {/* Session Termination */}
-      <div className="rounded-xl border border-rose-500/20 bg-rose-950/15 backdrop-blur-xl p-5 sm:p-6">
+      <div className="rounded-xl border border-rose-500/30 bg-gradient-to-br from-rose-950/35 via-[#180814]/80 to-[#0d0610]/85 backdrop-blur-xl shadow-[0_14px_38px_-14px_rgba(244,63,94,0.28),inset_0_1px_0_rgba(255,255,255,0.08)] p-5 sm:p-6">
         <h2 className="text-sm font-semibold tracking-tight text-white mb-1">
           Terminate Session
         </h2>

@@ -131,10 +131,10 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
   };
 
   return (
-    <section className="cadelyt-glass rounded-xl overflow-hidden mt-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/60 px-5 sm:px-6 py-4 bg-zinc-950/35">
+    <section className="cadelyt-glass-indigo rounded-xl overflow-hidden mt-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-400/20 px-5 sm:px-6 py-4 bg-gradient-to-r from-indigo-500/[0.14] via-violet-500/[0.08] to-cyan-500/[0.06]">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/80">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-indigo-400/30 bg-gradient-to-br from-indigo-500/25 via-violet-500/15 to-cyan-500/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]">
             <CreditCard className="h-4 w-4 text-zinc-300" />
           </div>
           <div>
@@ -231,8 +231,8 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
               </div>
             )}
 
-            <div className="flex items-start gap-2.5 rounded-lg border border-zinc-800/60 bg-zinc-900/30 p-3.5 text-xs text-zinc-400 leading-relaxed">
-              <HelpCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" />
+            <div className="flex items-start gap-2.5 rounded-lg border border-indigo-400/20 bg-indigo-500/[0.07] p-3.5 text-xs text-zinc-300/85 leading-relaxed">
+              <HelpCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-300" />
               <span>
                 CADELYT uses atomic Solana payment settlement. Entitlements automatically drop back to the Free plan if
                 a period ends without a renewed pilot invoice settlement.
@@ -241,7 +241,7 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
           </div>
 
           {/* Pro Pilot Activation / Extension Box */}
-          <div className="cadelyt-glass-subtle rounded-xl p-5 flex flex-col justify-between">
+          <div className="cadelyt-glass-violet rounded-xl p-5 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between">
                 <h3 className="font-medium text-white flex items-center gap-1.5 text-xs uppercase font-mono tracking-wider">
@@ -348,7 +348,7 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
                           value={signature}
                           onChange={(e) => setSignature(e.target.value)}
                           disabled={isSettling}
-                          className="text-xs font-mono h-8 bg-black/60 border-zinc-800 text-zinc-200 placeholder-zinc-500 focus:border-zinc-700"
+                          className="text-xs font-mono h-8 bg-[#060919]/75 border-indigo-400/25 text-zinc-100 placeholder-slate-500 focus:border-cyan-400/60"
                           autoComplete="off"
                           spellCheck="false"
                         />
@@ -356,7 +356,7 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
                           type="submit"
                           size="sm"
                           disabled={isSettling || !signature.trim()}
-                          className="h-8 px-3.5 shrink-0 bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium"
+                          className="h-8 px-3.5 shrink-0 bg-gradient-to-r from-indigo-500 via-violet-500 to-cyan-500 text-white hover:brightness-110 border border-white/15 text-xs font-medium transition-all"
                         >
                           {isSettling ? (
                             <>
@@ -386,7 +386,7 @@ export function BillingStatusCard({ isProduction = false }: BillingStatusCardPro
                 <Button
                   onClick={handleCreateInvoice}
                   disabled={isGeneratingInvoice || entitlement?.billingEnabled === false}
-                  className="w-full text-xs h-9 bg-primary text-primary-foreground hover:bg-primary/90 font-medium disabled:opacity-50"
+                  className="w-full text-xs h-9 bg-gradient-to-r from-violet-500 via-indigo-500 to-cyan-500 text-white hover:brightness-110 border border-white/15 shadow-[0_8px_22px_-6px_rgba(124,58,237,0.6)] font-medium disabled:opacity-50 transition-all"
                 >
                   {isGeneratingInvoice ? (
                     <>

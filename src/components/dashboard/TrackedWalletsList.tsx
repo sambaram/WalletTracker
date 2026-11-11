@@ -51,23 +51,23 @@ export function TrackedWalletsList({
   return (
     <div className="cadelyt-glass rounded-xl overflow-hidden mt-6">
       {/* Header with Search */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/60 px-5 sm:px-6 py-4 bg-zinc-950/35">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-400/20 px-5 sm:px-6 py-4 bg-gradient-to-r from-cyan-500/[0.12] via-indigo-500/[0.08] to-transparent">
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-white">Watchlist</h2>
-          <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
+          <p className="text-xs text-zinc-300/80 mt-0.5 tabular-nums">
             {wallets.length} monitored wallet{wallets.length === 1 ? "" : "s"} on Solana Mainnet
           </p>
         </div>
 
         <div className="relative w-full sm:w-64">
-          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-indigo-300/70" />
           <input
             type="text"
             placeholder="Search watchlist..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search watchlist"
-            className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-zinc-800/80 bg-zinc-950/65 text-xs font-mono text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
+            className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-indigo-400/25 bg-[#060919]/75 text-xs font-mono text-zinc-100 placeholder-slate-500 focus:outline-none focus:border-cyan-400/60"
           />
         </div>
       </div>
@@ -90,7 +90,7 @@ export function TrackedWalletsList({
           </div>
         ) : (
           <table className="block md:table w-full text-xs">
-            <thead className="hidden md:table-header-group bg-zinc-950/50 text-zinc-400 text-[10px] font-mono uppercase tracking-[0.14em] border-b border-zinc-800/60">
+            <thead className="hidden md:table-header-group bg-[#0a1026]/65 text-indigo-200/75 text-[10px] font-mono uppercase tracking-[0.14em] border-b border-indigo-400/20">
               <tr>
                 <th className="px-6 py-3 text-left font-normal">Wallet &amp; Address</th>
                 <th className="px-4 py-3 text-left font-normal">Tags</th>
@@ -98,15 +98,16 @@ export function TrackedWalletsList({
                 <th className="px-6 py-3 text-right font-normal">Actions</th>
               </tr>
             </thead>
-            <tbody className="block md:table-row-group divide-y divide-zinc-800/50">
+            <tbody className="block md:table-row-group divide-y divide-indigo-400/12">
               {filteredWallets.map((w) => {
                 const isSelected = selectedWalletId === w.id;
                 return (
                   <tr
                     key={w.id}
                     className={cn(
-                      "block md:table-row p-4 md:p-0 transition-colors hover:bg-zinc-900/35",
-                      isSelected && "bg-zinc-900/55 md:border-l-2 md:border-l-white",
+                      "block md:table-row p-4 md:p-0 transition-all hover:bg-indigo-500/[0.08]",
+                      isSelected &&
+                        "bg-gradient-to-r from-indigo-500/18 via-violet-500/10 to-cyan-500/[0.04] md:border-l-2 md:border-l-cyan-400",
                     )}
                   >
                     {/* Wallet Identity */}
@@ -116,7 +117,7 @@ export function TrackedWalletsList({
                           {w.label || "Unlabeled"}
                         </span>
                         {isSelected && (
-                          <Badge className="bg-primary text-primary-foreground text-[9px] font-mono uppercase py-0 px-1.5 h-4">
+                          <Badge className="bg-gradient-to-r from-cyan-500/25 to-indigo-500/25 text-cyan-200 border border-cyan-400/35 text-[9px] font-mono uppercase py-0 px-1.5 h-4">
                             Active Stream
                           </Badge>
                         )}
@@ -200,10 +201,10 @@ export function TrackedWalletsList({
                           variant={isSelected ? "secondary" : "outline"}
                           onClick={() => onSelectWallet(isSelected ? null : w.id)}
                           className={cn(
-                            "h-7 text-xs font-mono px-2.5",
+                            "h-7 text-xs font-mono px-2.5 transition-all",
                             isSelected
-                              ? "bg-zinc-800 text-white border-zinc-700"
-                              : "border-zinc-800/80 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800 hover:text-white",
+                              ? "bg-gradient-to-r from-indigo-500/30 to-cyan-500/20 text-cyan-100 border border-cyan-400/35"
+                              : "border-indigo-400/25 bg-[#0a1026]/70 text-indigo-100 hover:bg-indigo-500/20 hover:border-indigo-300/40 hover:text-white",
                           )}
                         >
                           <Activity className="mr-1 h-3 w-3" />

@@ -138,9 +138,19 @@ function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen cadelyt-backdrop text-white flex flex-col md:flex-row antialiased selection:bg-zinc-800 selection:text-white">
+    <div className="relative min-h-screen cadelyt-backdrop text-white flex flex-col md:flex-row antialiased overflow-x-clip selection:bg-indigo-500/35 selection:text-white">
+      {/* Ambient layered lighting for liquid glass depth */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 overflow-hidden z-0"
+      >
+        <div className="absolute top-[-14%] left-[14%] h-[480px] w-[640px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.28)_0%,rgba(124,58,237,0.12)_48%,transparent_72%)] blur-3xl" />
+        <div className="absolute top-[-8%] right-[4%] h-[420px] w-[540px] rounded-full bg-[radial-gradient(circle,rgba(6,182,212,0.22)_0%,rgba(59,130,246,0.1)_46%,transparent_72%)] blur-3xl" />
+        <div className="absolute bottom-[-16%] left-[44%] h-[460px] w-[620px] rounded-full bg-[radial-gradient(circle,rgba(139,92,246,0.22)_0%,rgba(16,185,129,0.08)_50%,transparent_74%)] blur-3xl" />
+      </div>
+
       {/* Desktop Persistent Sidebar */}
-      <div className="hidden md:block w-64 shrink-0">
+      <div className="relative z-10 hidden md:block w-64 shrink-0">
         <DashboardSidebar
           activeTab={activeTab}
           onTabChange={setActiveTab}
@@ -158,7 +168,7 @@ function Dashboard() {
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent
           side="left"
-          className="p-0 w-72 bg-[#070709]/95 backdrop-blur-2xl border-r border-zinc-800/70"
+          className="p-0 w-72 bg-gradient-to-b from-[#0b1026]/95 via-[#070919]/95 to-[#050611]/98 backdrop-blur-2xl border-r border-indigo-400/20 shadow-[20px_0_50px_-15px_rgba(79,70,229,0.35)]"
         >
           <DashboardSidebar
             activeTab={activeTab}
@@ -175,7 +185,7 @@ function Dashboard() {
       </Sheet>
 
       {/* Main Terminal Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="relative z-10 flex-1 flex flex-col min-w-0">
         <DashboardHeader
           activeTab={activeTab}
           onTabChange={setActiveTab}
@@ -247,16 +257,16 @@ function Dashboard() {
           {activeTab === "activity" && (
             <div className="space-y-4">
               {wallets.length === 0 ? (
-                <div className="cadelyt-glass rounded-xl p-10 sm:p-12 text-center space-y-4">
+                <div className="cadelyt-glass-indigo rounded-xl p-10 sm:p-12 text-center space-y-4">
                   <h3 className="text-base font-semibold text-white tracking-tight">
                     No Monitored Wallets
                   </h3>
-                  <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
+                  <p className="text-xs text-zinc-300/80 max-w-md mx-auto leading-relaxed">
                     Add a Solana address to start streaming live transactions and Activity Intelligence.
                   </p>
                   <button
                     onClick={() => setActiveTab("wallets")}
-                    className="inline-flex items-center justify-center h-9 px-4 text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg transition-colors"
+                    className="inline-flex items-center justify-center h-9 px-4 text-xs font-medium bg-gradient-to-r from-indigo-500 via-violet-500 to-cyan-500 text-white hover:brightness-110 shadow-[0_8px_24px_-6px_rgba(99,102,241,0.6)] border border-white/15 rounded-lg transition-all"
                   >
                     Track a Wallet
                   </button>
@@ -264,8 +274,9 @@ function Dashboard() {
               ) : selectedWallet ? (
                 <div className="space-y-4">
                   {wallets.length > 1 && (
-                    <div className="cadelyt-glass-subtle flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-2.5 text-xs font-mono">
-                      <span className="text-[11px] uppercase tracking-[0.14em] text-zinc-400">
+                    <div className="cadelyt-glass-indigo flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-2.5 text-xs font-mono">
+                      <span className="text-[11px] uppercase tracking-[0.14em] text-indigo-200/75 flex items-center gap-2">
+                        <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
                         Streaming Target
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -273,10 +284,10 @@ function Dashboard() {
                           <button
                             key={w.id}
                             onClick={() => setSelectedWalletId(w.id)}
-                            className={`px-2.5 py-1 rounded-md text-xs transition-colors ${
+                            className={`px-2.5 py-1 rounded-md text-xs transition-all ${
                               selectedWallet.id === w.id
-                                ? "bg-primary text-primary-foreground font-medium shadow-sm"
-                                : "text-zinc-400 hover:text-white bg-zinc-900/70 border border-zinc-800/80"
+                                ? "bg-gradient-to-r from-indigo-500/45 via-violet-500/35 to-cyan-500/30 text-white border border-cyan-400/40 shadow-[0_6px_18px_-6px_rgba(56,189,248,0.55),inset_0_1px_0_rgba(255,255,255,0.2)] font-semibold"
+                                : "text-zinc-300 hover:text-white bg-[#0a1026]/70 border border-indigo-400/20 hover:border-indigo-400/35"
                             }`}
                           >
                             {w.label || w.address.slice(0, 6)}

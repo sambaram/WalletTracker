@@ -73,30 +73,30 @@ export function WalletTrackerForm({
   }
 
   return (
-    <div className="cadelyt-glass rounded-xl overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/60 px-5 sm:px-6 py-4 bg-zinc-950/35">
+    <div className="cadelyt-glass-indigo rounded-xl overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-indigo-400/20 px-5 sm:px-6 py-4 bg-gradient-to-r from-indigo-500/[0.16] via-violet-500/[0.1] to-cyan-500/[0.06]">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/70">
-            <Wallet className="h-4 w-4 text-zinc-300" />
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-indigo-400/30 bg-gradient-to-br from-indigo-500/25 via-violet-500/15 to-cyan-500/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]">
+            <Wallet className="h-4 w-4 text-cyan-300" />
           </div>
           <div>
             <h2 className="text-sm font-semibold tracking-tight text-white">
               Track New Solana Wallet
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
+            <p className="text-xs text-zinc-300/80 mt-0.5">
               Live transaction indexing begins immediately upon registration.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-xs font-mono text-zinc-400">Capacity:</span>
+          <span className="text-xs font-mono text-indigo-200/75">Capacity:</span>
           <Badge
             variant="outline"
             className={
               isAtCapacity
-                ? "border-amber-500/35 bg-amber-500/10 text-amber-300 font-mono text-[10px] tabular-nums"
-                : "border-zinc-800/90 bg-zinc-900/70 text-zinc-300 font-mono text-[10px] tabular-nums"
+                ? "border-amber-500/35 bg-amber-500/15 text-amber-300 font-mono text-[10px] tabular-nums"
+                : "border-cyan-400/30 bg-gradient-to-r from-indigo-500/20 to-cyan-500/20 text-cyan-200 font-mono text-[10px] tabular-nums"
             }
           >
             {walletCount} / {walletLimit} Wallets
@@ -157,7 +157,7 @@ export function WalletTrackerForm({
                 onChange={(e) => setAddress(e.target.value)}
                 disabled={submitting || isAtCapacity}
                 aria-invalid={!isValid}
-                className="font-mono text-xs h-10 bg-zinc-950/65 border-zinc-800/80 text-zinc-100 placeholder-zinc-600 focus:border-zinc-600"
+                className="font-mono text-xs h-10 bg-[#060919]/75 border-indigo-400/25 text-white placeholder-slate-500 focus:border-cyan-400/60 focus:ring-1 focus:ring-cyan-400/35"
                 autoComplete="off"
                 spellCheck="false"
               />
@@ -173,7 +173,7 @@ export function WalletTrackerForm({
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 disabled={submitting || isAtCapacity}
-                className="text-xs h-10 bg-zinc-950/65 border-zinc-800/80 text-zinc-100 placeholder-zinc-600 focus:border-zinc-600"
+                className="text-xs h-10 bg-[#060919]/75 border-indigo-400/25 text-white placeholder-slate-500 focus:border-cyan-400/60 focus:ring-1 focus:ring-cyan-400/35"
               />
             </div>
           </div>
@@ -188,14 +188,14 @@ export function WalletTrackerForm({
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
                 disabled={submitting || isAtCapacity}
-                className="text-xs h-9 bg-zinc-950/65 border-zinc-800/80 text-zinc-100 placeholder-zinc-600 focus:border-zinc-600"
+                className="text-xs h-9 bg-[#060919]/75 border-indigo-400/25 text-white placeholder-slate-500 focus:border-cyan-400/60 focus:ring-1 focus:ring-cyan-400/35"
               />
             </div>
 
             <Button
               type="submit"
               disabled={submitting || isAtCapacity || !hasInput || !isValid}
-              className="h-9 px-5 bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium press shrink-0 w-full sm:w-auto"
+              className="h-9 px-5 bg-gradient-to-r from-indigo-500 via-violet-500 to-cyan-500 text-white hover:brightness-110 border border-white/15 shadow-[0_8px_22px_-6px_rgba(99,102,241,0.65)] text-xs font-medium press shrink-0 w-full sm:w-auto transition-all"
             >
               <Plus className="mr-1.5 h-3.5 w-3.5" />
               {submitting ? "Adding Wallet..." : "Track Wallet"}
