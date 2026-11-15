@@ -715,3 +715,140 @@ export async function getTransaction(
   }
   return parsed.data;
 }
+
+// ===========================================================================
+// RPC readiness probe
+// ===========================================================================
+//
+// Purpose: prove the configured endpoint is usable BEFORE users discover it is
+// not. Without this, a missing/expired/wrong-network SOLANA_RPC_URL produces a
+// deploy that looks healthy while silently monitoring nothing.
+//
+// SECURITY: the probe never returns or logs the URL, the provider API key, or
+// any credential. It reports only a coarse status plus the redacted host.
+
+export type RpcReadinessStatus =
+  | "ok"
+  | "not_configured"
+  | "unauthorized"
+  | "unreachable"
+  | "wrong_network"
+  | "error";
+
+export type RpcReadiness = {
+  status: RpcReadinessStatus;
+  /** Redacted host only — never the path, query, or API key. */
+  host: string | null;
+  /** Round-trip duration of the probe call. */
+  latencyMs: number | null;
+  /** Safe, human-readable explanation. Never contains the URL or key. */
+  detail: string;
+};
+
+/**
+ * Solana mainnet-beta genesis hash.
+ *
+ * Pinned so a devnet/testnet endpoint cannot be shipped by accident: the probe
+ * compares the endpoint's reported genesis hash against this value. A mismatch
+ * is reported as `wrong_network` rather than a generic failure so the operator
+ * sees the actual problem.
+ */
+export const MAINNET_BETA_GENESIS_HASH =
+  "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+
+/**
+ * Probes the configured Solana RPC endpoint for readiness.
+ *
+ * Issues `getGenesisHash` (cheap, no wallet data) rather than a heavier call, so
+ * the probe is safe to run on every health check. Returns a structured status
+ * and never throws: callers surface it, they do not crash on it.
+ */
+export async function checkRpcReadiness(
+  env: Record<string, string | undefined> = process.env,
+  fetchImpl: typeof fetch = fetch,
+): Promise<RpcReadiness> {
+  let config: RpcConfig | null;
+  try {
+    config = readRpcConfig(env);
+  } catch (error) {
+    return {
+      status: "not_configured",
+      host: null,
+      latencyMs: null,
+      detail:
+        error instanceof SolanaRpcError
+          ? error.message
+          : "SOLANA_RPC_URL is invalid.",
+    };
+  }
+
+  if (!config) {
+    return {
+      status: "not_configured",
+      host: null,
+      latencyMs: null,
+      detail:
+        "SOLANA_RPC_URL is not set. Wallet monitoring is disabled until it is configured.",
+    };
+  }
+
+  const host = redactUrl(config.url);
+  const startedAt = Date.now();
+
+  try {
+    const result = await callRpcWithRetry(config, "getGenesisHash", [], fetchImpl, 1);
+    const latencyMs = Date.now() - startedAt;
+
+    if (typeof result !== "string" || result.length === 0) {
+      return {
+        status: "error",
+        host,
+        latencyMs,
+        detail: "Endpoint returned an unexpected getGenesisHash response.",
+      };
+    }
+
+    if (result !== MAINNET_BETA_GENESIS_HASH) {
+      return {
+        status: "wrong_network",
+        host,
+        latencyMs,
+        detail:
+          "Endpoint is not Solana mainnet-beta. This deployment must use a mainnet-beta RPC.",
+      };
+    }
+
+    return {
+      status: "ok",
+      host,
+      latencyMs,
+      detail: "Endpoint reachable, authorized, and on Solana mainnet-beta.",
+    };
+  } catch (error) {
+    const latencyMs = Date.now() - startedAt;
+    if (error instanceof SolanaRpcError) {
+      if (error.kind === "unauthorized") {
+        return {
+          status: "unauthorized",
+          host,
+          latencyMs,
+          detail: "Endpoint rejected the configured credentials.",
+        };
+      }
+      if (error.kind === "network" || error.kind === "timeout") {
+        return {
+          status: "unreachable",
+          host,
+          latencyMs,
+          detail: "Endpoint could not be reached.",
+        };
+      }
+    }
+    return {
+      status: "error",
+      host,
+      latencyMs,
+      detail: "Endpoint probe failed. See server logs for the error kind.",
+    };
+  }
+}
