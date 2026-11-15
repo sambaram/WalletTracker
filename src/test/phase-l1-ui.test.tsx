@@ -225,6 +225,87 @@ describe("Phase L.1 UI Regression Suite", () => {
       expect(screen.queryByText(/Committed MEV tip/i)).not.toBeInTheDocument();
     });
 
+    it("never presents unverified or UNKNOWN MEV tips as committed (Gate A / B enforcement)", () => {
+      const unknownMevRow: activityFunctions.ActivityRow = {
+        id: "tx-mev-unknown-status",
+        signature: SIG,
+        slot: 468070999,
+        block_time: "2026-11-11T09:10:00.000Z",
+        status: "success",
+        fee_lamports: 5_000,
+        classification: "swap",
+        sol_delta_lamports: "0",
+        is_fee_payer: true,
+        is_signer: true,
+        wallet_fee_lamports: 5_000,
+        transaction_fee_lamports: 5_000,
+        mev_tip: {
+          provider: "jito",
+          recipient: "HFqU5x63VTqvQss8hp11i4wVV8bD44PvwucfZ2bU7gRe",
+          amount_lamports: 100_000,
+          status: "UNKNOWN" as any,
+        },
+        token_deltas: [],
+        created_at: "2026-11-11T09:10:00.000Z",
+      };
+
+      render(
+        <TransactionForensicsDrawer
+          row={unknownMevRow}
+          isOpen={true}
+          onClose={() => {}}
+          walletAddress={WALLET}
+        />,
+      );
+
+      expect(
+        screen.getByText(/Unverified MEV tip \(UNVERIFIED\): 0.0001 SOL to jito — not confirmed as paid/i),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Status: UNKNOWN/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Committed MEV tip/i)).not.toBeInTheDocument();
+    });
+
+    it("renders prominent warning notice when token deltas exist but metadata is partial", () => {
+      const partialWithDeltasRow: activityFunctions.ActivityRow = {
+        id: "tx-partial-with-deltas",
+        signature: SIG,
+        slot: 44,
+        block_time: "2026-11-11T09:00:00.000Z",
+        status: "success",
+        fee_lamports: 5_000,
+        classification: "swap",
+        token_deltas: [
+          {
+            mint: "TiMSdJrkVwUpeEWJpuqRvHt4wVS7uH77LbNPGGVJXNw",
+            amountDelta: "1000000",
+            decimals: 6,
+            uiAmountDelta: 1,
+          },
+        ],
+        token_metadata_status: "partial",
+        involvement: "SIGNER_FEE_PAYER",
+        is_fee_payer: true,
+        wallet_fee_lamports: 5_000,
+        transaction_fee_lamports: 5_000,
+        created_at: "2026-11-11T09:00:00.000Z",
+      };
+
+      render(
+        <TransactionForensicsDrawer
+          row={partialWithDeltasRow}
+          isOpen={true}
+          onClose={() => {}}
+          walletAddress={WALLET}
+        />,
+      );
+
+      expect(screen.getByText(/Token Metadata Notice \(PARTIAL\)/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Token balance metadata incomplete — some token accounts could not be attributed to this wallet/i),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/TiMSdJ/)).toBeInTheDocument();
+    });
+
     it("renders Role Unknown and unavailable token/fee messaging without claiming participation", () => {
       const unknownRoleRow: activityFunctions.ActivityRow = {
         id: "tx-unknown-role",
@@ -412,6 +493,42 @@ describe("Phase L.1 UI Regression Suite", () => {
       expect(
         screen.queryByText(/wallet did not initiate this transaction/),
       ).not.toBeInTheDocument();
+    });
+
+    it("WalletActivityPanel never presents unverified UNKNOWN MEV tips as committed on row expansion", async () => {
+      const rowWithUnknownTip: activityFunctions.ActivityRow = {
+        id: "panel-unknown-mev-tip",
+        signature: SIG,
+        slot: 468071000,
+        block_time: "2026-11-11T09:12:00.000Z",
+        status: "success",
+        fee_lamports: 5000,
+        classification: "swap",
+        token_deltas: [],
+        created_at: "2026-11-11T09:12:00.000Z",
+        mev_tip: {
+          provider: "jito",
+          recipient: "HFqU5x63VTqvQss8hp11i4wVV8bD44PvwucfZ2bU7gRe",
+          amount_lamports: 500_000,
+          status: "UNKNOWN" as any,
+        },
+      };
+
+      vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+        ok: true,
+        rows: [rowWithUnknownTip],
+        truncated: false,
+      });
+
+      renderWithQuery(<WalletActivityPanel walletId={WALLET_ID} address={WALLET} />);
+
+      const swapBadge = await screen.findByText("Success");
+      fireEvent.click(swapBadge);
+
+      expect(
+        await screen.findByText(/Unverified MEV tip \(UNVERIFIED\): 0.0005 SOL to jito — not confirmed as paid/i),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Committed MEV tip/i)).not.toBeInTheDocument();
     });
   });
 
