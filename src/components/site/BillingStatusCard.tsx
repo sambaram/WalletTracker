@@ -204,6 +204,14 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   <span className="font-medium text-zinc-100 font-mono">Up to {entitlement.walletLimit} wallets</span>
                 </div>
                 <div className="flex justify-between items-center">
+                  <span className="text-zinc-400">Sync Cadence</span>
+                  <span className="font-medium text-zinc-100">5-minute cadence</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-400">Alerting</span>
+                  <span className="font-medium text-zinc-100">Real-time notifications</span>
+                </div>
+                <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Active Expiry</span>
                   <span className="font-mono text-xs text-zinc-200">
                     {entitlement.currentPeriodEnd
@@ -229,8 +237,12 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   <span className="font-medium text-zinc-100 font-mono">3 tracked wallets</span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-zinc-400">Live Stream</span>
-                  <span className="font-medium text-zinc-100">Real-time dashboard</span>
+                  <span className="text-zinc-400">Activity Monitoring</span>
+                  <span className="font-medium text-zinc-100">Core activity</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-400">Sync Cadence</span>
+                  <span className="font-medium text-zinc-100">Daily sync sweep</span>
                 </div>
               </div>
             )}
@@ -245,7 +257,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
           </div>
 
           {/* Pro Pilot Activation / Extension Box — Phantom Spotlight Card */}
-          <div className="cadelyt-hero-phantom cadelyt-sheen-sweep rounded-[20px] p-5 sm:p-6 flex flex-col justify-between">
+          <div className="rounded-[20px] border border-white/[0.12] bg-[linear-gradient(180deg,rgba(255,255,255,0.05),rgba(255,255,255,0.015))] p-5 sm:p-6 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold text-white flex items-center gap-1.5 text-xs uppercase font-mono tracking-[0.14em]">
@@ -258,7 +270,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
               </div>
 
               <p className="mt-2.5 text-xs text-zinc-200/85 leading-relaxed">
-                Upgrade to 25 monitored wallets and extended live activity throughput. Fixed rate pilot:{" "}
+                Upgrade to 25 monitored wallets, a 5-minute sync cadence, and real-time alert notifications. Fixed-rate pilot:{" "}
                 <strong className="text-white font-mono">0.05 SOL</strong> for 30 days.
               </p>
 
@@ -392,7 +404,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                 <Button
                   onClick={handleCreateInvoice}
                   disabled={isGeneratingInvoice || entitlement?.billingEnabled === false}
-                  className="w-full text-xs h-10 rounded-full bg-primary text-primary-foreground hover:opacity-95 shadow-[0_10px_28px_-6px_rgba(255,255,255,0.48)] font-semibold disabled:opacity-55 transition-all active:scale-[0.98] cursor-pointer"
+                  className="w-full text-xs h-10 rounded-full bg-primary text-primary-foreground hover:opacity-90 font-semibold disabled:opacity-55 transition-all active:scale-[0.98] cursor-pointer"
                 >
                   {isGeneratingInvoice ? (
                     <>
@@ -400,7 +412,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                       Generating Invoice...
                     </>
                   ) : entitlement?.billingEnabled === false ? (
-                    "Payments Paused (Treasury Unconfigured)"
+                    "Payments Paused"
                   ) : entitlement?.isActivePro ? (
                     "Generate Extension Invoice (0.05 SOL)"
                   ) : (

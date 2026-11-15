@@ -57,6 +57,10 @@ describe("BillingStatusCard Component", () => {
     expect(await screen.findByText("Free Plan (3 wallets)")).toBeInTheDocument();
     expect(screen.getByText("Free Tier")).toBeInTheDocument();
     expect(screen.getByText("3 tracked wallets")).toBeInTheDocument();
+    // Free is a daily sync sweep, not a real-time stream.
+    expect(screen.getByText("Core activity")).toBeInTheDocument();
+    expect(screen.getByText("Daily sync sweep")).toBeInTheDocument();
+    expect(screen.queryByText("Real-time dashboard")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Get Pro Pilot Invoice/i })).toBeInTheDocument();
   });
 
@@ -76,6 +80,11 @@ describe("BillingStatusCard Component", () => {
 
     expect(await screen.findByText("Pro Pilot Active")).toBeInTheDocument();
     expect(screen.getByText("Up to 25 wallets")).toBeInTheDocument();
+    expect(screen.getByText("5-minute cadence")).toBeInTheDocument();
+    expect(screen.getByText("Real-time notifications")).toBeInTheDocument();
+    expect(
+      screen.getByText(/5-minute sync cadence, and real-time alert notifications/i),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Generate Extension Invoice/i })).toBeInTheDocument();
   });
 

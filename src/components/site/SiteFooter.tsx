@@ -10,7 +10,7 @@ export function SiteFooter() {
             Solana wallet intelligence built on verifiable on-chain evidence. Information only — not financial advice.
           </p>
         </div>
-        <FooterCol title="Product" links={[["/wallet-intelligence", "Wallet Intelligence"], ["/smart-money", "Smart Money"], ["/pricing", "Pricing"]]} />
+        <FooterCol title="Product" links={[["/wallet-intelligence", "Wallet Intelligence"], ["/smart-money", "Smart Money (Q1 2027 Roadmap)"], ["/pricing", "Pricing"]]} />
         <FooterCol title="Resources" links={[["/docs", "Documentation"], ["/docs", "Methodology"]]} />
         <FooterCol title="Legal" links={[["/terms", "Terms"], ["/privacy", "Privacy"]]} />
       </div>

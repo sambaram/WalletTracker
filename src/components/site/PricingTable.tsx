@@ -24,9 +24,9 @@ export const PRICING_PLANS: PlanItem[] = [
     price: "$0",
     period: "/ month",
     features: [
-      "3 tracked wallets",
-      "15-minute refresh interval",
-      "Direct on-chain balance & fee tracking",
+      "Up to 3 tracked wallets",
+      "Core activity monitoring",
+      "Daily sync sweep",
       "No credit card required",
     ],
     cta: "Start free",
@@ -42,8 +42,8 @@ export const PRICING_PLANS: PlanItem[] = [
     popular: true,
     features: [
       "Up to 25 tracked wallets",
-      "1-minute refresh interval",
-      "Real-time WebSocket transaction alerts",
+      "5-minute sync cadence",
+      "Real-time alert notifications",
       "On-chain Solana payment settlement",
       "30-day activity history",
     ],
@@ -95,10 +95,10 @@ export function PricingTable() {
           <div
             key={plan.id}
             className={cn(
-              "lift flex flex-col justify-between rounded-xl border p-6 transition-all duration-200",
+              "lift flex flex-col justify-between rounded-2xl border p-6 transition-all duration-200",
               isFeatured
-                ? "border-primary bg-card text-card-foreground shadow-md ring-1 ring-primary"
-                : "bg-background text-foreground hover:border-border",
+                ? "border-white/25 bg-card text-card-foreground"
+                : "border-white/[0.08] bg-background text-foreground hover:border-white/25",
               plan.disabled && "opacity-80",
             )}
           >

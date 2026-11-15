@@ -17,10 +17,10 @@ export const Route = createFileRoute("/docs")({
 
 const sections = [
   ["Adding a wallet", "Open the dashboard, paste a public Solana address, and optionally add a name, tags and notes. CADELYT never asks for private keys or seed phrases."],
-  ["Plan limits", "Each plan has a maximum number of tracked wallets. Limits are enforced on our servers; your current usage is always shown in the dashboard."],
+  ["Plan limits", "Free includes up to 3 tracked wallets; Pro Pilot includes up to 25. Limits are enforced on our servers, and your current usage is always shown in the dashboard."],
   ["Monitoring checkpoint", "When you add a wallet, CADELYT records a checkpoint. Only transactions after that point can produce new-activity alerts."],
   ["Activity classification", "Transactions are classified as Swap, Token transfer, SOL transfer, Other or Unknown using token-flow evidence. A transfer is never assumed to be a trade."],
-  ["Monitoring frequency", "Monitoring runs on our servers on a schedule. Exact timing depends on the data provider and is shown honestly rather than promised as real-time."],
+  ["Monitoring frequency", "Free plans run a daily sync sweep. Pro Pilot runs on a 5-minute sync cadence and delivers real-time alert notifications. Each wallet's last sync time is shown in the dashboard."],
   ["Data sources and limitations", "Activity is read from Solana data providers. Some transactions may be unclassifiable or delayed. Metrics show their confidence and completeness."],
 ];
 

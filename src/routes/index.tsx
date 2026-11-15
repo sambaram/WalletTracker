@@ -9,10 +9,10 @@ import { Reveal } from "@/components/site/Reveal";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "CADELYT — See the wallets moving Solana" },
-      { name: "description", content: "Track Solana wallets, investigate on-chain behavior, and get alerts when the wallets you follow make a move." },
-      { property: "og:title", content: "CADELYT — See the wallets moving Solana" },
-      { property: "og:description", content: "Solana wallet tracking, transaction forensics and real-time alerts." },
+      { title: "CADELYT — Monitor Solana wallets & on-chain activity" },
+      { name: "description", content: "Monitor Solana wallets and understand on-chain activity without manually checking every transaction." },
+      { property: "og:title", content: "CADELYT — Monitor Solana wallets & on-chain activity" },
+      { property: "og:description", content: "Monitor Solana wallets and understand on-chain activity without manually checking every transaction." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -23,7 +23,7 @@ export const Route = createFileRoute("/")({
 const capabilities = [
   ["Wallet tracking", "Add any public Solana address, label it, tag it, and keep a clean watchlist."],
   ["Forensics & classification", "Fee-payer attribution and transaction classification backed by on-chain evidence."],
-  ["Live activity alerts", "Real-time notifications and streaming telemetry for qualifying on-chain activity."],
+  ["Live activity alerts", "Real-time alert notifications on Pro Pilot; core monitoring with a daily sync sweep on Free."],
   ["Token intelligence", "See which tokens a wallet touches, classified from token-flow evidence."],
   ["Historical activity", "Browse prior transactions with explorer links and classification confidence."],
 ];
@@ -32,7 +32,7 @@ const steps = [
   ["Add a wallet", "Paste a public address. No keys, no seed phrases — ever."],
   ["Monitor activity", "A monitoring checkpoint is set so only new activity counts."],
   ["Investigate evidence", "Inspect swaps, transfers and tokens with confidence labels."],
-  ["Stream live updates", "Monitor real-time wallet moves directly inside the CADELYT terminal."],
+  ["Stay notified", "Pro Pilot sends real-time alert notifications. Free includes a daily sync sweep."],
 ];
 
 function Home() {
@@ -40,9 +40,9 @@ function Home() {
     <MarketingLayout>
       <section className="mx-auto max-w-7xl px-6 pb-20 pt-20 md:pt-28">
         <div className="mx-auto max-w-4xl text-center">
-          <h1 className="display rise">See the wallets moving Solana.</h1>
+          <h1 className="display rise">Monitor Solana wallets and understand on-chain activity.</h1>
           <p className="rise mx-auto mt-7 max-w-xl text-lg text-muted-foreground" style={{ animationDelay: "100ms" }}>
-            Track on-chain activity, investigate wallet behavior, and receive alerts when the wallets you follow make a move.
+            Without manually checking every transaction.
           </p>
           <div className="rise mt-10 flex justify-center gap-3" style={{ animationDelay: "200ms" }}>
             <Button asChild size="lg" className="press"><Link to="/auth" search={{ mode: "signup" }}>Start Tracking</Link></Button>
@@ -67,7 +67,7 @@ function Home() {
             ))}
             <div className="flex items-end bg-ink p-8 text-ink-foreground">
               <Link to="/smart-money" className="group flex items-center gap-2 text-sm">
-                Read the methodology (Roadmap) <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                Read the methodology (Q1 2027 Roadmap) <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </Link>
             </div>
           </div>
@@ -92,7 +92,7 @@ function Home() {
       <section className="mx-auto max-w-7xl px-6 py-24">
         <Reveal className="text-center">
           <h2 className="text-4xl font-semibold md:text-5xl">Simple pricing</h2>
-          <p className="mt-4 text-muted-foreground">Start free. Upgrade when your watchlist grows.</p>
+          <p className="mt-4 text-muted-foreground">Start free with up to 3 wallets. Pro Pilot adds 25 wallets, a 5-minute sync cadence, and real-time alert notifications.</p>
         </Reveal>
         <div className="mt-14"><PricingTable /></div>
       </section>

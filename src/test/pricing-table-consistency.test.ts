@@ -9,13 +9,20 @@ describe("Pricing Table Consistency & Business Rules", () => {
 
     expect(freePlan).toBeDefined();
     expect(freePlan?.price).toBe("$0");
-    expect(freePlan?.features).toContain("3 tracked wallets");
+    expect(freePlan?.features).toContain("Up to 3 tracked wallets");
+    expect(freePlan?.features).toContain("Core activity monitoring");
+    expect(freePlan?.features).toContain("Daily sync sweep");
+    expect(freePlan?.features.join(" ")).not.toMatch(/15-minute/i);
 
     expect(proPlan).toBeDefined();
     expect(proPlan?.name).toBe("Pro Pilot");
     expect(proPlan?.price).toBe("0.05 SOL");
     expect(proPlan?.period).toBe("/ 30 days");
     expect(proPlan?.popular).toBe(true);
+    expect(proPlan?.features).toContain("Up to 25 tracked wallets");
+    expect(proPlan?.features).toContain("5-minute sync cadence");
+    expect(proPlan?.features).toContain("Real-time alert notifications");
+    expect(proPlan?.features.join(" ")).not.toMatch(/1-minute/i);
 
     expect(advancedPlan).toBeDefined();
     expect(advancedPlan?.price).toBe("Roadmap");
@@ -35,5 +42,17 @@ describe("Pricing Table Consistency & Business Rules", () => {
 
     expect(freePlan?.ctaLink).toBe("/auth?mode=signup");
     expect(proPlan?.ctaLink).toBe("/dashboard");
+  });
+
+  it("does not place roadmap capabilities into live plan features", () => {
+    const livePlans = PRICING_PLANS.filter((plan) => !plan.disabled);
+
+    for (const plan of livePlans) {
+      expect(plan.features.join(" ")).not.toMatch(/smart money|sub-minute|100\+ tracked wallets/i);
+    }
+
+    const advancedPlan = PRICING_PLANS.find((p) => p.id === "advanced");
+    expect(advancedPlan?.badge).toBe("In Development");
+    expect(advancedPlan?.cta).toBe("Coming Soon");
   });
 });
