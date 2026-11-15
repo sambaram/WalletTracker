@@ -31,30 +31,59 @@ function tx(overrides: Partial<RawTransaction> = {}): RawTransaction {
 describe("normalizeStatus", () => {
   it("treats explicitly-null metadata error as success", () => {
     expect(normalizeStatus({ err: null }, "ignored")).toBe("success");
-    expect(normalizeStatus({ err: {} }, "ignored")).toBe("success");
+    expect(normalizeStatus({ err: null }, null)).toBe("success");
+    expect(normalizeStatus({ err: null }, { SomeError: 1 })).toBe("success");
   });
 
-  it("treats a populated error object as failed", () => {
+  it("reports unknown for an empty metadata error object, never success", () => {
+    expect(normalizeStatus({ err: {} }, null)).toBe("unknown");
+    expect(normalizeStatus({ err: [] }, null)).toBe("unknown");
+  });
+
+  it("treats a non-empty metadata error object as failed", () => {
     expect(normalizeStatus({ err: { InstructionError: [0, "Custom"] } }, undefined)).toBe("failed");
+    expect(normalizeStatus({ err: { AccountInUse: {} } }, null)).toBe("failed");
+    expect(normalizeStatus({ err: { DuplicateInstruction: 0 } }, null)).toBe("failed");
   });
 
   it("reports unknown when metadata exists but has no err field", () => {
     expect(normalizeStatus({}, undefined)).toBe("unknown");
     expect(normalizeStatus({ err: undefined }, undefined)).toBe("unknown");
+    // A signature error cannot stand in for missing metadata evidence.
+    expect(normalizeStatus({}, { SomeError: 1 })).toBe("unknown");
   });
 
-  it("falls back to the signature err when metadata is absent", () => {
-    expect(normalizeStatus(null, null)).toBe("success");
-    expect(normalizeStatus(undefined, { SomeError: 1 })).toBe("failed");
-    expect(normalizeStatus(null, { SomeError: 1 })).toBe("failed");
+  it("reports unknown for malformed metadata error representations", () => {
+    for (const malformed of ["", "BlockhashNotFound", "custom", 0, 123, false, true, [], [1, 2]]) {
+      expect(normalizeStatus({ err: malformed }, null)).toBe("unknown");
+    }
   });
 
-  it("reports unknown when no evidence is available from either source", () => {
+  it("never reports success from a null signature fallback when metadata is missing", () => {
+    expect(normalizeStatus(null, null)).toBe("unknown");
+    expect(normalizeStatus(undefined, null)).toBe("unknown");
     expect(normalizeStatus(null, undefined)).toBe("unknown");
     expect(normalizeStatus(undefined, undefined)).toBe("unknown");
   });
 
-  it("prefers metadata over the signature err", () => {
+  it("reports unknown for an empty signature fallback object", () => {
+    expect(normalizeStatus(null, {})).toBe("unknown");
+    expect(normalizeStatus(undefined, {})).toBe("unknown");
+  });
+
+  it("treats a non-empty signature fallback object as failed when metadata is missing", () => {
+    expect(normalizeStatus(null, { InstructionError: [0, "Custom"] })).toBe("failed");
+    expect(normalizeStatus(undefined, { SomeError: 1 })).toBe("failed");
+    expect(normalizeStatus(null, { AccountInUse: {} })).toBe("failed");
+  });
+
+  it("reports unknown for malformed signature fallback representations", () => {
+    for (const malformed of ["", "BlockhashNotFound", "custom", 0, 123, false, true, [], [1, 2]]) {
+      expect(normalizeStatus(null, malformed)).toBe("unknown");
+    }
+  });
+
+  it("prefers metadata evidence over the signature err", () => {
     // Signature says failed, metadata says success: metadata is authoritative.
     expect(normalizeStatus({ err: null }, { SomeError: 1 })).toBe("success");
   });
@@ -619,9 +648,10 @@ describe("normalizeActivity", () => {
     expect(row?.block_time).toBe(new Date(1_700_000_000_000).toISOString());
   });
 
-  it("still records the signature when details are unavailable", () => {
+  it("still records the signature when details are unavailable, without claiming success", () => {
     const row = normalizeActivity(info, null);
-    expect(row).toMatchObject({ signature: info.signature, slot: 42, status: "success" });
+    expect(row).toMatchObject({ signature: info.signature, slot: 42, status: "unknown" });
+    expect(row?.classification).toBe("unknown");
     expect(row?.fee_lamports).toBeNull();
     expect(row?.token_deltas).toEqual([]);
   });
@@ -718,10 +748,11 @@ describe("normalizeActivity — missing metadata regression", () => {
     expect(row?.status).toBe("unknown");
   });
 
-  it("keeps the signature status but does not claim a transfer when tx is null", () => {
+  it("does not claim success or a transfer when tx is null", () => {
     const row = normalizeActivity({ signature: sig, slot: 10, err: null }, null);
-    expect(row?.status).toBe("success");
-    // A missing transaction response is not evidence of a transfer.
+    // A missing transaction body is not evidence of success, even when the
+    // signature listing reports no error.
+    expect(row?.status).toBe("unknown");
     expect(row?.classification).toBe("unknown");
     expect(row?.intelligence.involvement).toBe("UNKNOWN");
     expect(row?.token_metadata_status).toBe("unavailable");

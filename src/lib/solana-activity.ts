@@ -235,26 +235,48 @@ export const PUMPFUN_ERRORS: Record<number, { name: string; message: string }> =
  * Derives transaction status from the best available evidence.
  *
  * Precedence:
- *  1. Transaction metadata, when present — this is authoritative, because
- *     `meta.err` is the execution result of the transaction itself.
- *  2. The signature entry's `err`, when that field was actually reported.
- *  3. `unknown`, when nothing was reported. An absent `err` field is NOT
- *     evidence of success — only an explicit `null` is.
+ *  1. Transaction metadata, when present — `meta.err` is the execution result
+ *     of the transaction itself.
+ *  2. The signature entry's `err`, but only when the transaction body is
+ *     missing AND that field reported a well-formed error.
+ *  3. `unknown`, otherwise. A missing transaction body is never evidence of
+ *     success, and a malformed error representation is never evidence of
+ *     failure.
  */
 export function normalizeStatus(
   meta: { err?: unknown } | null | undefined,
   fallbackErr: unknown,
 ): ActivityStatus {
-  if (meta !== null && meta !== undefined) return statusFromErr(meta.err);
-  // Only an explicitly-present fallback counts; `undefined` means "not reported".
-  if (fallbackErr === undefined) return "unknown";
+  // The fetched transaction body is authoritative when it exists.
+  if (meta !== null && meta !== undefined) {
+    if (meta.err === null) return "success";
+    if (meta.err === undefined) return "unknown";
+    return statusFromErr(meta.err);
+  }
+
+  // Missing body/metadata: never turn absent evidence into success. A null
+  // fallback is not proof of success when we never saw the transaction itself.
+  if (fallbackErr === undefined || fallbackErr === null) return "unknown";
   return statusFromErr(fallbackErr);
+}
+
+/**
+ * A Solana TransactionError is a non-empty object keyed by the error variant,
+ * e.g. `{ InstructionError: [...] }`, `{ AccountInUse: {} }`, or
+ * `{ DuplicateInstruction: 0 }`. Arrays, scalars, and empty objects are not
+ * valid error representations, so they stay `unknown` instead of guessing.
+ */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 function statusFromErr(err: unknown): ActivityStatus {
   if (err === null) return "success";
   if (err === undefined) return "unknown";
-  if (typeof err === "object" && Object.keys(err as object).length === 0) return "success";
+  if (!isPlainObject(err)) return "unknown";
+  if (Object.keys(err).length === 0) return "unknown";
   return "failed";
 }
 
