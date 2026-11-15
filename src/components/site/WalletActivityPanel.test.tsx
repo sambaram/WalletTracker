@@ -1,8 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { WalletActivityPanel } from "./WalletActivityPanel";
 import * as activityFunctions from "@/lib/activity.functions";
+
+// Capture the live-activity callback so the presentation of incoming rows can be asserted.
+const liveActivity = vi.hoisted(() => ({
+  onNewActivity: null as ((row: activityFunctions.ActivityRow) => void) | null,
+}));
+
+vi.mock("@/hooks/useLiveActivity", () => ({
+  useLiveActivity: (opts: { onNewActivity?: (row: activityFunctions.ActivityRow) => void }) => {
+    liveActivity.onNewActivity = opts.onNewActivity ?? null;
+    return { status: "polling" as const };
+  },
+}));
 
 // Mock server functions imported from activity.functions
 vi.mock("@/lib/activity.functions", async (importOriginal) => {
@@ -240,7 +253,7 @@ describe("WalletActivityPanel Component", () => {
     renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
 
     expect(await screen.findByText("Observed Only")).toBeInTheDocument();
-    expect(screen.getByText("0 SOL")).toBeInTheDocument();
+    expect(screen.getByText("0 SOL · Not fee payer")).toBeInTheDocument();
   });
 
   it("9. Displays mandated callout banner and fee details when OBSERVED_ONLY row is expanded", async () => {
@@ -480,13 +493,208 @@ describe("WalletActivityPanel Component", () => {
     renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
 
     expect(await screen.findByText("Observed Only")).toBeInTheDocument();
-    // Table column for Wallet Fee must display 0 SOL, NOT the 3rd party 5923 lamports
-    expect(screen.getByText("0 SOL")).toBeInTheDocument();
+    // Table column for Wallet Fee must display the non-payer label, NOT the 3rd party 5923 lamports
+    expect(screen.getByText("0 SOL · Not fee payer")).toBeInTheDocument();
 
-    const failedBadge = await screen.findByText("Failed");
-    fireEvent.click(failedBadge);
+    const revertedBadge = await screen.findByText("Reverted · External");
+    fireEvent.click(revertedBadge);
 
     expect(screen.getByText("Tracked Wallet Fee: 0 SOL")).toBeInTheDocument();
     expect(screen.getByText("Transaction Network Fee: 0.000005923 SOL")).toBeInTheDocument();
+  });
+
+  it("16. Filters rows by signature, classification, and token mint search", async () => {
+    const swapRow: activityFunctions.ActivityRow = {
+      id: "row-search-swap",
+      signature: "SwapSignature11111111111111111111111111111111111111111",
+      slot: 100,
+      block_time: "2026-10-26T12:00:00.000Z",
+      status: "success",
+      classification: "swap",
+      fee_lamports: 5000,
+      token_deltas: [
+        {
+          mint: "MintSwap1111111111111111111111111111111111111111",
+          amountDelta: "1",
+          decimals: 0,
+          uiAmountDelta: 1,
+        },
+      ],
+      created_at: "2026-10-26T12:00:00.000Z",
+    };
+    const transferRow: activityFunctions.ActivityRow = {
+      id: "row-search-transfer",
+      signature: "TransferSignature222222222222222222222222222222222222",
+      slot: 101,
+      block_time: "2026-10-26T12:01:00.000Z",
+      status: "failed",
+      classification: "transfer",
+      fee_lamports: 5000,
+      token_deltas: [
+        {
+          mint: "MintTransfer222222222222222222222222222222222222",
+          amountDelta: "2",
+          decimals: 0,
+          uiAmountDelta: 2,
+        },
+      ],
+      created_at: "2026-10-26T12:01:00.000Z",
+    };
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [swapRow, transferRow],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    const search = await screen.findByPlaceholderText("Filter by signature, type, or token...");
+    expect(await screen.findByText("Swap")).toBeInTheDocument();
+    expect(screen.getByText("Transfer")).toBeInTheDocument();
+
+    // Token mint match
+    fireEvent.change(search, { target: { value: "MintSwap" } });
+    expect(screen.getByText("Swap")).toBeInTheDocument();
+    expect(screen.queryByText("Transfer")).not.toBeInTheDocument();
+
+    // Signature match (case-insensitive)
+    fireEvent.change(search, { target: { value: "transfersignature" } });
+    expect(screen.getByText("Transfer")).toBeInTheDocument();
+    expect(screen.queryByText("Swap")).not.toBeInTheDocument();
+
+    // Classification match (case-insensitive)
+    fireEvent.change(search, { target: { value: "swap" } });
+    expect(screen.getByText("Swap")).toBeInTheDocument();
+    expect(screen.queryByText("Transfer")).not.toBeInTheDocument();
+  });
+
+  it("17. Applies type and status filters consistently with the displayed labels", async () => {
+    const swapRow: activityFunctions.ActivityRow = {
+      id: "row-filter-swap",
+      signature: "FilterSwapSignature111111111111111111111111111111111111",
+      slot: 200,
+      block_time: "2026-10-26T12:00:00.000Z",
+      status: "success",
+      classification: "swap",
+      fee_lamports: 5000,
+      token_deltas: [],
+      created_at: "2026-10-26T12:00:00.000Z",
+    };
+    const transferRow: activityFunctions.ActivityRow = {
+      id: "row-filter-transfer",
+      signature: "FilterTransferSignature222222222222222222222222222222222",
+      slot: 201,
+      block_time: "2026-10-26T12:01:00.000Z",
+      status: "failed",
+      classification: "transfer",
+      fee_lamports: 5000,
+      token_deltas: [],
+      created_at: "2026-10-26T12:01:00.000Z",
+    };
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [swapRow, transferRow],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    expect(await screen.findByText("Swap")).toBeInTheDocument();
+
+    // Type filter: Swaps only
+    fireEvent.click(screen.getByRole("button", { name: "Swaps" }));
+    expect(screen.getByText("Swap")).toBeInTheDocument();
+    expect(screen.queryByText("Transfer")).not.toBeInTheDocument();
+
+    // Type filter: All, then status filter: Failed Only
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    fireEvent.click(screen.getByRole("button", { name: "Failed Only" }));
+    expect(screen.getByText("Transfer")).toBeInTheDocument();
+    expect(screen.queryByText("Swap")).not.toBeInTheDocument();
+
+    // Status filter: Successful
+    fireEvent.click(screen.getByRole("button", { name: "Successful" }));
+    expect(screen.getByText("Swap")).toBeInTheDocument();
+    expect(screen.queryByText("Transfer")).not.toBeInTheDocument();
+
+    // Status filter: All Status restores both rows
+    fireEvent.click(screen.getByRole("button", { name: "All Status" }));
+    expect(screen.getByText("Swap")).toBeInTheDocument();
+    expect(screen.getByText("Transfer")).toBeInTheDocument();
+  });
+
+  it("18. Announces incoming live rows with the same formatted classification label used in the table", async () => {
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [],
+      truncated: false,
+    });
+    const infoSpy = vi.spyOn(toast, "info").mockImplementation(() => "test-toast");
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+    await screen.findByText(
+      "No stored activity yet. Select “Refresh” to fetch recent transactions from Solana.",
+    );
+
+    const liveRow: activityFunctions.ActivityRow = {
+      id: "row-live-swap",
+      signature: "LiveSignature333333333333333333333333333333333333333333",
+      slot: 300,
+      block_time: "2026-10-26T12:00:00.000Z",
+      status: "success",
+      classification: "swap",
+      fee_lamports: 5000,
+      token_deltas: [],
+      created_at: "2026-10-26T12:00:00.000Z",
+    };
+
+    act(() => {
+      liveActivity.onNewActivity?.(liveRow);
+    });
+
+    // The toast must show "Swap" (the table label), never the raw backend value "swap".
+    expect(infoSpy).toHaveBeenCalledWith(expect.stringContaining("(Swap)"));
+    expect(infoSpy).not.toHaveBeenCalledWith(expect.stringContaining("(swap)"));
+
+    infoSpy.mockRestore();
+  });
+
+  it("19. Presents a failed OBSERVED_ONLY row as Reverted · External with an outline badge", async () => {
+    const revertedExternalRow: activityFunctions.ActivityRow = {
+      id: "row-reverted-external",
+      signature: "RevertedExternalSignature111111111111111111111111111111",
+      slot: 400,
+      block_time: "2026-10-26T12:00:00.000Z",
+      status: "failed",
+      classification: "swap",
+      fee_lamports: 5000,
+      token_deltas: [],
+      created_at: "2026-10-26T12:00:00.000Z",
+      involvement: "OBSERVED_ONLY",
+      is_signer: false,
+      is_fee_payer: false,
+      is_writable: false,
+      wallet_fee_lamports: 0,
+      transaction_fee_lamports: 5000,
+    };
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [revertedExternalRow],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    const badge = await screen.findByText("Reverted · External");
+    expect(badge).toBeInTheDocument();
+    // Must not present an externally observed failure as a wallet "Failed" transaction.
+    expect(screen.queryByText("Failed")).not.toBeInTheDocument();
+    // Outline variant, not the destructive variant used for real wallet failures.
+    expect(badge.className).not.toContain("hover:bg-destructive");
+    expect(badge.className).not.toContain("bg-destructive");
+    expect(screen.getByText("0 SOL · Not fee payer")).toBeInTheDocument();
   });
 });

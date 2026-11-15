@@ -1,20 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import React, { useState } from "react";
-import {
-  ChevronDown,
-  ChevronRight,
-  ExternalLink,
-  RefreshCw,
-  Search,
-  Filter,
-  SlidersHorizontal,
-  Layers,
-  Zap,
-  Terminal,
-  ShieldCheck,
-  AlertTriangle,
-} from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, RefreshCw, Search, Terminal } from "lucide-react";
 import { toast } from "sonner";
 import {
   CHECKPOINT_SAVE_FAILED_MESSAGE,
@@ -40,9 +27,14 @@ import { TransactionForensicsDrawer, mapTipPresentation } from "@/components/das
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 
-function statusLabel(status: string) {
+function statusLabel(status: string, involvement?: string | null) {
   if (status === "success") return { text: "Success", variant: "secondary" as const };
-  if (status === "failed") return { text: "Failed", variant: "destructive" as const };
+  if (status === "failed") {
+    if (involvement === "OBSERVED_ONLY") {
+      return { text: "Reverted · External", variant: "outline" as const };
+    }
+    return { text: "Failed", variant: "destructive" as const };
+  }
   return { text: "Unknown", variant: "outline" as const };
 }
 
@@ -57,11 +49,6 @@ function formatFee(lamports: number | null | undefined) {
   if (lamports === null || lamports === undefined) return null;
   if (lamports === 0) return "0 SOL";
   return `${(lamports / LAMPORTS_PER_SOL).toFixed(9)} SOL`;
-}
-
-function formatSolAmount(lamports: number): string {
-  const sol = lamports / LAMPORTS_PER_SOL;
-  return parseFloat(sol.toFixed(9)).toString();
 }
 
 /**
@@ -142,7 +129,9 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
       });
 
       setNewlyReceivedIds((prev) => new Set(prev).add(newRow.id));
-      toast.info(`New on-chain activity: ${shortAddress(newRow.signature, 6)} (${newRow.classification})`);
+      toast.info(
+        `New on-chain activity: ${shortAddress(newRow.signature, 6)} (${formatClassificationLabel(newRow.classification)})`,
+      );
 
       setTimeout(() => {
         setNewlyReceivedIds((prev) => {
@@ -299,7 +288,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
             <Search className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
             <input
               type="text"
-              placeholder="Filter by signature or token..."
+              placeholder="Filter by signature, type, or token..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="bg-transparent border-0 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none w-full font-mono"
@@ -470,18 +459,26 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
                 {filteredRows.map((row) => {
-                  const status = statusLabel(row.status);
+                  const status = statusLabel(row.status, row.involvement);
                   const isUnknownRole = !row.involvement || row.involvement === "UNKNOWN";
                   const tokenMetadataStatus =
                     row.token_metadata_status ?? row.intelligence?.token_metadata_status ?? null;
-                  const walletFee =
+                  const isNonPayingWallet =
+                    row.involvement === "OBSERVED_ONLY" || row.is_fee_payer === false;
+                  const walletFeeLamports =
                     row.wallet_fee_lamports !== null && row.wallet_fee_lamports !== undefined
-                      ? formatFee(row.wallet_fee_lamports)
+                      ? row.wallet_fee_lamports
                       : isUnknownRole
-                        ? "—"
-                        : row.involvement === "OBSERVED_ONLY" || row.is_fee_payer === false
-                          ? "0 SOL"
-                          : formatFee(row.fee_lamports);
+                        ? null
+                        : isNonPayingWallet
+                          ? 0
+                          : row.fee_lamports;
+                  const walletFee =
+                    walletFeeLamports === null || walletFeeLamports === undefined
+                      ? "—"
+                      : walletFeeLamports === 0 && isNonPayingWallet
+                        ? "0 SOL · Not fee payer"
+                        : formatFee(walletFeeLamports);
                   const isExpanded = expandedRowId === row.id;
                   const solDeltaLamports = resolveSolDeltaLamports(row);
                   const solDeltaRaw = parseIntegerBigInt(solDeltaLamports);
