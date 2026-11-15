@@ -48,38 +48,67 @@ export const CRON_SYNC_PATH = "/api/cron/sync-wallets";
 export const CRON_SYNC_ADVISORY_LOCK_KEY = 847291039;
 
 /**
+ * Outcome of attempting to acquire the single-flight lease.
+ *
+ * `acquired`    — this run owns the lock and MUST execute, then release.
+ * `contended`   — another run owns the lock. Do not run; do not write.
+ * `unavailable` — the lock mechanism could not be consulted (missing helper,
+ *                 RPC error, uninitialized client). Do not run.
+ *
+ * `unavailable` is deliberately NOT treated as "go ahead": running without the
+ * lock would spend RPC quota twice and race checkpoint writes, which is the
+ * exact failure single-flight exists to prevent. See the safety note below.
+ */
+type LeaseResult =
+  | { kind: "acquired"; release: () => Promise<void> }
+  | { kind: "contended" }
+  | { kind: "unavailable"; reason: string };
+
+/**
  * Acquires the single-flight lease for the sync run.
  *
- * Returns a release function on success, or null when another run holds it.
- * Attempts a Postgres session-level advisory lock through the service-role
- * client's RPC bridge; if that is unavailable (older schema, or a client that
- * cannot open a dedicated session), returns a no-op acquire so the endpoint
- * still runs. The lease is an optimisation for correctness under overlap, and
- * must never make the scheduled run itself unavailable.
+ * SAFETY CONTRACT (fail-closed):
+ *   - acquired  -> execute, then release in `finally`.
+ *   - contended -> perform no RPC calls and no writes.
+ *   - available -> i.e. unavailable -> perform no RPC calls and no writes.
+ *
+ * WHY FAIL-CLOSED: an advisory lock that silently degrades to "no lock" is
+ * worse than no lock at all, because the operator believes overlap is prevented.
+ * A skipped run is recoverable on the next scheduled tick (5 minutes); a
+ * concurrent duplicate run corrupts checkpoint ordering and doubles RPC spend.
+ * The failure is logged so it is observable and alertable.
  */
-async function acquireRunLease(
-  supabaseAdmin: unknown,
-): Promise<{ release: () => Promise<void> } | null> {
+async function acquireRunLease(supabaseAdmin: unknown): Promise<LeaseResult> {
+  // NOTE: `supabaseAdmin` is a lazily-evaluated getter that THROWS when the
+  // service-role env is missing. It must therefore be dereferenced INSIDE the
+  // try block, or that throw escapes as an unhandled 500.
+  let data: unknown;
+  let error: { code?: string } | null = null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const client = supabaseAdmin as any;
     if (!client || typeof client.rpc !== "function") {
-      return { release: async () => {} };
+      return { kind: "unavailable", reason: "client_uninitialized" };
     }
 
-    const { data, error } = await client.rpc("try_cron_sync_lock", {
+    const res = await client.rpc("try_cron_sync_lock", {
       p_lock_key: CRON_SYNC_ADVISORY_LOCK_KEY,
     });
+    data = res?.data;
+    error = res?.error ?? null;
+
     if (error) {
-      // Missing helper function is expected until the migration is applied.
-      // Fall back to running without a lease rather than failing the run.
-      console.warn("cron-sync:lease_unavailable", error.code ?? "unknown");
-      return { release: async () => {} };
+      // Expected until migration 0014 is applied. Not fatal to the server, but
+      // fatal to THIS run: without the helper we cannot prove exclusivity.
+      return { kind: "unavailable", reason: error.code ?? "rpc_error" };
     }
+
     if (data !== true) {
-      return null;
+      return { kind: "contended" };
     }
+
     return {
+      kind: "acquired",
       release: async () => {
         try {
           await client.rpc("release_cron_sync_lock", {
@@ -91,12 +120,13 @@ async function acquireRunLease(
       },
     };
   } catch {
-    // Includes a service-role client whose accessor itself throws (e.g. missing
-    // env). The lease is an optimisation for correctness under overlap; it must
-    // never be the reason a scheduled run cannot execute.
-    return { release: async () => {} };
+    // Includes the lazy service-role getter throwing (missing env) and any
+    // transport-level failure.
+    return { kind: "unavailable", reason: "lease_error" };
   }
 }
+
+
 
 export async function handleCronSyncRequest(request: Request): Promise<Response> {
   // 1. Enforce GET or POST method
@@ -160,8 +190,14 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
   const metricsBefore = getRpcMetrics();
 
   // 6. Single-flight: refuse to run concurrently with another sync run.
+  //
+  // FAIL-CLOSED. Every non-"acquired" outcome returns without performing any
+  // RPC calls or writes. `unavailable` is reported distinctly from `contended`
+  // so a missing migration or broken lock path is diagnosable rather than being
+  // mistaken for healthy contention.
   const lease = await acquireRunLease(supabaseAdmin);
-  if (!lease) {
+
+  if (lease.kind === "contended") {
     console.warn("[cron-sync] Skipped: another run holds the lease");
     return new Response(
       JSON.stringify({
@@ -171,6 +207,24 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
       }),
       {
         status: 409,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      },
+    );
+  }
+
+  if (lease.kind === "unavailable") {
+    console.error(
+      `[cron-sync] ALERT: single-flight lease unavailable (${lease.reason}); run skipped`,
+    );
+    return new Response(
+      JSON.stringify({
+        ok: false,
+        error: "Single-flight lock unavailable; run skipped to protect data integrity.",
+        code: "lease_unavailable",
+        reason: lease.reason,
+      }),
+      {
+        status: 503,
         headers: { "content-type": "application/json; charset=utf-8" },
       },
     );

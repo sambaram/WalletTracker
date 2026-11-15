@@ -1064,6 +1064,21 @@ export const EXPECTED_SECURITY_FUNCTIONS: readonly ExpectedFunctionDefinition[] 
     expectedSearchPath: "pg_catalog, pg_temp",
     allowedExecuteRoles: ["service_role", "postgres"],
   },
+  // Migration 0014 — scheduled-sync single-flight helpers. These coordinate
+  // overlap protection only; they are NOT a security boundary, so they use
+  // `search_path = public` and are restricted to service_role.
+  {
+    name: "try_cron_sync_lock",
+    isSecurityDefiner: true,
+    expectedSearchPath: "public",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "release_cron_sync_lock",
+    isSecurityDefiner: true,
+    expectedSearchPath: "public",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
 ];
 
 /**
@@ -1136,6 +1151,15 @@ export const EXPECTED_INDEX_DEFINITIONS: readonly ExpectedIndexDefinition[] = [
     tableName: "telegram_alert_deliveries",
     isUnique: false,
     definitionPattern: /CREATE\s+INDEX\s+telegram_alert_deliveries_claim_idx\s+ON\s+public\.telegram_alert_deliveries\s+USING\s+btree\s+\(user_id,\s*wallet_id,\s*status,\s*attempts\)/i,
+  },
+  // Migration 0013 — partial index backing fair cron scheduling
+  // (WHERE is_paused = false ORDER BY last_synced_at ASC NULLS FIRST).
+  {
+    indexName: "tracked_wallets_cron_fairness_idx",
+    tableName: "tracked_wallets",
+    isUnique: false,
+    definitionPattern:
+      /CREATE\s+INDEX\s+tracked_wallets_cron_fairness_idx\s+ON\s+public\.tracked_wallets\s+USING\s+btree\s+\(last_synced_at\s+ASC\s+NULLS\s+FIRST\)/i,
   },
 ];
 

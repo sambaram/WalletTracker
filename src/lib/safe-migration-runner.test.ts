@@ -31,8 +31,8 @@ describe("safe-migration-runner unit logic", () => {
     expect(MIGRATION_HISTORY_TABLE_DDL).toContain("REVOKE ALL ON SCHEMA cadelyt_meta FROM PUBLIC");
   });
 
-  it("manifest exports exactly 13 migrations", () => {
-    expect(MIGRATION_MANIFEST.length).toBe(13);
+  it("manifest exports exactly 15 migrations", () => {
+    expect(MIGRATION_MANIFEST.length).toBe(15);
   });
 
   describe("validateTargetAllowList pure unit checks", () => {
@@ -1088,6 +1088,12 @@ describe("safe-migration-runner unit logic", () => {
           tablename: "telegram_alert_deliveries",
           indexdef: "CREATE INDEX telegram_alert_deliveries_claim_idx ON public.telegram_alert_deliveries USING btree (user_id, wallet_id, status, attempts)",
         },
+        // Migration 0013
+        {
+          indexname: "tracked_wallets_cron_fairness_idx",
+          tablename: "tracked_wallets",
+          indexdef: "CREATE INDEX tracked_wallets_cron_fairness_idx ON public.tracked_wallets USING btree (last_synced_at ASC NULLS FIRST) WHERE (is_paused = false)",
+        },
       ];
 
       function createExactMockSql(customizations?: {
@@ -1101,7 +1107,7 @@ describe("safe-migration-runner unit logic", () => {
         auditWritePrivileges?: any[];
       }) {
         const publicTables = customizations?.publicTables ?? [...EXPECTED_PUBLIC_TABLES];
-        const historyCount = customizations?.historyCount ?? 13;
+        const historyCount = customizations?.historyCount ?? 15;
         const rlsAllEnabled = customizations?.rlsAllEnabled ?? true;
         const policies = customizations?.policies ?? mockValidPolicies;
         const triggers = customizations?.triggers ?? mockValidTriggers;
