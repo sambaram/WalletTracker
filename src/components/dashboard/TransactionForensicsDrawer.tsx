@@ -46,6 +46,48 @@ function formatSolAmount(lamports: number): string {
   return parseFloat(sol.toFixed(9)).toString();
 }
 
+export type TipPresentation = {
+  text: string;
+  className: string;
+  statusBadge: string;
+};
+
+export function mapTipPresentation(
+  txStatus: string | null | undefined,
+  mevTip: {
+    status?: string | null;
+    amount_lamports: number;
+    provider: string;
+  },
+): TipPresentation {
+  const isTxFailed = txStatus === 'failed';
+  const rawStatus = mevTip.status;
+  const effectiveStatus = isTxFailed ? 'ATTEMPTED_REVERTED' : (rawStatus ?? 'UNKNOWN');
+  const amountSol = formatSolAmount(mevTip.amount_lamports);
+
+  switch (effectiveStatus) {
+    case 'COMMITTED':
+      return {
+        text: `Committed MEV tip: ${amountSol} SOL to ${mevTip.provider}`,
+        className: 'text-emerald-300 font-mono',
+        statusBadge: 'COMMITTED',
+      };
+    case 'ATTEMPTED_REVERTED':
+      return {
+        text: `Attempted MEV tip: ${amountSol} SOL to ${mevTip.provider} (reverted with transaction)`,
+        className: 'text-amber-300 font-mono',
+        statusBadge: 'ATTEMPTED_REVERTED',
+      };
+    case 'UNKNOWN':
+    default:
+      return {
+        text: `Unverified MEV tip (UNVERIFIED): ${amountSol} SOL to ${mevTip.provider} — not confirmed as paid`,
+        className: 'text-amber-200 font-mono',
+        statusBadge: isTxFailed ? 'ATTEMPTED_REVERTED' : (rawStatus ?? 'UNKNOWN'),
+      };
+  }
+}
+
 interface TransactionForensicsDrawerProps {
   row: ActivityRow | null;
   isOpen: boolean;
@@ -389,40 +431,37 @@ export function TransactionForensicsDrawer({
           )}
 
           {/* SECTION 4: MEV Intelligence (if present) */}
-          {row.mev_tip && (
-            <div className="space-y-3 pt-6">
-              <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-amber-400 flex items-center gap-1.5">
-                <Zap className="h-3.5 w-3.5 text-amber-400" />
-                4. MEV Intelligence &amp; Tip Verification
-              </h3>
+          {row.mev_tip && (() => {
+            const tipPres = mapTipPresentation(row.status, row.mev_tip);
+            return (
+              <div className="space-y-3 pt-6">
+                <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-amber-400 flex items-center gap-1.5">
+                  <Zap className="h-3.5 w-3.5 text-amber-400" />
+                  4. MEV Intelligence &amp; Tip Verification
+                </h3>
 
-              <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 backdrop-blur-md p-4 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono uppercase text-[10px] tracking-wider text-amber-400 font-semibold">
-                    MEV Tip Details
-                  </span>
-                  <Badge variant="outline" className="rounded-full border-amber-500/35 text-amber-300 text-[10px] uppercase font-mono">
-                    {row.mev_tip.provider}
-                  </Badge>
-                </div>
+                <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 backdrop-blur-md p-4 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono uppercase text-[10px] tracking-wider text-amber-400 font-semibold">
+                      MEV Tip Details
+                    </span>
+                    <Badge variant="outline" className="rounded-full border-amber-500/35 text-amber-300 text-[10px] uppercase font-mono">
+                      {row.mev_tip.provider}
+                    </Badge>
+                  </div>
 
-                {row.status === "failed" || row.mev_tip.status === "ATTEMPTED_REVERTED" ? (
-                  <p className="text-amber-300 font-mono">
-                    Attempted MEV tip: {formatSolAmount(row.mev_tip.amount_lamports)} SOL to {row.mev_tip.provider} (reverted with transaction)
+                  <p className={tipPres.className}>
+                    {tipPres.text}
                   </p>
-                ) : (
-                  <p className="text-emerald-300 font-mono">
-                    Committed MEV tip: {formatSolAmount(row.mev_tip.amount_lamports)} SOL to {row.mev_tip.provider}
-                  </p>
-                )}
 
-                <div className="pt-1 text-[11px] font-mono text-zinc-400 flex items-center justify-between">
-                  <span>Recipient: {shortAddress(row.mev_tip.recipient, 8)}</span>
-                  <span>Status: {row.status === "failed" ? "ATTEMPTED_REVERTED" : row.mev_tip.status}</span>
+                  <div className="pt-1 text-[11px] font-mono text-zinc-400 flex items-center justify-between">
+                    <span>Recipient: {shortAddress(row.mev_tip.recipient, 8)}</span>
+                    <span>Status: {tipPres.statusBadge}</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* SECTION 5: Token Balance Changes (Net) */}
           <div className="space-y-3 pt-6">
@@ -435,6 +474,22 @@ export function TransactionForensicsDrawer({
                 {row.token_deltas.length} asset{row.token_deltas.length === 1 ? "" : "s"}
               </span>
             </div>
+
+            {tokenMetadataStatus && tokenMetadataStatus !== "complete" && row.token_deltas.length > 0 && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-300 font-mono flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                <div>
+                  <span className="font-semibold block text-amber-400 text-[11px] uppercase tracking-wider">
+                    Token Metadata Notice ({tokenMetadataStatus.toUpperCase()})
+                  </span>
+                  <span>
+                    {tokenMetadataStatus === "unavailable"
+                      ? "Token balance metadata unavailable for this transaction."
+                      : "Token balance metadata incomplete — some token accounts could not be attributed to this wallet."}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {row.token_deltas.length === 0 ? (
               <p className="text-xs text-zinc-500 italic p-3 rounded-xl border border-white/[0.08] bg-[rgba(255,255,255,0.02)]">

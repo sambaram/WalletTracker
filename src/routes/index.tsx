@@ -12,7 +12,7 @@ export const Route = createFileRoute("/")({
       { title: "CADELYT — See the wallets moving Solana" },
       { name: "description", content: "Track Solana wallets, investigate on-chain behavior, and get alerts when the wallets you follow make a move." },
       { property: "og:title", content: "CADELYT — See the wallets moving Solana" },
-      { property: "og:description", content: "Solana wallet tracking, smart money research and transaction alerts." },
+      { property: "og:description", content: "Solana wallet tracking, transaction forensics and real-time alerts." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -22,7 +22,7 @@ export const Route = createFileRoute("/")({
 
 const capabilities = [
   ["Wallet tracking", "Add any public Solana address, label it, tag it, and keep a clean watchlist."],
-  ["Smart money analytics", "Sample-size aware metrics with a transparent, documented methodology."],
+  ["Forensics & classification", "Fee-payer attribution and transaction classification backed by on-chain evidence."],
   ["Live activity alerts", "Real-time notifications and streaming telemetry for qualifying on-chain activity."],
   ["Token intelligence", "See which tokens a wallet touches, classified from token-flow evidence."],
   ["Historical activity", "Browse prior transactions with explorer links and classification confidence."],
@@ -67,7 +67,7 @@ function Home() {
             ))}
             <div className="flex items-end bg-ink p-8 text-ink-foreground">
               <Link to="/smart-money" className="group flex items-center gap-2 text-sm">
-                Read the methodology <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                Read the methodology (Roadmap) <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </Link>
             </div>
           </div>

@@ -36,7 +36,7 @@ import { Badge } from "@/components/ui/badge";
 import { useLiveActivity, type LiveConnectionStatus } from "@/hooks/useLiveActivity";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { TransactionForensicsDrawer } from "@/components/dashboard/TransactionForensicsDrawer";
+import { TransactionForensicsDrawer, mapTipPresentation } from "@/components/dashboard/TransactionForensicsDrawer";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 
@@ -622,9 +622,8 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                   Wallet role unavailable — transaction metadata could not be resolved.
                                 </div>
                               )}
-                              {row.token_deltas.length === 0 &&
-                                (tokenMetadataStatus === "unavailable" ||
-                                  tokenMetadataStatus === "partial") && (
+                              {tokenMetadataStatus &&
+                                tokenMetadataStatus !== "complete" && (
                                   <div className="rounded border border-amber-500/25 bg-amber-950/15 px-3.5 py-2.5 text-xs text-amber-200">
                                     {tokenMetadataStatus === "unavailable"
                                       ? "Token balance metadata unavailable for this transaction."
@@ -794,27 +793,23 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                 </div>
                               )}
 
-                              {row.mev_tip && (
-                                <div className="rounded border border-amber-500/30 bg-amber-950/20 p-2.5 font-mono text-xs">
-                                  <span className="text-amber-400 font-mono uppercase text-[10px] tracking-wider block mb-1">
-                                    MEV Tip Details
-                                  </span>
-                                  {row.status === "failed" ||
-                                  row.mev_tip.status === "ATTEMPTED_REVERTED" ? (
-                                    <p className="text-amber-300">
-                                      Attempted MEV tip:{" "}
-                                      {formatSolAmount(row.mev_tip.amount_lamports)} SOL to{" "}
-                                      {row.mev_tip.provider} (reverted with transaction)
+                              {row.mev_tip && (() => {
+                                const tipPres = mapTipPresentation(row.status, row.mev_tip);
+                                return (
+                                  <div className="rounded border border-amber-500/30 bg-amber-950/20 p-2.5 font-mono text-xs">
+                                    <span className="text-amber-400 font-mono uppercase text-[10px] tracking-wider block mb-1">
+                                      MEV Tip Details
+                                    </span>
+                                    <p className={tipPres.className}>
+                                      {tipPres.text}
                                     </p>
-                                  ) : (
-                                    <p className="text-emerald-300">
-                                      Committed MEV tip:{" "}
-                                      {formatSolAmount(row.mev_tip.amount_lamports)} SOL to{" "}
-                                      {row.mev_tip.provider}
-                                    </p>
-                                  )}
-                                </div>
-                              )}
+                                    <div className="pt-1 text-[11px] font-mono text-zinc-400 flex items-center justify-between">
+                                      <span>Recipient: {shortAddress(row.mev_tip.recipient, 8)}</span>
+                                      <span>Status: {tipPres.statusBadge}</span>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
 
                               {row.token_deltas.length > 0 && (
                                 <div>

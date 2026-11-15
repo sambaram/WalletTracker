@@ -5,10 +5,10 @@ import { Reveal } from "@/components/site/Reveal";
 export const Route = createFileRoute("/smart-money")({
   head: () => ({
     meta: [
-      { title: "Smart Money Discovery — CADELYT" },
-      { name: "description", content: "Transparent, evidence-based research on Solana wallets — with sample size and confidence." },
-      { property: "og:title", content: "Smart Money Discovery — CADELYT" },
-      { property: "og:description", content: "Evidence-based Solana wallet research." },
+      { title: "Smart Money Research & Roadmap — CADELYT" },
+      { name: "description", content: "Transparent, evidence-based research methodology on Solana wallets — planned for 2027 roadmap." },
+      { property: "og:title", content: "Smart Money Research & Roadmap — CADELYT" },
+      { property: "og:description", content: "Evidence-based Solana wallet research methodology (2027 roadmap)." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -28,9 +28,18 @@ const metrics = ["Number of classifiable trades", "Observation history", "Estima
 function Page() {
   return (
     <MarketingLayout>
-      <PageIntro eyebrow="Smart Money Discovery" title="Skill is a claim. We look for evidence.">
-        CADELYT ranks wallets only on what can be verified on-chain, and tells you how sure it is.
+      <PageIntro eyebrow="Research Methodology & Roadmap (2027)" title="Skill is a claim. We look for evidence.">
+        Our documented research methodology for evaluating wallet performance on-chain. Smart Money discovery is currently in development and scheduled for 2027 post-MVP release.
       </PageIntro>
+      <section className="border-b border-border/40 bg-zinc-950/60 px-6 py-4">
+        <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-zinc-400">
+          <span className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+            <span>Status: In Active Research · Planned for 2027 Roadmap</span>
+          </span>
+          <span className="text-zinc-500">December 2026 MVP focuses on real-time wallet tracking &amp; forensics</span>
+        </div>
+      </section>
       <section className="bg-ink text-ink-foreground">
         <div className="mx-auto grid max-w-7xl gap-14 px-6 py-24 md:grid-cols-2">
           <Reveal>
@@ -51,7 +60,7 @@ function Page() {
       </section>
       <section className="mx-auto max-w-3xl px-6 py-24 text-muted-foreground">
         <Reveal>
-          <p>PnL uses first-in-first-out cost basis and accounts for partial exits and fees where data allows. Transfers, missing prices and incomplete history reduce confidence and are shown as such. Smart money discovery is being rolled out to Pro accounts.</p>
+          <p>PnL uses first-in-first-out cost basis and accounts for partial exits and fees where data allows. Transfers, missing prices and incomplete history reduce confidence and are shown as such. Smart money discovery is currently in active research and scheduled for post-MVP release in 2027. It is not an active feature in the current December 2026 MVP.</p>
         </Reveal>
       </section>
     </MarketingLayout>
