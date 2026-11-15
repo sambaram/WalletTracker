@@ -1319,6 +1319,7 @@ describe("Release — token metadata availability", () => {
       null,
       AVAIL_WALLET,
     );
+    // The signature listing's null err cannot prove success without the body.
     expect(row?.status).toBe("unknown");
     expect(row?.classification).toBe("unknown");
     expect(row?.intelligence.involvement).toBe("UNKNOWN");

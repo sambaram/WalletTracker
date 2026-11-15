@@ -579,7 +579,19 @@ export async function callRpc(
       const code = payload.error.code;
       if (code === 429 || code === -32005) {
         rpcMetrics.rateLimitResponses++;
-        throw new SolanaRpcError("rate_limited", `RPC ${method} was rate limited.`, 429);
+        // Some providers (including QuickNode) report rate limits as a JSON-RPC
+        // error inside an HTTP 200 response. The reset hint still arrives in the
+        // HTTP headers, so parse it exactly like an HTTP 429 instead of backing
+        // off blindly (or hammering the endpoint before the window resets).
+        const retryAfterHeader = response.headers?.get("retry-after");
+        const resetHeader = response.headers?.get("x-ratelimit-reset");
+        const retryAfterMs = parseRetryAfterHeader(retryAfterHeader, resetHeader);
+        throw new SolanaRpcError(
+          "rate_limited",
+          `RPC ${method} was rate limited.`,
+          429,
+          retryAfterMs,
+        );
       }
       throw new SolanaRpcError(
         "rpc_error",
@@ -627,15 +639,29 @@ export async function callRpcWithRetry(
         const delayMs = calculateBackoffDelay(attempt, retryAfterMs);
 
         await new Promise<void>((resolve, reject) => {
-          const sleepTimer = setTimeout(resolve, delayMs);
-          if (signal) {
-            const onAbort = () => {
-              clearTimeout(sleepTimer);
-              signal.removeEventListener("abort", onAbort);
-              reject(new SolanaRpcError("timeout", `RPC ${method} aborted during retry backoff.`));
-            };
-            signal.addEventListener("abort", onAbort, { once: true });
+          let settled = false;
+          let sleepTimer: ReturnType<typeof setTimeout> | undefined;
+
+          const finish = (fn: () => void) => {
+            if (settled) return;
+            settled = true;
+            if (sleepTimer !== undefined) clearTimeout(sleepTimer);
+            signal?.removeEventListener("abort", onAbort);
+            fn();
+          };
+
+          function onAbort() {
+            finish(() =>
+              reject(new SolanaRpcError("timeout", `RPC ${method} aborted during retry backoff.`)),
+            );
           }
+
+          sleepTimer = setTimeout(() => finish(resolve), delayMs);
+          signal?.addEventListener("abort", onAbort, { once: true });
+          // `addEventListener` does not fire for an already-aborted signal, so
+          // close the race where the caller aborts between the loop check and
+          // listener registration.
+          if (signal?.aborted) onAbort();
         });
         continue;
       }

@@ -4,7 +4,8 @@ import {
   type CronWorkerDb,
   type CronWalletItem,
 } from "./cron-worker.server";
-import type { SyncResult } from "./activity.functions";
+import type { SyncResult, SyncServices } from "./activity.functions";
+import { SolanaRpcError, type RpcConfig } from "./solana-rpc.server";
 
 describe("Scheduled monitoring run execution", () => {
   it("processes active wallets, bounds limit, and collects summary stats", async () => {
@@ -176,6 +177,133 @@ describe("Scheduled monitoring run execution", () => {
     expect(summary.walletsSucceeded).toBe(1);
     expect(summary.errors).toHaveLength(1);
     expect(summary.errors[0]?.walletId).toBe("wallet-fail");
+  });
+
+  it("isolates an RPC failure per wallet: A keeps its checkpoint, B proceeds and advances", async () => {
+    const config: RpcConfig = {
+      url: "https://rpc.example.com",
+      host: "rpc.example.com",
+      timeoutMs: 1000,
+    };
+    const wallets: CronWalletItem[] = [
+      {
+        id: "wallet-a",
+        user_id: "user-a",
+        address: "AddressA",
+        label: "Failing",
+        is_paused: false,
+        checkpoint_signature: "checkpoint-a",
+      },
+      {
+        id: "wallet-b",
+        user_id: "user-b",
+        address: "AddressB",
+        label: "Healthy",
+        is_paused: false,
+        checkpoint_signature: null,
+      },
+    ];
+
+    const updates: Record<string, Record<string, unknown>> = {};
+    const upserts: Record<string, number> = {};
+
+    const mockDb: CronWorkerDb = {
+      async getActiveTrackedWallets() {
+        return { wallets, error: null };
+      },
+      createScopedWalletClient(userId: string) {
+        const wallet = wallets.find((candidate) => candidate.user_id === userId)!;
+        return {
+          from(table: string) {
+            if (table === "tracked_wallets") {
+              return {
+                select: () => ({
+                  eq: () => ({
+                    maybeSingle: async () => ({ data: wallet, error: null }),
+                  }),
+                }),
+                update: (patch: Record<string, unknown>) => {
+                  updates[wallet.id] = patch;
+                  return {
+                    eq: () => ({
+                      eq: () => ({
+                        select: async () => ({ data: [{ id: wallet.id }], error: null }),
+                      }),
+                    }),
+                  };
+                },
+              };
+            }
+            if (table === "wallet_activity") {
+              return {
+                upsert: (rows: unknown[]) => {
+                  upserts[wallet.id] = rows.length;
+                  return {
+                    select: async () => ({
+                      data: rows.map((_, index) => ({ id: `${wallet.id}-${index}` })),
+                      error: null,
+                    }),
+                  };
+                },
+              };
+            }
+            return {};
+          },
+        };
+      },
+    };
+
+    const syncServices = {
+      readRpcConfig: () => config,
+      getSignaturesForAddress: async (_config: RpcConfig, address: string) => {
+        if (address === "AddressA") {
+          throw new SolanaRpcError(
+            "rate_limited",
+            "RPC getSignaturesForAddress was rate limited.",
+            429,
+          );
+        }
+        return [{ signature: "sig-b", slot: 1 }];
+      },
+      getTransaction: async () => ({
+        slot: 1,
+        blockTime: 1_700_000_000,
+        meta: { err: null, fee: 5000 },
+      }),
+      readTelegramConfig: () => null,
+      sendTelegramMessage: async () => ({ ok: false, error: "disabled" }),
+      processOutboxAlerts: async () => ({
+        enqueued: 0,
+        sent: 0,
+        skipped: true,
+        reason: "user_not_linked",
+      }),
+      outboxDb: {} as never,
+    } as unknown as SyncServices;
+
+    const summary = await executeScheduledMonitoringRun(
+      { limit: 10 },
+      { cronDb: mockDb, syncServices },
+    );
+
+    expect(summary.walletsAttempted).toBe(2);
+    expect(summary.walletsFailed).toBe(1);
+    expect(summary.walletsSucceeded).toBe(1);
+    expect(summary.errors).toEqual([
+      expect.objectContaining({ walletId: "wallet-a", address: "AddressA" }),
+    ]);
+
+    // Wallet A: the RPC failure aborted the sync before any write, so its
+    // stored checkpoint is untouched and the same range is retried later.
+    expect(updates["wallet-a"]).toBeUndefined();
+    expect(upserts["wallet-a"]).toBeUndefined();
+
+    // Wallet B: unaffected, committed its activity and advanced its checkpoint.
+    expect(upserts["wallet-b"]).toBe(1);
+    expect(updates["wallet-b"]).toMatchObject({
+      checkpoint_signature: "sig-b",
+      sync_status: "ok",
+    });
   });
 
   it("clamps and bounds requested batch limit within 1 to 50", async () => {

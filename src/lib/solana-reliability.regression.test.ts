@@ -241,4 +241,88 @@ describe("Solana Reliability & Ingestion Regressions", () => {
     const ui = rawToUiAmount(rawDelta, 9);
     expect(ui).toBe(-0.000000001);
   });
+
+  it("keeps the stored checkpoint and writes nothing when a later signature page fails", async () => {
+    const getSignaturesForAddress = vi.fn(
+      async (cfg, addr, limit, fetchImpl, options?: { before?: string; until?: string }) => {
+        if (!options?.before) {
+          return [{ signature: "sig-2" }, { signature: "sig-1" }];
+        }
+        // Backward pagination must resume strictly before the oldest signature
+        // of the previous page.
+        expect(options.before).toBe("sig-1");
+        throw new SolanaRpcError(
+          "rate_limited",
+          "RPC getSignaturesForAddress was rate limited.",
+          429,
+        );
+      },
+    );
+    const getTransaction = vi.fn(async (_cfg, sig: string) => makeFakeTx(sig));
+
+    const services: SyncServices = {
+      readRpcConfig: () => config,
+      getSignaturesForAddress,
+      getTransaction,
+      readTelegramConfig: () => null,
+      sendTelegramMessage: (async () => ({ ok: false, error: "disabled" })) as any,
+    };
+
+    let walletUpdates = 0;
+    let activityUpserts = 0;
+    const mockClient: any = {
+      from: (table: string) => {
+        if (table === "tracked_wallets") {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    id: WALLET_ID,
+                    address: ADDRESS,
+                    is_paused: false,
+                    checkpoint_signature: "checkpoint-old",
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+            update: () => {
+              walletUpdates++;
+              return {
+                eq: () => ({
+                  eq: () => ({
+                    select: async () => ({ data: [{ id: WALLET_ID }], error: null }),
+                  }),
+                }),
+              };
+            },
+          };
+        }
+        if (table === "wallet_activity") {
+          return {
+            upsert: () => {
+              activityUpserts++;
+              return { select: async () => ({ data: [], error: null }) };
+            },
+          };
+        }
+        return {};
+      },
+    };
+
+    const result = await runSync(
+      { walletId: WALLET_ID, userId: USER_ID, limit: 2, supabase: mockClient },
+      services,
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("rate_limited");
+    expect(getSignaturesForAddress).toHaveBeenCalledTimes(2);
+    expect(getTransaction).not.toHaveBeenCalled();
+    // A mid-pagination failure must not persist a partial page or move the
+    // checkpoint: the wallet is retried from the same stored boundary.
+    expect(walletUpdates).toBe(0);
+    expect(activityUpserts).toBe(0);
+  });
 });

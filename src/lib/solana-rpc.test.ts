@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   SolanaRpcError,
+  callRpcWithRetry,
   getSignaturesForAddress,
   getTransaction,
   readRpcConfig,
@@ -213,6 +214,60 @@ describe("credential safety in error messages", () => {
   it("redactUrl removes the credential-bearing path", () => {
     expect(redactUrl(SECRET_URL)).toBe("https://rpc.example.com");
     expect(redactUrl(SECRET_URL)).not.toContain("SUPER-SECRET-API-KEY");
+  });
+
+  it("never includes the RPC URL in a network error message", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError(`fetch failed for ${SECRET_URL}`));
+    await expect(getSignaturesForAddress(config, "addr", 10, fetchMock)).rejects.toSatisfy(
+      (error: unknown) => {
+        const message = (error as Error).message;
+        return !message.includes("SUPER-SECRET-API-KEY") && !message.includes(SECRET_URL);
+      },
+    );
+  });
+
+  it("never includes the RPC URL in a timeout error message", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => {
+      const error = new Error(`aborted while calling ${SECRET_URL}`);
+      error.name = "AbortError";
+      return Promise.reject(error);
+    });
+    await expect(getSignaturesForAddress(config, "addr", 10, fetchMock)).rejects.toSatisfy(
+      (error: unknown) => {
+        const message = (error as Error).message;
+        return !message.includes("SUPER-SECRET-API-KEY") && !message.includes(SECRET_URL);
+      },
+    );
+  });
+
+  it("never echoes provider-supplied error text", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        jsonrpc: "2.0",
+        id: 1,
+        error: { code: -32000, message: `internal failure at ${SECRET_URL}` },
+      }),
+    );
+    await expect(getSignaturesForAddress(config, "addr", 10, fetchMock)).rejects.toSatisfy(
+      (error: unknown) => {
+        const message = (error as Error).message;
+        return (
+          !message.includes("SUPER-SECRET-API-KEY") &&
+          !message.includes(SECRET_URL) &&
+          !message.includes("internal failure")
+        );
+      },
+    );
+  });
+
+  it("never includes the RPC URL in a retry-exhausted rate-limit message", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}, 429));
+    await expect(
+      callRpcWithRetry(config, "getSignaturesForAddress", [], fetchMock, 0),
+    ).rejects.toSatisfy((error: unknown) => {
+      const message = (error as Error).message;
+      return !message.includes("SUPER-SECRET-API-KEY") && !message.includes(SECRET_URL);
+    });
   });
 });
 

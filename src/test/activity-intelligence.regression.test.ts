@@ -547,6 +547,8 @@ describe("Activity Intelligence Regression Test Suite", () => {
       if (!normalized) return;
 
       expect(normalized.signature).toBe(sigInfo.signature);
+      // A missing transaction body is not evidence of success, even when the
+      // signature listing reports no error.
       expect(normalized.status).toBe("unknown");
       expect(normalized.fee_lamports).toBeNull();
       // Missing metadata proves nothing about participation: never claim

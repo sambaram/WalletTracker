@@ -6,6 +6,7 @@ import {
   RpcConcurrencyLimiter,
   getRpcMetrics,
   resetRpcMetrics,
+  callRpc,
   callRpcWithRetry,
   SolanaRpcError,
   type RpcConfig,
@@ -168,6 +169,10 @@ describe("Solana RPC Resilience: Rate Limiting, Backoff & Semaphore (solana-rpc.
         message: expect.stringContaining("RPC concurrency queue depth limit reached"),
       });
 
+      // Local queue pressure is observable, so operators can distinguish it
+      // from provider-side rate limits.
+      expect(getRpcMetrics().queueFullRejections).toBe(2);
+
       resolveBlocker();
       await Promise.all([p1, p2, p3]);
     });
@@ -207,6 +212,51 @@ describe("Solana RPC Resilience: Rate Limiting, Backoff & Semaphore (solana-rpc.
   });
 
   describe("callRpcWithRetry", () => {
+    it("propagates HTTP Retry-After as retryAfterMs on a 429", async () => {
+      const fetchMock = vi.fn(async () =>
+        new Response(JSON.stringify({ error: "rate limit" }), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "7" },
+        }),
+      );
+
+      await expect(callRpc(config, "getSlot", [], fetchMock as any)).rejects.toMatchObject({
+        kind: "rate_limited",
+        status: 429,
+        retryAfterMs: 7000,
+      });
+    });
+
+    it("propagates provider reset headers from a JSON-RPC 429 inside HTTP 200", async () => {
+      const resetAtSeconds = Math.floor(Date.now() / 1000) + 5;
+      const fetchMock = vi.fn(async () =>
+        new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "rate limit" } }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "x-ratelimit-reset": String(resetAtSeconds),
+            },
+          },
+        ),
+      );
+
+      try {
+        await callRpc(config, "getSlot", [], fetchMock as any);
+        throw new Error("expected rejection");
+      } catch (error) {
+        expect(error).toBeInstanceOf(SolanaRpcError);
+        const rpcError = error as SolanaRpcError;
+        expect(rpcError.kind).toBe("rate_limited");
+        expect(rpcError.status).toBe(429);
+        // ~5s from now, with tolerance for the second boundary.
+        expect(rpcError.retryAfterMs).not.toBeNull();
+        expect(rpcError.retryAfterMs!).toBeGreaterThanOrEqual(3500);
+        expect(rpcError.retryAfterMs!).toBeLessThanOrEqual(5500);
+      }
+    });
+
     it("retries HTTP 429 using Retry-After and succeeds on retry", async () => {
       let callCount = 0;
       const fetchMock = vi.fn().mockImplementation(async () => {
