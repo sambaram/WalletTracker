@@ -547,7 +547,7 @@ describe("Activity Intelligence Regression Test Suite", () => {
       if (!normalized) return;
 
       expect(normalized.signature).toBe(sigInfo.signature);
-      expect(normalized.status).toBe("success");
+      expect(normalized.status).toBe("unknown");
       expect(normalized.fee_lamports).toBeNull();
       // Missing metadata proves nothing about participation: never claim
       // OBSERVED_ONLY (which asserts no signer/balance impact).

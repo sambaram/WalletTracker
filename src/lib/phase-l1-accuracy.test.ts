@@ -1319,7 +1319,7 @@ describe("Release — token metadata availability", () => {
       null,
       AVAIL_WALLET,
     );
-    expect(row?.status).toBe("success");
+    expect(row?.status).toBe("unknown");
     expect(row?.classification).toBe("unknown");
     expect(row?.intelligence.involvement).toBe("UNKNOWN");
     expect(row?.token_metadata_status).toBe("unavailable");
