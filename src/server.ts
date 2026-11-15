@@ -58,6 +58,11 @@ export default {
         return await handleCronSyncRequest(request);
       }
 
+      if (url.pathname === "/api/health/rpc") {
+        const { handleRpcHealthRequest } = await import("./lib/health-rpc.server");
+        return await handleRpcHealthRequest(request);
+      }
+
       if (url.pathname === "/api/live-activity") {
         const { handleLiveActivityStreamRequest } = await import("./lib/live-activity-stream.server");
         return await handleLiveActivityStreamRequest(request);

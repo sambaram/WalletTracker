@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { issueLiveActivityTicket } from "@/lib/live-activity-ticket.functions";
 import type { ActivityRow } from "@/lib/activity.functions";
 
 export type LiveConnectionStatus = "connecting" | "live" | "reconnecting" | "polling" | "offline";
@@ -75,17 +76,31 @@ export function useLiveActivity({
   const connectSSE = useCallback(async () => {
     if (!enabled || !walletId) return;
 
-    // Safely get current user JWT token
-    let token: string | undefined;
+    // SECURITY: the browser must never place its session JWT in a URL. EventSource
+    // cannot send an Authorization header, so we exchange the authenticated
+    // session for a short-lived, single-use, wallet-bound ticket and put only
+    // that opaque value in the query string. See stream-ticket.server.ts.
+    let ticket: string | undefined;
     try {
+      // Ensure a session exists before requesting a ticket; the server function
+      // authenticates via the Authorization header attached by the SDK.
       const { data: sessionData } = await supabase.auth.getSession();
-      token = sessionData.session?.access_token;
+      if (!sessionData.session?.access_token) {
+        setStatus("offline");
+        return;
+      }
+      const issued = await issueLiveActivityTicket({ data: { walletId } });
+      if (!issued.ok) {
+        setStatus("offline");
+        return;
+      }
+      ticket = issued.ticket;
     } catch {
       setStatus("offline");
       return;
     }
 
-    if (!token) {
+    if (!ticket) {
       setStatus("offline");
       return;
     }
@@ -97,7 +112,7 @@ export function useLiveActivity({
 
     setStatus(hasConnectedOnceRef.current ? "reconnecting" : "connecting");
 
-    const sseUrl = `/api/live-activity?walletId=${encodeURIComponent(walletId)}&token=${encodeURIComponent(token)}`;
+    const sseUrl = `/api/live-activity?walletId=${encodeURIComponent(walletId)}&ticket=${encodeURIComponent(ticket)}`;
     const es = new EventSource(sseUrl);
     eventSourceRef.current = es;
 

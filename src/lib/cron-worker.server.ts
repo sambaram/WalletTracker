@@ -54,11 +54,24 @@ export interface CronWorkerDb {
 export function createCronWorkerDb(supabaseAdmin: any): CronWorkerDb {
   return {
     async getActiveTrackedWallets(limit: number) {
+      // FAIRNESS: order by `last_synced_at`, NOT `checkpoint_at`.
+      //
+      // `checkpoint_at` is written only when a wallet is inserted (see
+      // wallets.functions.ts addWallet) and is never advanced by a sync, so
+      // ordering by it pins the earliest-created wallets to the front of the
+      // queue forever: once the active wallet count exceeds the batch limit,
+      // every other wallet is never monitored.
+      //
+      // `last_synced_at` IS written on every sync attempt (activity.functions.ts
+      // runSync patch). Ordering ascending therefore rotates the least-recently
+      // attempted wallet to the front, so every wallet is serviced within
+      // ceil(N / limit) runs. Nulls first means "never attempted yet" wins,
+      // which is the correct priority for a brand-new wallet.
       const { data, error } = await supabaseAdmin
         .from("tracked_wallets")
         .select("id, user_id, address, label, is_paused, checkpoint_signature")
         .eq("is_paused", false)
-        .order("checkpoint_at", { ascending: true, nullsFirst: true })
+        .order("last_synced_at", { ascending: true, nullsFirst: true })
         .limit(limit);
 
       if (error || !data) {

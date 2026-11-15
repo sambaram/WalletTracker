@@ -1,7 +1,14 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+﻿import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useLiveActivity } from "./useLiveActivity";
 import { supabase } from "@/integrations/supabase/client";
+import { issueLiveActivityTicket } from "@/lib/live-activity-ticket.functions";
+
+// The hook authenticates the SSE stream with a short-lived ticket, never with a
+// session JWT in the URL. Mock the ticket server function accordingly.
+vi.mock("@/lib/live-activity-ticket.functions", () => ({
+  issueLiveActivityTicket: vi.fn(),
+}));
 
 // Mock EventSource
 class MockEventSource {
@@ -50,6 +57,13 @@ describe("useLiveActivity Hook (useLiveActivity.ts)", () => {
       },
       error: null,
     });
+
+    // A successful ticket issuance is the normal path.
+    vi.mocked(issueLiveActivityTicket).mockResolvedValue({
+      ok: true,
+      ticket: "mock-opaque-ticket",
+      expiresAt: Date.now() + 60_000,
+    } as never);
   });
 
   afterEach(() => {
@@ -57,7 +71,7 @@ describe("useLiveActivity Hook (useLiveActivity.ts)", () => {
     vi.restoreAllMocks();
   });
 
-  it("establishes SSE connection with walletId and token", async () => {
+  it("establishes SSE connection with walletId and a short-lived ticket", async () => {
     const onNewActivity = vi.fn();
     const onGapRecovery = vi.fn();
 
@@ -70,15 +84,23 @@ describe("useLiveActivity Hook (useLiveActivity.ts)", () => {
       }),
     );
 
-    // Allow promise tick
+    // Allow the async ticket exchange to settle
     await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
       await Promise.resolve();
     });
 
     expect(MockEventSource.instances.length).toBe(1);
     const es = MockEventSource.instances[0]!;
     expect(es.url).toContain("walletId=bae63646-2d3d-4006-a03e-d0f63ad8ca8e");
-    expect(es.url).toContain("token=mock-jwt-token-xyz");
+    // The URL carries only the opaque ticket.
+    expect(es.url).toContain("ticket=mock-opaque-ticket");
+    // SECURITY: the session JWT must never appear in the stream URL.
+    expect(es.url).not.toContain("mock-jwt-token-xyz");
+    expect(es.url).not.toContain("token=");
 
     // Simulate connected event
     await act(async () => {
@@ -102,6 +124,8 @@ describe("useLiveActivity Hook (useLiveActivity.ts)", () => {
     );
 
     await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
       await Promise.resolve();
     });
 
@@ -134,6 +158,8 @@ describe("useLiveActivity Hook (useLiveActivity.ts)", () => {
     );
 
     await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
       await Promise.resolve();
     });
 

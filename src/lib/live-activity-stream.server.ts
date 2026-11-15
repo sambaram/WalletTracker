@@ -18,6 +18,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { readRpcConfig, type RpcConfig } from "./solana-rpc.server";
 import { subscribeWalletLogs, type SubscriptionHandle } from "./quicknode-wss.server";
 import { processLiveNotification } from "./live-activity.server";
+import { redeemStreamTicket } from "./stream-ticket.server";
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
@@ -41,6 +42,15 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 
 /**
  * Validates request authentication and wallet ownership.
+ *
+ * Accepts EITHER:
+ *  - `Authorization: Bearer <jwt>` header (preferred; used by fetch-based clients), or
+ *  - `?ticket=<opaque ticket>` query parameter (used by EventSource, which cannot
+ *    set headers).
+ *
+ * A raw session JWT in the query string is REJECTED. Putting a bearer token in a
+ * URL leaks it into proxy/CDN access logs, browser history and Referer headers.
+ * See stream-ticket.server.ts for the ticket design.
  */
 async function authenticateRequestAndWallet(
   request: Request,
@@ -48,21 +58,92 @@ async function authenticateRequestAndWallet(
 ): Promise<{ ok: true; userId: string; wallet: { id: string; address: string; checkpoint_signature: string | null } } | { ok: false; status: number; error: string }> {
   const authHeader = request.headers.get("authorization");
   const queryToken = url.searchParams.get("token");
-  const token = authHeader?.startsWith("Bearer ") ? authHeader.replace("Bearer ", "").trim() : queryToken?.trim();
+  const queryTicket = url.searchParams.get("ticket");
 
-  if (!token) {
-    return { ok: false, status: 401, error: "Unauthorized: Missing authentication token" };
-  }
-
+  // SECURITY: refuse a bare JWT supplied via the URL. Only an opaque ticket is
+  // accepted there. This makes the old leaky call pattern fail loudly instead of
+  // silently continuing to work.
   const walletId = url.searchParams.get("walletId")?.trim();
   if (!walletId) {
     return { ok: false, status: 400, error: "Bad Request: Missing walletId parameter" };
   }
 
+  if (!authHeader && queryToken) {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        "Bad Request: pass a short-lived ticket via ?ticket=, not a session token. Session tokens must never appear in a URL.",
+    };
+  }
+
+  const token = authHeader?.startsWith("Bearer ")
+    ? authHeader.replace("Bearer ", "").trim()
+    : undefined;
+
+  if (!token && !queryTicket) {
+    return { ok: false, status: 401, error: "Unauthorized: Missing authentication token" };
+  }
+
+
   const SUPABASE_URL = process.env["SUPABASE_URL"]?.trim();
   const SUPABASE_PUBLISHABLE_KEY = process.env["SUPABASE_PUBLISHABLE_KEY"]?.trim();
   const SUPABASE_SECRET_KEY = process.env["SUPABASE_SECRET_KEY"]?.trim() || process.env["SUPABASE_SERVICE_ROLE_KEY"]?.trim();
 
+  // -------------------------------------------------------------------------
+  // Path A: opaque ticket (the EventSource path).
+  //
+  // The ticket was minted by issueLiveActivityTicket for one specific
+  // (userId, walletId). Redeeming it is single-use, so this cannot be replayed.
+  //
+  // Ticket validation happens BEFORE the Supabase configuration check: an
+  // unknown, expired, or wallet-mismatched ticket is a client error (401/403)
+  // and must not be masked by a 500 caused by unconfigured server env.
+  // -------------------------------------------------------------------------
+  if (queryTicket) {
+    const binding = redeemStreamTicket(queryTicket);
+    if (!binding) {
+      return { ok: false, status: 401, error: "Unauthorized: Invalid or expired ticket" };
+    }
+
+    // A ticket is bound to one wallet; it must not be reused for another.
+    if (binding.walletId !== walletId) {
+      return { ok: false, status: 403, error: "Forbidden: Ticket does not match wallet" };
+    }
+
+    if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
+      return { ok: false, status: 500, error: "Internal Server Error: Supabase is not configured" };
+    }
+
+    // Re-verify the wallet and its stored owner with the service-role client, so
+    // a revoked or transferred wallet cannot be streamed via an old ticket.
+    const adminClient = createClient<Database>(SUPABASE_URL, SUPABASE_SECRET_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    const { data: wallet, error: walletError } = await adminClient
+      .from("tracked_wallets")
+      .select("id, address, checkpoint_signature, is_paused, user_id")
+      .eq("id", walletId)
+      .maybeSingle();
+
+    if (walletError || !wallet) {
+      return { ok: false, status: 403, error: "Forbidden: Wallet not found or access denied" };
+    }
+    if (wallet.user_id !== binding.userId) {
+      return { ok: false, status: 403, error: "Forbidden: Wallet not found or access denied" };
+    }
+    if (wallet.is_paused) {
+      return { ok: false, status: 400, error: "Bad Request: Wallet is paused" };
+    }
+
+    const { user_id: _owner, ...walletView } = wallet;
+    return { ok: true, userId: binding.userId, wallet: walletView };
+  }
+
+  // -------------------------------------------------------------------------
+  // Path B: Authorization: Bearer <jwt> header.
+  // -------------------------------------------------------------------------
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !SUPABASE_SECRET_KEY) {
     return { ok: false, status: 500, error: "Internal Server Error: Supabase is not configured" };
   }
@@ -75,6 +156,7 @@ async function authenticateRequestAndWallet(
     },
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
 
   const { data: claimsData, error: claimsError } = await userClient.auth.getClaims(token);
   const userId = claimsData?.claims?.sub;
