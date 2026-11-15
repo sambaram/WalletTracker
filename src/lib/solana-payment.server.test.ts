@@ -258,6 +258,22 @@ describe("solana-payment.server", () => {
       expect(res.amountPaidLamports).toBe(100_000_000n);
     });
 
+    it("rejects an SPL-token transfer to the treasury as proof of payment (asset spoofing)", async () => {
+      // The transaction contains only an SPL-token instruction that mentions
+      // the treasury, while the balance delta still looks like +100M lamports.
+      // Token movement is not native SOL payment; attribution must fail closed.
+      const tx = buildTx({ instructions: [otherInstruction()] });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+
+      expect(res.status).toBe("wrong_recipient");
+      expect(res.amountPaidLamports).toBeUndefined();
+    });
+
     it("rejects a transfer to an address other than the invoice recipient", async () => {
       const tx = buildTx({}, ATTACKER);
       const res = await verifySolanaPayment(
@@ -313,6 +329,7 @@ describe("solana-payment.server", () => {
       const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
 
       expect(res.status).toBe("not_found");
+      expect(res.retryable).toBe(true);
     });
 
     it("rejects failed on-chain transactions", async () => {
@@ -508,6 +525,28 @@ describe("solana-payment.server", () => {
       expect(res.status).toBe("inconclusive");
     });
 
+    it("fails closed when the err field is absent (success cannot be proven)", async () => {
+      // `meta` exists but does not prove execution succeeded. A missing `err`
+      // is not the same as `err === null`; hold the payment as retryable.
+      const tx = buildTx({
+        meta: {
+          preBalances: [500_000_000, 10_000_000],
+          postBalances: [399_995_000, 110_000_000],
+          preTokenBalances: [],
+          postTokenBalances: [],
+        },
+      });
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        buildMockRpcFetch(tx),
+      );
+
+      expect(res.status).toBe("inconclusive");
+      expect(res.retryable).toBe(true);
+    });
+
     it("fails closed when blockTime is null (timing cannot be proven)", async () => {
       const res = await verifySolanaPayment(
         mockRpcConfig,
@@ -646,12 +685,7 @@ describe("solana-payment.server", () => {
         }),
       } as unknown as Response);
 
-      const res = await verifySolanaPayment(
-        mockRpcConfig,
-        sampleInvoice,
-        validSig,
-        fetchSpy,
-      );
+      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchSpy);
       expect(res.status).toBe("verified");
       expect(fetchSpy).toHaveBeenCalled();
       const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body)) as { params: unknown[] };

@@ -33,7 +33,7 @@ function systemTransfer(destination: string, lamports: number, source = SENDER) 
 
 function buildMockRpcFetch(
   overrides: {
-    err?: any;
+    err?: unknown;
     recipient?: string;
     amount?: number;
     sig?: string;
@@ -152,7 +152,7 @@ describe("billing.functions server operations", () => {
         getUserSubscription: vi.fn(),
         createInvoice: vi.fn(),
         getInvoice: vi.fn(),
-        settlementClient: {} as any,
+        settlementClient: {} as SettlementClient,
       };
 
       const res = await executeCreateInvoice(mockDb, "user-123", "nonexistent-plan", {
@@ -171,7 +171,7 @@ describe("billing.functions server operations", () => {
         getUserSubscription: vi.fn(),
         createInvoice: vi.fn(),
         getInvoice: vi.fn(),
-        settlementClient: {} as any,
+        settlementClient: {} as SettlementClient,
       };
 
       const res = await executeCreateInvoice(mockDb, "user-123", "pro", {});
@@ -197,7 +197,7 @@ describe("billing.functions server operations", () => {
           expires_at: new Date(Date.now() + 3600 * 1000).toISOString(),
         }),
         getInvoice: vi.fn(),
-        settlementClient: {} as any,
+        settlementClient: {} as SettlementClient,
       };
 
       const res = await executeCreateInvoice(mockDb, "user-123", "pro", {
@@ -528,6 +528,104 @@ describe("billing.functions server operations", () => {
         expect(res.payerAddress).toBe(SENDER);
       }
       expect(db.applied.get("inv-1")).toBe(VALID_SIG);
+    });
+
+    it("9. Holds an unconfirmed/pending transaction as retryable and never writes", async () => {
+      const db = fakeDbClient();
+      const apply = vi.spyOn(db.client, "applyInvoicePayment");
+      const invoice = {
+        id: "inv-1",
+        userId: "user-123",
+        planId: "pro",
+        amountLamports: 50_000_000n,
+        recipientAddress: VALID_TREASURY,
+        network: "mainnet-beta" as const,
+        status: "pending" as const,
+        expiresAt: new Date(1_700_003_600 * 1000),
+        createdAt: new Date(1_700_000_000 * 1000),
+      };
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(invoice),
+        settlementClient: db.client,
+      };
+
+      // At finalized commitment, a pending/unconfirmed transaction is not
+      // returned by getTransaction (result: null) and must be retryable.
+      const rpcFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ jsonrpc: "2.0", id: 1, result: null }),
+      } as unknown as Response) as unknown as typeof fetch;
+
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        "inv-1",
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        rpcFetch,
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.retryable).toBe(true);
+        expect(res.error).toMatch(/not found|confirming|retry|dropped/i);
+      }
+      expect(apply).not.toHaveBeenCalled();
+      expect(db.applied.size).toBe(0);
+      expect(db.ownedSignatures.size).toBe(0);
+    });
+
+    it("10. Rejects a malformed transaction response as non-retryable and never writes", async () => {
+      const db = fakeDbClient();
+      const apply = vi.spyOn(db.client, "applyInvoicePayment");
+      const invoice = {
+        id: "inv-1",
+        userId: "user-123",
+        planId: "pro",
+        amountLamports: 50_000_000n,
+        recipientAddress: VALID_TREASURY,
+        network: "mainnet-beta" as const,
+        status: "pending" as const,
+        expiresAt: new Date(1_700_003_600 * 1000),
+        createdAt: new Date(1_700_000_000 * 1000),
+      };
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(invoice),
+        settlementClient: db.client,
+      };
+
+      // Schema-invalid RPC payload (slot must be a number).
+      const rpcFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ jsonrpc: "2.0", id: 1, result: { slot: "not-a-number" } }),
+      } as unknown as Response) as unknown as typeof fetch;
+
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        "inv-1",
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        rpcFetch,
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.retryable).toBe(false);
+        expect(res.error).toMatch(/unusable|malformed|failed closed/i);
+      }
+      expect(apply).not.toHaveBeenCalled();
+      expect(db.applied.size).toBe(0);
     });
 
     it("records payer address and extends existing active Pro period without shortening", async () => {

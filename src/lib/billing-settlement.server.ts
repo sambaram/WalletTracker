@@ -127,25 +127,65 @@ export async function settleVerifiedPayment(
     client.isSignatureReused,
   );
 
-  // `already_used` stays ambiguous at this layer: it may mean this very invoice
-  // already settled (a retry) or that another invoice owns the signature. The
-  // database settles that question idempotently.
-  if (verification.status !== "verified" && verification.status !== "already_used") {
+  // `already_used` means the signature is already in the ledger. Resolve whether
+  // it belongs to THIS invoice before attempting settlement.
+  //
+  // WHY WE CANNOT DEFER TO THE SQL RPC: migration 0007 checks underpayment
+  // (`_amount_lamports < invoice.amount_lamports`) BEFORE allocating the
+  // signature. The verifier short-circuits a replay pre-check before fetching
+  // the transaction, so `amountPaidLamports` is absent here. A cross-invoice
+  // replay would therefore reach the RPC with 0 lamports and surface as P0002
+  // ("underpaid") instead of P0003 ("signature already used"). Classifying it
+  // here keeps replay detection authoritative and avoids a zero-amount write.
+  if (verification.status === "already_used") {
+    try {
+      const ownInvoice = await client.invoiceAlreadySettled({
+        invoiceId: invoice.id,
+        signature: verification.signature,
+      });
+      return ownInvoice
+        ? { status: "already_settled", verification }
+        : { status: "rejected_replay", verification };
+    } catch {
+      // Ownership of the signature cannot be proven. Retry rather than
+      // falsely accepting or falsely rejecting a legitimate retry.
+      return {
+        status: "inconclusive",
+        verification,
+        message: "Settlement state could not be determined; retry later.",
+      };
+    }
+  }
+
+  if (verification.status !== "verified") {
     return { status: "rejected", verification };
   }
 
   const blockTime =
     typeof verification.blockTime === "number" ? new Date(verification.blockTime * 1000) : null;
 
-  const { data, error } = await client.applyInvoicePayment({
-    invoiceId: invoice.id,
-    userId,
-    signature: verification.signature,
-    amountLamports: verification.amountPaidLamports ?? 0n,
-    blockTime,
-    periodDays,
-    payerAddress: verification.senderAddress,
-  });
+  let settled: Awaited<ReturnType<SettlementClient["applyInvoicePayment"]>>;
+  try {
+    settled = await client.applyInvoicePayment({
+      invoiceId: invoice.id,
+      userId,
+      signature: verification.signature,
+      amountLamports: verification.amountPaidLamports ?? 0n,
+      blockTime,
+      periodDays,
+      payerAddress: verification.senderAddress,
+    });
+  } catch {
+    // The settlement RPC is a single transaction, so a transport failure could
+    // not have committed entitlement. Surface it as retryable, never success.
+    return {
+      status: "inconclusive",
+      verification,
+      message: "Settlement could not be recorded; retry later.",
+    };
+  }
+
+  const { data, error } = settled;
 
   if (error) {
     switch (error.code) {

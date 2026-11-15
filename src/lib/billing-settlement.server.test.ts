@@ -168,7 +168,10 @@ describe("billing-settlement.server", () => {
 
   it("reports rejected_replay when the database owns the signature for another invoice", async () => {
     const db = fakeDatabase();
+    // A signature allocated to another invoice makes the verifier pre-check
+    // return `already_used`; ownership of THIS invoice is false.
     db.ownedSignatures.add(validSig);
+    const apply = vi.spyOn(db.client, "applyInvoicePayment");
 
     const outcome = await settleVerifiedPayment(
       { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
@@ -176,7 +179,40 @@ describe("billing-settlement.server", () => {
     );
 
     expect(outcome.status).toBe("rejected_replay");
+    // The real SQL RPC checks underpayment before the signature PK, so a
+    // 0-lamport replay would be misreported as P0002 if we called it here.
+    expect(apply).not.toHaveBeenCalled();
     expect(db.applied.size).toBe(0);
+  });
+
+  it("reports already_settled on retry without a second settlement write", async () => {
+    const db = fakeDatabase();
+    const params = { config, invoice, userId: "user-1", signature: validSig };
+
+    const first = await settleVerifiedPayment({ ...params, fetchImpl: rpcFetch() }, db.client);
+    expect(first.status).toBe("settled");
+
+    const apply = vi.spyOn(db.client, "applyInvoicePayment");
+    const second = await settleVerifiedPayment({ ...params, fetchImpl: rpcFetch() }, db.client);
+
+    expect(second.status).toBe("already_settled");
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("treats a thrown settlement transport error as inconclusive, never success", async () => {
+    const db = fakeDatabase();
+    db.client.applyInvoicePayment = async () => {
+      throw new Error("socket hang up");
+    };
+
+    const outcome = await settleVerifiedPayment(
+      { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
+      db.client,
+    );
+
+    expect(outcome.status).toBe("inconclusive");
+    expect(db.applied.size).toBe(0);
+    expect(db.ownedSignatures.size).toBe(0);
   });
 
   it("never writes when verification does not succeed", async () => {
@@ -224,6 +260,34 @@ describe("billing-settlement.server", () => {
       );
       expect(outcome.status).toBe("rejected");
     }
+  });
+
+  it("settles only one of two concurrently-submitted invoices for the same signature", async () => {
+    const db = fakeDatabase();
+    const otherInvoice: InvoiceDetails = { ...invoice, id: "inv-2" };
+
+    const [first, second] = await Promise.all([
+      settleVerifiedPayment(
+        { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
+        db.client,
+      ),
+      settleVerifiedPayment(
+        {
+          config,
+          invoice: otherInvoice,
+          userId: "user-1",
+          signature: validSig,
+          fetchImpl: rpcFetch(),
+        },
+        db.client,
+      ),
+    ]);
+
+    const settled = [first, second].filter((o) => o.status === "settled");
+    const replayed = [first, second].filter((o) => o.status === "rejected_replay");
+    expect(settled).toHaveLength(1);
+    expect(replayed).toHaveLength(1);
+    expect(db.applied.size).toBe(1);
   });
 
   it("lets only one of several concurrent attempts extend the subscription", async () => {
