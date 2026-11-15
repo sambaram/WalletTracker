@@ -1,5 +1,9 @@
-﻿import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { CRON_SYNC_ADVISORY_LOCK_KEY } from "./cron-endpoint.server";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import {
+  CRON_SYNC_LEASE_KEY,
+  CRON_SYNC_LEASE_TTL_SECONDS,
+  CRON_SYNC_ADVISORY_LOCK_KEY,
+} from "./cron-endpoint.server";
 
 /**
  * Single-flight lease safety tests.
@@ -9,9 +13,9 @@ import { CRON_SYNC_ADVISORY_LOCK_KEY } from "./cron-endpoint.server";
  *   contended   -> no RPC calls, no writes
  *   unavailable -> no RPC calls, no writes, and observable
  *
- * An advisory lock that silently degrades to "no lock" is worse than no lock,
- * because the operator believes overlap is prevented. These tests pin that the
- * handler fails CLOSED in every non-acquired case.
+ * Migration 0015 provides a distributed table lease with owner fencing.
+ * Migration 0014 provides fallback connection-scoped advisory locking.
+ * An unhandled lock failure must fail CLOSED in every case.
  */
 
 const SECRET = "test-cron-secret-abcdef123456";
@@ -66,126 +70,224 @@ describe("Cron single-flight lease safety", () => {
     vi.doUnmock("./cron-worker.server");
   });
 
-  it("returns 409 and runs nothing when another worker holds the lock", async () => {
-    const { handler, admin } = await loadHandler(async () => ({
-      data: false,
-      error: null,
-    }));
+  describe("Primary distributed table lease (Migration 0015)", () => {
+    it("returns 409 and runs nothing when another worker holds the table lease", async () => {
+      const { handler, admin } = await loadHandler(async (fn) => {
+        if (fn === "acquire_cron_lease") {
+          return { data: false, error: null };
+        }
+        throw new Error(`Unexpected function call: ${fn}`);
+      });
 
-    const res = await handler(authedRequest());
+      const res = await handler(authedRequest());
 
-    expect(res.status).toBe(409);
-    expect(((await res.json()) as { code: string }).code).toBe("run_in_progress");
-    // Exactly one RPC call (the acquire). No release, because we never held it.
-    expect(admin.rpc).toHaveBeenCalledTimes(1);
-    expect(admin.rpc).toHaveBeenCalledWith("try_cron_sync_lock", {
-      p_lock_key: CRON_SYNC_ADVISORY_LOCK_KEY,
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as { code: string }).code).toBe("run_in_progress");
+      // Exactly one RPC call (the acquire). No release, because we never held it.
+      expect(admin.rpc).toHaveBeenCalledTimes(1);
+      const call = admin.rpc.mock.calls[0] as [string, { p_lease_key: string; p_owner_token: string; p_ttl_seconds: number }];
+      expect(call[0]).toBe("acquire_cron_lease");
+      expect(call[1].p_lease_key).toBe(CRON_SYNC_LEASE_KEY);
+      expect(call[1].p_ttl_seconds).toBe(CRON_SYNC_LEASE_TTL_SECONDS);
+      expect(typeof call[1].p_owner_token).toBe("string");
+      expect(call[1].p_owner_token.length).toBeGreaterThan(0);
+    });
+
+    it("acquires, runs, and releases with owner token on success", async () => {
+      vi.doMock("./cron-worker.server", () => ({
+        DEFAULT_CRON_WALLET_BATCH_LIMIT: 10,
+        MAX_CRON_WALLET_BATCH_LIMIT: 50,
+        createCronWorkerDb: () => ({
+          getActiveTrackedWallets: async () => ({ wallets: [], error: null }),
+          createScopedWalletClient: () => ({}),
+        }),
+        executeScheduledMonitoringRun: async () => ({
+          walletsAttempted: 0,
+          walletsSucceeded: 0,
+          walletsFailed: 0,
+          totalInserted: 0,
+          totalDuplicates: 0,
+          alertsEnqueued: 0,
+          alertsSent: 0,
+          errors: [],
+        }),
+      }));
+
+      const calls: Array<{ fn: string; args: any }> = [];
+      const { handler } = await loadHandler(async (fn, args) => {
+        calls.push({ fn, args });
+        return { data: true, error: null };
+      });
+
+      const res = await handler(authedRequest());
+
+      expect(res.status).toBe(200);
+      expect(calls.map((c) => c.fn)).toEqual(["acquire_cron_lease", "release_cron_lease"]);
+
+      // Verify owner fencing: release MUST use the exact same owner token as acquire
+      const acquireToken = calls[0]?.args?.p_owner_token;
+      const releaseToken = calls[1]?.args?.p_owner_token;
+      expect(acquireToken).toBeDefined();
+      expect(acquireToken).toBe(releaseToken);
+      expect(calls[1]?.args?.p_lease_key).toBe(CRON_SYNC_LEASE_KEY);
+
+      const body = (await res.json()) as { ok: boolean; degraded: boolean };
+      expect(body.ok).toBe(true);
+      expect(body.degraded).toBe(false);
+    });
+
+    it("releases the table lease after the worker fails", async () => {
+      vi.doMock("./cron-worker.server", () => ({
+        DEFAULT_CRON_WALLET_BATCH_LIMIT: 10,
+        MAX_CRON_WALLET_BATCH_LIMIT: 50,
+        createCronWorkerDb: () => ({
+          getActiveTrackedWallets: async () => ({ wallets: [], error: null }),
+          createScopedWalletClient: () => ({}),
+        }),
+        executeScheduledMonitoringRun: async () => {
+          throw new Error("worker exploded");
+        },
+      }));
+
+      const calls: string[] = [];
+      const { handler } = await loadHandler(async (fn) => {
+        calls.push(fn);
+        return { data: true, error: null };
+      });
+
+      const res = await handler(authedRequest());
+
+      expect(res.status).toBe(500);
+      expect(calls).toEqual(["acquire_cron_lease", "release_cron_lease"]);
+    });
+
+    it("returns 503 and runs nothing when acquire_cron_lease returns non-fallback database error", async () => {
+      const { handler, admin } = await loadHandler(async (fn) => {
+        if (fn === "acquire_cron_lease") {
+          return { data: null, error: { code: "42501" } }; // permission denied
+        }
+        throw new Error(`Unexpected function call: ${fn}`);
+      });
+
+      const res = await handler(authedRequest());
+
+      expect(res.status).toBe(503);
+      const body = (await res.json()) as { code: string; reason: string };
+      expect(body.code).toBe("lease_unavailable");
+      expect(body.reason).toBe("42501");
+      expect(admin.rpc).toHaveBeenCalledTimes(1);
     });
   });
 
-  it("returns 503 and runs nothing when the lock helper is missing", async () => {
-    // Simulates migration 0014 not yet applied.
-    const { handler, admin } = await loadHandler(async () => ({
-      data: null,
-      error: { code: "PGRST202" },
-    }));
+  describe("Fallback advisory lock safety (Migration 0014)", () => {
+    it("falls back to try_cron_sync_lock when acquire_cron_lease helper is missing (PGRST202)", async () => {
+      vi.doMock("./cron-worker.server", () => ({
+        DEFAULT_CRON_WALLET_BATCH_LIMIT: 10,
+        MAX_CRON_WALLET_BATCH_LIMIT: 50,
+        createCronWorkerDb: () => ({
+          getActiveTrackedWallets: async () => ({ wallets: [], error: null }),
+          createScopedWalletClient: () => ({}),
+        }),
+        executeScheduledMonitoringRun: async () => ({
+          walletsAttempted: 0,
+          walletsSucceeded: 0,
+          walletsFailed: 0,
+          totalInserted: 0,
+          totalDuplicates: 0,
+          alertsEnqueued: 0,
+          alertsSent: 0,
+          errors: [],
+        }),
+      }));
 
-    const res = await handler(authedRequest());
+      const calls: string[] = [];
+      const { handler } = await loadHandler(async (fn) => {
+        calls.push(fn);
+        if (fn === "acquire_cron_lease") {
+          return { data: null, error: { code: "PGRST202" } };
+        }
+        if (fn === "try_cron_sync_lock") {
+          return { data: true, error: null };
+        }
+        if (fn === "release_cron_sync_lock") {
+          return { data: true, error: null };
+        }
+        throw new Error(`Unexpected function: ${fn}`);
+      });
 
-    expect(res.status).toBe(503);
-    const body = (await res.json()) as { code: string; reason: string };
-    expect(body.code).toBe("lease_unavailable");
-    expect(body.reason).toBe("PGRST202");
-    expect(admin.rpc).toHaveBeenCalledTimes(1);
-  });
+      const res = await handler(authedRequest());
 
-  it("returns 503 and runs nothing when the lock RPC throws", async () => {
-    const { handler } = await loadHandler(async () => {
-      throw new Error("network down");
+      expect(res.status).toBe(200);
+      expect(calls).toEqual([
+        "acquire_cron_lease",
+        "try_cron_sync_lock",
+        "release_cron_sync_lock",
+      ]);
     });
 
-    const res = await handler(authedRequest());
+    it("returns 409 when fallback advisory lock is contended", async () => {
+      const { handler, admin } = await loadHandler(async (fn) => {
+        if (fn === "acquire_cron_lease") {
+          return { data: null, error: { code: "PGRST202" } };
+        }
+        if (fn === "try_cron_sync_lock") {
+          return { data: false, error: null };
+        }
+        throw new Error(`Unexpected function: ${fn}`);
+      });
 
-    expect(res.status).toBe(503);
-    const body = (await res.json()) as { code: string; reason: string };
-    expect(body.code).toBe("lease_unavailable");
-    expect(body.reason).toBe("lease_error");
-  });
+      const res = await handler(authedRequest());
 
-  it("releases the lock after the worker fails", async () => {
-    vi.doMock("./cron-worker.server", () => ({
-      DEFAULT_CRON_WALLET_BATCH_LIMIT: 10,
-      MAX_CRON_WALLET_BATCH_LIMIT: 50,
-      createCronWorkerDb: () => ({
-        getActiveTrackedWallets: async () => ({ wallets: [], error: null }),
-        createScopedWalletClient: () => ({}),
-      }),
-      executeScheduledMonitoringRun: async () => {
-        throw new Error("worker exploded");
-      },
-    }));
-
-    const calls: string[] = [];
-    const { handler } = await loadHandler(async (fn) => {
-      calls.push(fn);
-      return { data: true, error: null };
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as { code: string }).code).toBe("run_in_progress");
+      expect(admin.rpc).toHaveBeenCalledTimes(2);
+      expect(admin.rpc).toHaveBeenNthCalledWith(2, "try_cron_sync_lock", {
+        p_lock_key: CRON_SYNC_ADVISORY_LOCK_KEY,
+      });
     });
 
-    const res = await handler(authedRequest());
+    it("returns 503 when both migration 0015 and 0014 helpers are missing", async () => {
+      const { handler, admin } = await loadHandler(async () => ({
+        data: null,
+        error: { code: "PGRST202" },
+      }));
 
-    expect(res.status).toBe(500);
-    expect(calls).toContain("try_cron_sync_lock");
-    // Release MUST still be attempted.
-    expect(calls).toContain("release_cron_sync_lock");
+      const res = await handler(authedRequest());
+
+      expect(res.status).toBe(503);
+      const body = (await res.json()) as { code: string; reason: string };
+      expect(body.code).toBe("lease_unavailable");
+      expect(body.reason).toBe("PGRST202");
+      expect(admin.rpc).toHaveBeenCalledTimes(2);
+    });
   });
 
-  it("acquires, runs, and releases on success", async () => {
-    vi.doMock("./cron-worker.server", () => ({
-      DEFAULT_CRON_WALLET_BATCH_LIMIT: 10,
-      MAX_CRON_WALLET_BATCH_LIMIT: 50,
-      createCronWorkerDb: () => ({
-        getActiveTrackedWallets: async () => ({ wallets: [], error: null }),
-        createScopedWalletClient: () => ({}),
-      }),
-      executeScheduledMonitoringRun: async () => ({
-        walletsAttempted: 0,
-        walletsSucceeded: 0,
-        walletsFailed: 0,
-        totalInserted: 0,
-        totalDuplicates: 0,
-        alertsEnqueued: 0,
-        alertsSent: 0,
-        errors: [],
-      }),
-    }));
+  describe("Fail-closed boundary and authentication", () => {
+    it("returns 503 and runs nothing when the lock RPC throws", async () => {
+      const { handler } = await loadHandler(async () => {
+        throw new Error("network down");
+      });
 
-    const calls: string[] = [];
-    const { handler } = await loadHandler(async (fn) => {
-      calls.push(fn);
-      return { data: true, error: null };
+      const res = await handler(authedRequest());
+
+      expect(res.status).toBe(503);
+      const body = (await res.json()) as { code: string; reason: string };
+      expect(body.code).toBe("lease_unavailable");
+      expect(body.reason).toBe("lease_error");
     });
 
-    const res = await handler(authedRequest());
+    it("rejects unauthenticated callers before touching the lock", async () => {
+      const { handler, admin } = await loadHandler(async () => ({ data: true, error: null }));
 
-    expect(res.status).toBe(200);
-    expect(calls).toEqual(["try_cron_sync_lock", "release_cron_sync_lock"]);
+      const res = await handler(
+        new Request("http://localhost:3000/api/cron/sync-wallets", {
+          method: "POST",
+          headers: { authorization: "Bearer wrong-secret" },
+        }),
+      );
 
-    const body = (await res.json()) as { ok: boolean; degraded: boolean };
-    expect(body.ok).toBe(true);
-    expect(body.degraded).toBe(false);
-  });
-
-  it("rejects unauthenticated callers before touching the lock", async () => {
-    const { handler, admin } = await loadHandler(async () => ({ data: true, error: null }));
-
-    const res = await handler(
-      new Request("http://localhost:3000/api/cron/sync-wallets", {
-        method: "POST",
-        headers: { authorization: "Bearer wrong-secret" },
-      }),
-    );
-
-    expect(res.status).toBe(401);
-    expect(admin.rpc).not.toHaveBeenCalled();
+      expect(res.status).toBe(401);
+      expect(admin.rpc).not.toHaveBeenCalled();
+    });
   });
 });

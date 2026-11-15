@@ -36,7 +36,19 @@ export const CRON_SYNC_SCHEDULE = `*/${CRON_SYNC_INTERVAL_MINUTES} * * * *`;
 export const CRON_SYNC_PATH = "/api/cron/sync-wallets";
 
 /**
- * Advisory-lock key for the scheduled sync run.
+ * Distributed table-based lease key for scheduled sync run (Migration 0015).
+ * Resilient to connection poolers (Supavisor / PostgREST) and supports owner fencing.
+ */
+export const CRON_SYNC_LEASE_KEY = "cron:sync-wallets";
+
+/**
+ * Duration in seconds that the distributed lease remains valid if not renewed.
+ * Default 120s (2 minutes), safely sized within the 5-minute schedule cadence.
+ */
+export const CRON_SYNC_LEASE_TTL_SECONDS = 120;
+
+/**
+ * Advisory-lock key for fallback single-flight lease (Migration 0014).
  *
  * Held for the duration of one run so two overlapping triggers (platform cron
  * plus a manual invocation, a retry, or an external scheduler) cannot select and
@@ -67,10 +79,17 @@ type LeaseResult =
 /**
  * Acquires the single-flight lease for the sync run.
  *
+ * STRATEGY:
+ *   1. Primary (Migration 0015): Distributed table lease (`cron_locks`) via
+ *      `acquire_cron_lease(p_lease_key, p_owner_token, p_ttl_seconds)`.
+ *      Connection-pool safe, supports owner fencing and auto-expiration on worker crash.
+ *   2. Fallback (Migration 0014): Connection advisory lock via `try_cron_sync_lock`.
+ *      Invoked if migration 0015 is not yet applied (e.g. PGRST202 / 42883).
+ *
  * SAFETY CONTRACT (fail-closed):
  *   - acquired  -> execute, then release in `finally`.
  *   - contended -> perform no RPC calls and no writes.
- *   - available -> i.e. unavailable -> perform no RPC calls and no writes.
+ *   - unavailable -> perform no RPC calls and no writes.
  *
  * WHY FAIL-CLOSED: an advisory lock that silently degrades to "no lock" is
  * worse than no lock at all, because the operator believes overlap is prevented.
@@ -82,8 +101,6 @@ async function acquireRunLease(supabaseAdmin: unknown): Promise<LeaseResult> {
   // NOTE: `supabaseAdmin` is a lazily-evaluated getter that THROWS when the
   // service-role env is missing. It must therefore be dereferenced INSIDE the
   // try block, or that throw escapes as an unhandled 500.
-  let data: unknown;
-  let error: { code?: string } | null = null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const client = supabaseAdmin as any;
@@ -91,15 +108,56 @@ async function acquireRunLease(supabaseAdmin: unknown): Promise<LeaseResult> {
       return { kind: "unavailable", reason: "client_uninitialized" };
     }
 
+    const ownerToken =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `worker-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+
+    // 1. Primary: Distributed table lease with owner fencing (Migration 0015)
+    try {
+      const leaseRes = await client.rpc("acquire_cron_lease", {
+        p_lease_key: CRON_SYNC_LEASE_KEY,
+        p_owner_token: ownerToken,
+        p_ttl_seconds: CRON_SYNC_LEASE_TTL_SECONDS,
+      });
+
+      if (!leaseRes?.error) {
+        if (leaseRes.data === true) {
+          return {
+            kind: "acquired",
+            release: async () => {
+              try {
+                await client.rpc("release_cron_lease", {
+                  p_lease_key: CRON_SYNC_LEASE_KEY,
+                  p_owner_token: ownerToken,
+                });
+              } catch {
+                // Heartbeat / TTL ensures auto-expiration on timeout
+              }
+            },
+          };
+        } else if (leaseRes.data === false) {
+          return { kind: "contended" };
+        }
+      } else {
+        const errCode = leaseRes.error.code;
+        // If function does not exist (migration 0015 not yet applied), fall back to 0014
+        if (errCode !== "PGRST202" && errCode !== "42883") {
+          return { kind: "unavailable", reason: errCode ?? "rpc_error" };
+        }
+      }
+    } catch {
+      // On unexpected failure invoking acquire_cron_lease, fall back to advisory lock
+    }
+
+    // 2. Fallback: Connection advisory lock (Migration 0014)
     const res = await client.rpc("try_cron_sync_lock", {
       p_lock_key: CRON_SYNC_ADVISORY_LOCK_KEY,
     });
-    data = res?.data;
-    error = res?.error ?? null;
+    const data = res?.data;
+    const error = res?.error ?? null;
 
     if (error) {
-      // Expected until migration 0014 is applied. Not fatal to the server, but
-      // fatal to THIS run: without the helper we cannot prove exclusivity.
       return { kind: "unavailable", reason: error.code ?? "rpc_error" };
     }
 
@@ -120,8 +178,6 @@ async function acquireRunLease(supabaseAdmin: unknown): Promise<LeaseResult> {
       },
     };
   } catch {
-    // Includes the lazy service-role getter throwing (missing env) and any
-    // transport-level failure.
     return { kind: "unavailable", reason: "lease_error" };
   }
 }

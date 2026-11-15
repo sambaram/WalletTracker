@@ -100,6 +100,11 @@ export const MIGRATION_MANIFEST: readonly MigrationManifestEntry[] = [
     filename: "0014_cron_sync_advisory_lock.sql",
     sha256: "bfd95e37c23480072b94409afeeacc1f8597b8bd92fba837c1faea22f26541c3",
   },
+  {
+    sequence: 15,
+    filename: "0015_cron_lease.sql",
+    sha256: "a37c9fee156caa1cb4ba4f79d4d2a5f86c4554fa589fb488ce1c428b6ab8f678",
+  },
 ] as const;
 
 export interface ManifestAuditResult {

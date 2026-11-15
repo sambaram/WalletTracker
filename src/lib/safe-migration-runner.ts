@@ -784,6 +784,7 @@ export const EXPECTED_PUBLIC_TABLES = [
   "telegram_link_tokens",
   "telegram_links",
   "telegram_alert_deliveries",
+  "cron_locks",
 ] as const;
 
 /**
@@ -794,6 +795,7 @@ export const AUDIT_TABLES_RESTRICTED_WRITES = [
   "billing_payment_signatures",
   "wallet_activity",
   "telegram_alert_deliveries",
+  "cron_locks",
 ] as const;
 
 /**
@@ -1079,6 +1081,25 @@ export const EXPECTED_SECURITY_FUNCTIONS: readonly ExpectedFunctionDefinition[] 
     expectedSearchPath: "public",
     allowedExecuteRoles: ["service_role", "postgres"],
   },
+  // Migration 0015 — distributed cron lease coordination functions
+  {
+    name: "acquire_cron_lease",
+    isSecurityDefiner: true,
+    expectedSearchPath: "public, pg_catalog",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "release_cron_lease",
+    isSecurityDefiner: true,
+    expectedSearchPath: "public, pg_catalog",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  {
+    name: "renew_cron_lease",
+    isSecurityDefiner: true,
+    expectedSearchPath: "public, pg_catalog",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
 ];
 
 /**
@@ -1159,7 +1180,7 @@ export const EXPECTED_INDEX_DEFINITIONS: readonly ExpectedIndexDefinition[] = [
     tableName: "tracked_wallets",
     isUnique: false,
     definitionPattern:
-      /CREATE\s+INDEX\s+tracked_wallets_cron_fairness_idx\s+ON\s+public\.tracked_wallets\s+USING\s+btree\s+\(last_synced_at\s+ASC\s+NULLS\s+FIRST\)/i,
+      /CREATE\s+INDEX\s+tracked_wallets_cron_fairness_idx\s+ON\s+public\.tracked_wallets\s+USING\s+btree\s+\(last_synced_at(?:\s+ASC)?\s+NULLS\s+FIRST\)/i,
   },
 ];
 
