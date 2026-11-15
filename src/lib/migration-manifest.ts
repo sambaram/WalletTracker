@@ -90,6 +90,16 @@ export const MIGRATION_MANIFEST: readonly MigrationManifestEntry[] = [
     filename: "0012_enforce_lease_expiry_on_mutators.sql",
     sha256: "1d33389d3b5d4ad5cccc9cf3052985f53852f00773d550a24ac47ecfc7a69427",
   },
+  {
+    sequence: 13,
+    filename: "0013_tracked_wallets_cron_fairness_index.sql",
+    sha256: "55d7dd3f5d60442f9f4877ac659783ef0848ce0de718e109dfbf03f899474e27",
+  },
+  {
+    sequence: 14,
+    filename: "0014_cron_sync_advisory_lock.sql",
+    sha256: "bfd95e37c23480072b94409afeeacc1f8597b8bd92fba837c1faea22f26541c3",
+  },
 ] as const;
 
 export interface ManifestAuditResult {
