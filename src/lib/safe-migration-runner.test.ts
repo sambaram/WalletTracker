@@ -32,7 +32,7 @@ describe("safe-migration-runner unit logic", () => {
   });
 
   it("manifest exports exactly 17 migrations", () => {
-    expect(MIGRATION_MANIFEST.length).toBe(17);
+    expect(MIGRATION_MANIFEST.length).toBe(18);
   });
 
   describe("validateTargetAllowList pure unit checks", () => {

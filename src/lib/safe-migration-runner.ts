@@ -1085,19 +1085,19 @@ export const EXPECTED_SECURITY_FUNCTIONS: readonly ExpectedFunctionDefinition[] 
   {
     name: "acquire_cron_lease",
     isSecurityDefiner: true,
-    expectedSearchPath: "public, pg_catalog",
+    expectedSearchPath: "pg_catalog",
     allowedExecuteRoles: ["service_role", "postgres"],
   },
   {
     name: "release_cron_lease",
     isSecurityDefiner: true,
-    expectedSearchPath: "public, pg_catalog",
+    expectedSearchPath: "pg_catalog",
     allowedExecuteRoles: ["service_role", "postgres"],
   },
   {
     name: "renew_cron_lease",
     isSecurityDefiner: true,
-    expectedSearchPath: "public, pg_catalog",
+    expectedSearchPath: "pg_catalog",
     allowedExecuteRoles: ["service_role", "postgres"],
   },
 ];

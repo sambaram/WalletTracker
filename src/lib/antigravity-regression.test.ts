@@ -87,7 +87,7 @@ describe("Antigravity Regression Suite — Cron Lease, Activity Ingestion & Sync
       expect(calls).not.toContain("try_cron_sync_lock");
     });
 
-    it("falls back to 0014 advisory lock ONLY when migration 0015 is proven absent (PGRST202, 42883, 42P01)", async () => {
+    it("fails closed when migration 0015 is absent (PGRST202, 42883, 42P01) without falling back to unsafe session lock", async () => {
       for (const missingCode of ["PGRST202", "42883", "42P01"]) {
         const calls: string[] = [];
         const client = {
@@ -96,25 +96,17 @@ describe("Antigravity Regression Suite — Cron Lease, Activity Ingestion & Sync
             if (fn === "acquire_cron_lease") {
               return { data: null, error: { code: missingCode } };
             }
-            if (fn === "try_cron_sync_lock") {
-              return { data: true, error: null };
-            }
-            if (fn === "release_cron_sync_lock") {
-              return { data: true, error: null };
-            }
             return { data: null, error: null };
           }),
         };
 
         const result = await acquireRunLease(client);
 
-        expect(result.kind).toBe("acquired");
-        expect(calls).toEqual(["acquire_cron_lease", "try_cron_sync_lock"]);
-
-        if (result.kind === "acquired") {
-          await result.release();
-          expect(calls).toContain("release_cron_sync_lock");
+        expect(result.kind).toBe("unavailable");
+        if (result.kind === "unavailable") {
+          expect(result.reason).toBe(missingCode);
         }
+        expect(calls).toEqual(["acquire_cron_lease"]);
       }
     });
 
@@ -356,11 +348,11 @@ describe("Antigravity Regression Suite — Cron Lease, Activity Ingestion & Sync
     });
   });
 
-  describe("C. Migration 0016 SQL Contract Verification", () => {
-    it("0016 migration implements trusted PostgREST service_role session check and owner derivation", () => {
+  describe("C. Migration 0017 SQL Contract Verification", () => {
+    it("0017 migration implements trusted PostgREST service_role session check and owner derivation", () => {
       const migrationPath = path.resolve(
         __dirname,
-        "../../drizzle/migrations/0016_service_role_activity_ingestion.sql",
+        "../../drizzle/migrations/0017_service_role_activity_ingestion.sql",
       );
       expect(fs.existsSync(migrationPath)).toBe(true);
 

@@ -179,78 +179,16 @@ describe("Cron single-flight lease safety", () => {
     });
   });
 
-  describe("Fallback advisory lock safety (Migration 0014)", () => {
-    it("falls back to try_cron_sync_lock when acquire_cron_lease helper is missing (PGRST202)", async () => {
-      vi.doMock("./cron-worker.server", () => ({
-        DEFAULT_CRON_WALLET_BATCH_LIMIT: 10,
-        MAX_CRON_WALLET_BATCH_LIMIT: 50,
-        createCronWorkerDb: () => ({
-          getActiveTrackedWallets: async () => ({ wallets: [], error: null }),
-          createScopedWalletClient: () => ({}),
-        }),
-        executeScheduledMonitoringRun: async () => ({
-          walletsAttempted: 0,
-          walletsSucceeded: 0,
-          walletsFailed: 0,
-          totalInserted: 0,
-          totalDuplicates: 0,
-          alertsEnqueued: 0,
-          alertsSent: 0,
-          errors: [],
-        }),
-      }));
-
+  describe("Migration 0015 missing safety (fail-closed, no unsafe advisory lock fallback)", () => {
+    it("fails closed (returns 503) and runs nothing when acquire_cron_lease helper is missing (PGRST202)", async () => {
       const calls: string[] = [];
-      const { handler } = await loadHandler(async (fn) => {
+      const { handler, admin } = await loadHandler(async (fn) => {
         calls.push(fn);
         if (fn === "acquire_cron_lease") {
           return { data: null, error: { code: "PGRST202" } };
         }
-        if (fn === "try_cron_sync_lock") {
-          return { data: true, error: null };
-        }
-        if (fn === "release_cron_sync_lock") {
-          return { data: true, error: null };
-        }
         throw new Error(`Unexpected function: ${fn}`);
       });
-
-      const res = await handler(authedRequest());
-
-      expect(res.status).toBe(200);
-      expect(calls).toEqual([
-        "acquire_cron_lease",
-        "try_cron_sync_lock",
-        "release_cron_sync_lock",
-      ]);
-    });
-
-    it("returns 409 when fallback advisory lock is contended", async () => {
-      const { handler, admin } = await loadHandler(async (fn) => {
-        if (fn === "acquire_cron_lease") {
-          return { data: null, error: { code: "PGRST202" } };
-        }
-        if (fn === "try_cron_sync_lock") {
-          return { data: false, error: null };
-        }
-        throw new Error(`Unexpected function: ${fn}`);
-      });
-
-      const res = await handler(authedRequest());
-
-      expect(res.status).toBe(409);
-      expect(((await res.json()) as { code: string }).code).toBe("run_in_progress");
-      expect(admin.rpc).toHaveBeenCalledTimes(2);
-      expect(admin.rpc).toHaveBeenNthCalledWith(2, "try_cron_sync_lock", {
-        p_lock_key: CRON_SYNC_ADVISORY_LOCK_KEY,
-      });
-    });
-
-    it("returns 503 when both migration 0015 and 0014 helpers are missing", async () => {
-      const { handler, admin } = await loadHandler(async () => ({
-        data: null,
-        error: { code: "PGRST202" },
-      }));
 
       const res = await handler(authedRequest());
 
@@ -258,7 +196,24 @@ describe("Cron single-flight lease safety", () => {
       const body = (await res.json()) as { code: string; reason: string };
       expect(body.code).toBe("lease_unavailable");
       expect(body.reason).toBe("PGRST202");
-      expect(admin.rpc).toHaveBeenCalledTimes(2);
+      // Must NOT invoke session-level advisory locks under connection pooling
+      expect(calls).toEqual(["acquire_cron_lease"]);
+      expect(admin.rpc).toHaveBeenCalledTimes(1);
+    });
+
+    it("fails closed when acquire_cron_lease returns undefined_function (42883)", async () => {
+      const { handler, admin } = await loadHandler(async () => ({
+        data: null,
+        error: { code: "42883" },
+      }));
+
+      const res = await handler(authedRequest());
+
+      expect(res.status).toBe(503);
+      const body = (await res.json()) as { code: string; reason: string };
+      expect(body.code).toBe("lease_unavailable");
+      expect(body.reason).toBe("42883");
+      expect(admin.rpc).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -1,4 +1,4 @@
--- 0016_service_role_activity_ingestion.sql
+-- 0017_service_role_activity_ingestion.sql
 --
 -- PURPOSE: Harden the service_role trust boundary and enable legitimate
 -- server-side activity ingestion (cron sync, live activity notifications)

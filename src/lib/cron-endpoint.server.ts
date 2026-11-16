@@ -214,44 +214,13 @@ export async function acquireRunLease(supabaseAdmin: unknown): Promise<LeaseResu
         return { kind: "contended" };
       }
     } else {
-      const errCode = leaseRes.error.code;
-      // Fallback is acceptable ONLY when the error PROVES the migration or RPC function is absent.
-      // (PGRST202: PostgREST function not found, 42883: undefined_function, 42P01: undefined_table)
-      // Unknown acquisition outcomes or database errors must NOT fall back.
-      const isMissingRpcOrTable =
-        errCode === "PGRST202" || errCode === "42883" || errCode === "42P01";
-      if (!isMissingRpcOrTable) {
-        return { kind: "unavailable", reason: errCode ?? "rpc_error" };
-      }
+      const errCode = leaseRes.error.code ?? "lease_error";
+      // FAIL-CLOSED: Migration 0014 relied on session-level advisory locks (pg_try_advisory_lock),
+      // which are not connection-pool safe across separate PostgREST HTTP requests.
+      // If migration 0015 distributed table lease is missing or errors, fail closed
+      // rather than creating an unsafe, non-pool-safe execution path.
+      return { kind: "unavailable", reason: errCode };
     }
-
-    // 2. Fallback: Connection advisory lock (Migration 0014) ONLY if 0015 is proven absent
-    const res = await client.rpc("try_cron_sync_lock", {
-      p_lock_key: CRON_SYNC_ADVISORY_LOCK_KEY,
-    });
-    const data = res?.data;
-    const error = res?.error ?? null;
-
-    if (error) {
-      return { kind: "unavailable", reason: error.code ?? "rpc_error" };
-    }
-
-    if (data !== true) {
-      return { kind: "contended" };
-    }
-
-    return {
-      kind: "acquired",
-      release: async () => {
-        try {
-          await client.rpc("release_cron_sync_lock", {
-            p_lock_key: CRON_SYNC_ADVISORY_LOCK_KEY,
-          });
-        } catch {
-          // A leaked lock self-clears when the DB session ends.
-        }
-      },
-    };
   } catch (err: unknown) {
     const reason =
       err instanceof Error && err.message === "lease_acquisition_timeout"
