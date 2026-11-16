@@ -305,19 +305,25 @@ export async function runSync(
   const limit = clampLimit(params.limit);
   const { readRpcConfig: readConfig } = services;
 
-  // RLS-scoped read: returns nothing if this wallet is not the caller's.
+  // Scoped read with tenant boundary: verifies ownership even for admin/service-role callers.
   // checkpoint_signature is fetched here so ingestion can be incremental.
-  const { data: wallet, error: walletError } = await supabase
+  const selectQuery = supabase
     .from("tracked_wallets")
-    .select("id, address, label, is_paused, checkpoint_signature")
-    .eq("id", walletId)
-    .maybeSingle();
+    .select("id, user_id, address, label, is_paused, checkpoint_signature");
+
+  const idQuery = selectQuery.eq("id", walletId);
+  const scopedQuery =
+    userId && typeof (idQuery as any).eq === "function"
+      ? (idQuery as any).eq("user_id", userId)
+      : idQuery;
+
+  const { data: wallet, error: walletError } = await scopedQuery.maybeSingle();
 
   if (walletError) {
     console.error("syncWalletActivity:wallet", walletError.code);
     return { ok: false, error: "Could not load that wallet.", code: "unknown" };
   }
-  if (!wallet) {
+  if (!wallet || (userId && (wallet as any).user_id && (wallet as any).user_id !== userId)) {
     return { ok: false, error: "Wallet not found.", code: "not_found" };
   }
   if (wallet.is_paused) {

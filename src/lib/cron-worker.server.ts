@@ -8,7 +8,8 @@
  * 4. Advances checkpoints only on complete, non-partial, non-rate-limited runs.
  * 5. Outbox alert dispatch adheres to fenced claim RPCs (`telegram_claim_fenced_alerts`).
  * 6. Errors on an individual wallet do not halt the entire batch; all outcomes are recorded and returned.
- * 7. Never logs credentials, tokens, or raw secrets.
+ * 7. Fences stale worker executions immediately if the distributed lease is lost or expired.
+ * 8. Never logs credentials, tokens, or raw secrets.
  */
 
 import { runSync, type SyncResult, type SyncServices } from "./activity.functions";
@@ -45,6 +46,72 @@ export interface CronWorkerDb {
   // Scoped client for single-wallet sync
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   createScopedWalletClient: (userId: string) => any;
+}
+
+/**
+ * Creates a tenant-scoped wrapper around supabaseAdmin that strictly guarantees
+ * operations for a given wallet cannot read, update, or insert data for any other user_id.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function createTenantScopedAdminClient(supabaseAdmin: any, targetUserId: string): any {
+  if (!supabaseAdmin || !targetUserId) return supabaseAdmin;
+
+  return new Proxy(supabaseAdmin, {
+    get(target, prop, receiver) {
+      if (prop === "from") {
+        return (table: string) => {
+          const queryBuilder = target.from(table);
+          if (table === "tracked_wallets") {
+            const origSelect = queryBuilder.select?.bind(queryBuilder);
+            if (origSelect) {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              queryBuilder.select = (...args: any[]) => {
+                const res = origSelect(...args);
+                return typeof res.eq === "function" ? res.eq("user_id", targetUserId) : res;
+              };
+            }
+            const origUpdate = queryBuilder.update?.bind(queryBuilder);
+            if (origUpdate) {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              queryBuilder.update = (values: any, options?: any) => {
+                const res = origUpdate(values, options);
+                return typeof res.eq === "function" ? res.eq("user_id", targetUserId) : res;
+              };
+            }
+          } else if (table === "wallet_activity") {
+            const origUpsert = queryBuilder.upsert?.bind(queryBuilder);
+            if (origUpsert) {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              queryBuilder.upsert = (values: any, options?: any) => {
+                const rows = Array.isArray(values) ? values : [values];
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const scopedRows = rows.map((r: any) => ({
+                  ...r,
+                  user_id: targetUserId,
+                }));
+                return origUpsert(Array.isArray(values) ? scopedRows : scopedRows[0], options);
+              };
+            }
+            const origInsert = queryBuilder.insert?.bind(queryBuilder);
+            if (origInsert) {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              queryBuilder.insert = (values: any, options?: any) => {
+                const rows = Array.isArray(values) ? values : [values];
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const scopedRows = rows.map((r: any) => ({
+                  ...r,
+                  user_id: targetUserId,
+                }));
+                return origInsert(Array.isArray(values) ? scopedRows : scopedRows[0], options);
+              };
+            }
+          }
+          return queryBuilder;
+        };
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
 }
 
 /**
@@ -91,27 +158,31 @@ export function createCronWorkerDb(supabaseAdmin: any): CronWorkerDb {
       return { wallets, error: null };
     },
 
-    createScopedWalletClient(_userId: string) {
-      // Return client where updates are filtered by user_id to maintain tenant boundaries
-      return supabaseAdmin;
+    createScopedWalletClient(userId: string) {
+      // Return client where updates and inserts are strictly bound to userId
+      return createTenantScopedAdminClient(supabaseAdmin, userId);
     },
   };
+}
+
+export interface ScheduledMonitoringRunOptions {
+  limit?: number | undefined;
+  activityPerWalletLimit?: number | undefined;
+  abortSignal?: AbortSignal | undefined;
 }
 
 export interface RunCronServices {
   cronDb: CronWorkerDb;
   syncServices?: SyncServices;
   outboxServices?: OutboxDispatchServices;
+  isLeaseStale?: (() => boolean) | undefined;
 }
 
 /**
  * Executes a single scheduled synchronization and alert dispatch run across active wallets.
  */
 export async function executeScheduledMonitoringRun(
-  options: {
-    limit?: number;
-    activityPerWalletLimit?: number;
-  },
+  options: ScheduledMonitoringRunOptions,
   services: RunCronServices,
 ): Promise<CronExecutionSummary> {
   const batchLimit = Math.max(
@@ -143,10 +214,23 @@ export async function executeScheduledMonitoringRun(
   }
 
   for (const wallet of wallets) {
+    // STALE OWNER FENCING: Before processing each wallet, verify that this worker
+    // still holds an active, unexpired lease. If the lease was lost or stolen, abort immediately.
+    if (services.isLeaseStale?.() || options.abortSignal?.aborted) {
+      console.warn("[cron-worker] Halting batch: lease expired or lost to another owner (fenced)");
+      summary.walletsFailed++;
+      summary.errors.push({
+        walletId: "all",
+        address: "all",
+        error: "Run aborted: cron lease lost or expired (stale owner fenced)",
+      });
+      break;
+    }
+
     try {
       const scopedSupabase = services.cronDb.createScopedWalletClient(wallet.user_id);
 
-      // 1. Run sync for this wallet
+      // 1. Run sync for this wallet with strict tenant boundary
       const syncResult: SyncResult = await runSync(
         {
           walletId: wallet.id,

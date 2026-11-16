@@ -48,6 +48,18 @@ export const CRON_SYNC_LEASE_KEY = "cron:sync-wallets";
 export const CRON_SYNC_LEASE_TTL_SECONDS = 120;
 
 /**
+ * Upper bound timeout in milliseconds for lease acquisition RPC calls.
+ * Prevents hanging connections from blocking workers indefinitely.
+ */
+export const CRON_SYNC_LEASE_ACQUIRE_TIMEOUT_MS = 5000;
+
+/**
+ * Interval in milliseconds between background lease renewal heartbeats.
+ * Safely sized well beneath CRON_SYNC_LEASE_TTL_SECONDS (120s).
+ */
+export const CRON_SYNC_HEARTBEAT_INTERVAL_MS = 30_000;
+
+/**
  * Advisory-lock key for fallback single-flight lease (Migration 0014).
  *
  * Held for the duration of one run so two overlapping triggers (platform cron
@@ -71,8 +83,14 @@ export const CRON_SYNC_ADVISORY_LOCK_KEY = 847291039;
  * lock would spend RPC quota twice and race checkpoint writes, which is the
  * exact failure single-flight exists to prevent. See the safety note below.
  */
-type LeaseResult =
-  | { kind: "acquired"; release: () => Promise<void> }
+export type LeaseResult =
+  | {
+      kind: "acquired";
+      ownerToken?: string;
+      abortSignal?: AbortSignal;
+      isLeaseStale?: () => boolean;
+      release: () => Promise<void>;
+    }
   | { kind: "contended" }
   | { kind: "unavailable"; reason: string };
 
@@ -84,10 +102,10 @@ type LeaseResult =
  *      `acquire_cron_lease(p_lease_key, p_owner_token, p_ttl_seconds)`.
  *      Connection-pool safe, supports owner fencing and auto-expiration on worker crash.
  *   2. Fallback (Migration 0014): Connection advisory lock via `try_cron_sync_lock`.
- *      Invoked if migration 0015 is not yet applied (e.g. PGRST202 / 42883).
+ *      Invoked strictly if migration 0015 is proven absent (PGRST202 / 42883 / 42P01).
  *
  * SAFETY CONTRACT (fail-closed):
- *   - acquired  -> execute, then release in `finally`.
+ *   - acquired  -> execute with heartbeat renewal, then release in `finally`.
  *   - contended -> perform no RPC calls and no writes.
  *   - unavailable -> perform no RPC calls and no writes.
  *
@@ -96,8 +114,13 @@ type LeaseResult =
  * A skipped run is recoverable on the next scheduled tick (5 minutes); a
  * concurrent duplicate run corrupts checkpoint ordering and doubles RPC spend.
  * The failure is logged so it is observable and alertable.
+ *
+ * AMBIGUITY & TIMEOUT RULE:
+ *   A timeout or exception during acquire_cron_lease represents an unknown outcome.
+ *   It may have succeeded server-side; falling back to 0014 could permit two
+ *   concurrent workers under different mechanisms. It must FAIL CLOSED as unavailable.
  */
-async function acquireRunLease(supabaseAdmin: unknown): Promise<LeaseResult> {
+export async function acquireRunLease(supabaseAdmin: unknown): Promise<LeaseResult> {
   // NOTE: `supabaseAdmin` is a lazily-evaluated getter that THROWS when the
   // service-role env is missing. It must therefore be dereferenced INSIDE the
   // try block, or that throw escapes as an unhandled 500.
@@ -114,43 +137,95 @@ async function acquireRunLease(supabaseAdmin: unknown): Promise<LeaseResult> {
         : `worker-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 
     // 1. Primary: Distributed table lease with owner fencing (Migration 0015)
+    let leaseRes: any;
     try {
-      const leaseRes = await client.rpc("acquire_cron_lease", {
+      let timerId: any;
+      const acquirePromise = client.rpc("acquire_cron_lease", {
         p_lease_key: CRON_SYNC_LEASE_KEY,
         p_owner_token: ownerToken,
         p_ttl_seconds: CRON_SYNC_LEASE_TTL_SECONDS,
       });
 
-      if (!leaseRes?.error) {
-        if (leaseRes.data === true) {
-          return {
-            kind: "acquired",
-            release: async () => {
-              try {
-                await client.rpc("release_cron_lease", {
-                  p_lease_key: CRON_SYNC_LEASE_KEY,
-                  p_owner_token: ownerToken,
-                });
-              } catch {
-                // Heartbeat / TTL ensures auto-expiration on timeout
-              }
-            },
-          };
-        } else if (leaseRes.data === false) {
-          return { kind: "contended" };
-        }
-      } else {
-        const errCode = leaseRes.error.code;
-        // If function does not exist (migration 0015 not yet applied), fall back to 0014
-        if (errCode !== "PGRST202" && errCode !== "42883") {
-          return { kind: "unavailable", reason: errCode ?? "rpc_error" };
-        }
-      }
-    } catch {
-      // On unexpected failure invoking acquire_cron_lease, fall back to advisory lock
+      const timeoutPromise = new Promise<{ timeout: true }>((_, reject) => {
+        timerId = setTimeout(
+          () => reject(new Error("lease_acquisition_timeout")),
+          CRON_SYNC_LEASE_ACQUIRE_TIMEOUT_MS,
+        );
+      });
+
+      leaseRes = await Promise.race([acquirePromise, timeoutPromise]).finally(() => {
+        if (timerId) clearTimeout(timerId);
+      });
+    } catch (err: unknown) {
+      // UNKNOWN ACQUISITION OUTCOME: A timeout or network error after acquisition
+      // may have committed server-side. MUST NOT silently fall back to advisory lock 0014!
+      // Fail closed as unavailable.
+      const reason =
+        err instanceof Error && err.message === "lease_acquisition_timeout"
+          ? "lease_acquisition_timeout"
+          : "lease_error";
+      return { kind: "unavailable", reason };
     }
 
-    // 2. Fallback: Connection advisory lock (Migration 0014)
+    if (!leaseRes?.error) {
+      if (leaseRes.data === true) {
+        let isStale = false;
+        const abortController = new AbortController();
+
+        // Background heartbeat renewal for long-running executions
+        const heartbeatTimer = setInterval(async () => {
+          try {
+            const renewRes = await client.rpc("renew_cron_lease", {
+              p_lease_key: CRON_SYNC_LEASE_KEY,
+              p_owner_token: ownerToken,
+              p_ttl_seconds: CRON_SYNC_LEASE_TTL_SECONDS,
+            });
+            if (renewRes?.error || renewRes?.data !== true) {
+              isStale = true;
+              abortController.abort();
+              clearInterval(heartbeatTimer);
+              console.error(
+                `[cron-sync] ALERT: lease renewal failed (${renewRes?.error?.code ?? "stolen_by_another"}); worker fenced`,
+              );
+            }
+          } catch {
+            // Transient renewal network failure; lease remains valid until locked_until
+          }
+        }, CRON_SYNC_HEARTBEAT_INTERVAL_MS);
+
+        return {
+          kind: "acquired",
+          ownerToken,
+          abortSignal: abortController.signal,
+          isLeaseStale: () => isStale,
+          release: async () => {
+            clearInterval(heartbeatTimer);
+            try {
+              await client.rpc("release_cron_lease", {
+                p_lease_key: CRON_SYNC_LEASE_KEY,
+                p_owner_token: ownerToken,
+              });
+            } catch {
+              // Auto-expiration via locked_until handles unreleased leases
+            }
+          },
+        };
+      } else if (leaseRes.data === false) {
+        return { kind: "contended" };
+      }
+    } else {
+      const errCode = leaseRes.error.code;
+      // Fallback is acceptable ONLY when the error PROVES the migration or RPC function is absent.
+      // (PGRST202: PostgREST function not found, 42883: undefined_function, 42P01: undefined_table)
+      // Unknown acquisition outcomes or database errors must NOT fall back.
+      const isMissingRpcOrTable =
+        errCode === "PGRST202" || errCode === "42883" || errCode === "42P01";
+      if (!isMissingRpcOrTable) {
+        return { kind: "unavailable", reason: errCode ?? "rpc_error" };
+      }
+    }
+
+    // 2. Fallback: Connection advisory lock (Migration 0014) ONLY if 0015 is proven absent
     const res = await client.rpc("try_cron_sync_lock", {
       p_lock_key: CRON_SYNC_ADVISORY_LOCK_KEY,
     });
@@ -177,12 +252,14 @@ async function acquireRunLease(supabaseAdmin: unknown): Promise<LeaseResult> {
         }
       },
     };
-  } catch {
-    return { kind: "unavailable", reason: "lease_error" };
+  } catch (err: unknown) {
+    const reason =
+      err instanceof Error && err.message === "lease_acquisition_timeout"
+        ? "lease_acquisition_timeout"
+        : "lease_error";
+    return { kind: "unavailable", reason };
   }
 }
-
-
 
 export async function handleCronSyncRequest(request: Request): Promise<Response> {
   // 1. Enforce GET or POST method
@@ -288,9 +365,10 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
 
   try {
     const summary = await executeScheduledMonitoringRun(
-      { limit },
+      { limit, abortSignal: lease.abortSignal },
       {
         cronDb,
+        isLeaseStale: lease.isLeaseStale,
         outboxServices: {
           db: outboxDb,
         },

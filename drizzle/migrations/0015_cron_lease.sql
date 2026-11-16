@@ -31,7 +31,7 @@ create or replace function public.acquire_cron_lease(
 returns boolean
 language plpgsql
 security definer
-set search_path = public, pg_catalog
+set search_path = pg_catalog
 as $$
 declare
   v_ttl integer := greatest(coalesce(p_ttl_seconds, 120), 10);
@@ -55,7 +55,8 @@ begin
     set locked_until = now() + (v_ttl || ' seconds')::interval,
         locked_by = p_owner_token,
         heartbeat_at = now()
-    where public.cron_locks.locked_until < now();
+    where public.cron_locks.locked_until < now()
+       or public.cron_locks.locked_by = p_owner_token;
 
   get diagnostics v_acquired = row_count;
   return v_acquired;
@@ -71,7 +72,7 @@ create or replace function public.release_cron_lease(
 returns boolean
 language plpgsql
 security definer
-set search_path = public, pg_catalog
+set search_path = pg_catalog
 as $$
 declare
   v_released boolean := false;
@@ -100,7 +101,7 @@ create or replace function public.renew_cron_lease(
 returns boolean
 language plpgsql
 security definer
-set search_path = public, pg_catalog
+set search_path = pg_catalog
 as $$
 declare
   v_ttl integer := greatest(coalesce(p_ttl_seconds, 120), 10);
