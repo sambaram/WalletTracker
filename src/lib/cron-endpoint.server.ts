@@ -212,6 +212,8 @@ export async function acquireRunLease(supabaseAdmin: unknown): Promise<LeaseResu
         };
       } else if (leaseRes.data === false) {
         return { kind: "contended" };
+      } else {
+        return { kind: "unavailable", reason: "invalid_lease_data" };
       }
     } else {
       const errCode = leaseRes.error.code ?? "lease_error";
