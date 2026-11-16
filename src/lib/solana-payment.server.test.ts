@@ -324,6 +324,27 @@ describe("solana-payment.server", () => {
       expect(checkReplay).toHaveBeenCalledWith(validSig);
     });
 
+    // REGRESSION (BILLING-12): a failing replay-ledger lookup must not be read
+    // as "signature is unused". Before the fix, the DB adapter returned `false`
+    // on error and verification proceeded as if the ledger were provably clean.
+    it("fails closed when the replay ledger lookup throws", async () => {
+      const fetchImpl = buildMockRpcFetch(null);
+      const ledgerError = vi.fn().mockRejectedValue(new Error("Signature ledger lookup failed"));
+
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        fetchImpl,
+        ledgerError,
+      );
+
+      expect(res.status).toBe("inconclusive");
+      expect(res.retryable).toBe(true);
+      // Fail closed: no RPC call may be made against a ledger we cannot read.
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
     it("handles transaction not found (unconfirmed / dropped)", async () => {
       const fetchImpl = buildMockRpcFetch(null);
       const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);

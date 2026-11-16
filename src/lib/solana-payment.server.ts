@@ -456,7 +456,18 @@ export async function verifySolanaPayment(
   }
 
   // --- 2. Replay pre-check (defence in depth, not authoritative) -------------
-  const alreadyUsed = await isSignatureReused(cleanSig);
+  // The database PK on `billing_payment_signatures.signature` remains the
+  // authoritative guard. This lookup only short-circuits an obvious replay, so
+  // a failure to perform it must NOT be read as "unused": that would let an
+  // unverifiable ledger state reach the settlement RPC. Fail closed.
+  let alreadyUsed: boolean;
+  try {
+    alreadyUsed = await isSignatureReused(cleanSig);
+  } catch {
+    return result("inconclusive", cleanSig, {
+      message: "Payment signature ledger is unavailable; verification is inconclusive.",
+    });
+  }
   if (alreadyUsed) {
     return result("already_used", cleanSig, {
       message: "This payment signature has already been applied to an invoice.",

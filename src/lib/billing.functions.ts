@@ -300,11 +300,19 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
       },
 
       async isSignatureReused(signature: string) {
+        // FAIL CLOSED. This guard is "only" a pre-check, but returning `false`
+        // on a lookup failure would silently convert "we could not read the
+        // ledger" into "this signature is unused". A transport/authorization
+        // error must propagate so the verifier can report `inconclusive`
+        // instead of continuing as if the signature were provably fresh.
         const { count, error } = await supabaseAdmin
           .from("billing_payment_signatures")
           .select("signature", { count: "exact", head: true })
           .eq("signature", signature);
-        if (error) return false;
+        if (error) {
+          console.error("isSignatureReused", error.code);
+          throw new Error("Signature ledger lookup failed");
+        }
         return (count ?? 0) > 0;
       },
 

@@ -31,8 +31,8 @@ describe("safe-migration-runner unit logic", () => {
     expect(MIGRATION_HISTORY_TABLE_DDL).toContain("REVOKE ALL ON SCHEMA cadelyt_meta FROM PUBLIC");
   });
 
-  it("manifest exports exactly 16 migrations", () => {
-    expect(MIGRATION_MANIFEST.length).toBe(16);
+  it("manifest exports exactly 17 migrations", () => {
+    expect(MIGRATION_MANIFEST.length).toBe(17);
   });
 
   describe("validateTargetAllowList pure unit checks", () => {

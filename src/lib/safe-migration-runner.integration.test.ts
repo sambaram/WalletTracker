@@ -144,7 +144,9 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
       expect(dryRunRes.success).toBe(true);
       expect(dryRunRes.dryRun).toBe(true);
       expect(dryRunRes.plan.classification).toBe("S1_CLEAN");
-      expect(dryRunRes.plan.pendingMigrations).toHaveLength(13);
+      // Derived, not hardcoded: the manifest length is asserted separately in
+      // migration-manifest.test.ts, so this stays correct as migrations are added.
+      expect(dryRunRes.plan.pendingMigrations).toHaveLength(MIGRATION_MANIFEST.length);
       expect(dryRunRes.appliedCount).toBe(0);
 
       // Verify no tables were created in dry-run
@@ -176,13 +178,13 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
       });
       expect(applyRes.success).toBe(true);
       expect(applyRes.dryRun).toBe(false);
-      expect(applyRes.appliedCount).toBe(13);
-      expect(applyRes.appliedFilenames).toHaveLength(13);
+      expect(applyRes.appliedCount).toBe(MIGRATION_MANIFEST.length);
+      expect(applyRes.appliedFilenames).toHaveLength(MIGRATION_MANIFEST.length);
 
       // Verify history records
       const history = await readMigrationHistory(sql);
-      expect(history).toHaveLength(13);
-      for (let i = 0; i < 13; i++) {
+      expect(history).toHaveLength(MIGRATION_MANIFEST.length);
+      for (let i = 0; i < MIGRATION_MANIFEST.length; i++) {
         expect(history[i]?.sequence).toBe(i);
         expect(history[i]?.filename).toBe(MIGRATION_MANIFEST[i]?.filename);
         expect(history[i]?.sha256).toBe(MIGRATION_MANIFEST[i]?.sha256);
@@ -340,28 +342,34 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
       expect(resPartial.success).toBe(true);
       expect(resPartial.appliedCount).toBe(5);
 
-      // Now run full runner with all 13 migrations
-      // Runner must identify PARTIALLY_MIGRATED_VALID state and resume exactly from 0005
+      // Now run the full runner. The runner must identify PARTIALLY_MIGRATED_VALID
+      // state and resume exactly from the 6th migration (0005).
+      // Counts are derived from the manifest rather than hardcoded, so adding a
+      // migration does not silently break this scenario.
+      const alreadyAppliedCount = 5;
       const resumePlan = await planMigrations(sql, MIGRATION_MANIFEST);
       expect(resumePlan.classification).toBe("PARTIALLY_MIGRATED_VALID");
-      expect(resumePlan.alreadyApplied).toHaveLength(5);
-      expect(resumePlan.pendingMigrations).toHaveLength(8);
+      expect(resumePlan.alreadyApplied).toHaveLength(alreadyAppliedCount);
+      expect(resumePlan.pendingMigrations).toHaveLength(
+        MIGRATION_MANIFEST.length - alreadyAppliedCount,
+      );
       expect(resumePlan.pendingMigrations[0]?.filename).toBe(
         "0005_fix_trigger_helper_execute_and_search_path.sql",
       );
 
-      // Resume execution
+      // Resume execution. The runner applies the remaining migrations and then
+      // verifies the resulting schema.
       const resumeRes = await executeMigrations(sql, {
         dryRun: false,
         manifest: MIGRATION_MANIFEST,
         targetConfig: { bypassAllowListForTesting: true },
       });
       expect(resumeRes.success).toBe(true);
-      expect(resumeRes.appliedCount).toBe(8);
+      expect(resumeRes.appliedCount).toBe(MIGRATION_MANIFEST.length - alreadyAppliedCount);
 
-      // Full history is now 13 entries
+      // Full history is now every manifest entry
       const finalHistory = await readMigrationHistory(sql);
-      expect(finalHistory).toHaveLength(13);
+      expect(finalHistory).toHaveLength(MIGRATION_MANIFEST.length);
     } finally {
       await destroyIsolatedTestDb(dbName, sql);
     }
@@ -484,14 +492,15 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
       expect(res2.success).toBe(true);
 
       const totalApplied = res1.appliedCount + res2.appliedCount;
-      expect(totalApplied).toBe(13); // Exactly 13 migrations applied across both processes
-      expect(res1.appliedCount === 13 || res2.appliedCount === 13).toBe(true);
+      const expectedTotal = MIGRATION_MANIFEST.length;
+      expect(totalApplied).toBe(expectedTotal);
+      expect(res1.appliedCount === expectedTotal || res2.appliedCount === expectedTotal).toBe(true);
       expect(res1.appliedCount === 0 || res2.appliedCount === 0).toBe(true);
 
-      // Verify migration history has exactly 13 records without duplicates
+      // Verify migration history has exactly one record per migration, no duplicates
       const history = await readMigrationHistory(sql1);
-      expect(history).toHaveLength(13);
-      for (let i = 0; i < 13; i++) {
+      expect(history).toHaveLength(expectedTotal);
+      for (let i = 0; i < expectedTotal; i++) {
         expect(history[i]?.sequence).toBe(i);
       }
     } finally {
@@ -563,10 +572,10 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
         targetConfig: { bypassAllowListForTesting: true },
       });
       expect(successRes.success).toBe(true);
-      expect(successRes.appliedCount).toBe(13);
+      expect(successRes.appliedCount).toBe(MIGRATION_MANIFEST.length);
 
       const history = await readMigrationHistory(sqlRunner);
-      expect(history).toHaveLength(13);
+      expect(history).toHaveLength(MIGRATION_MANIFEST.length);
     } finally {
       await sqlRunner.end({ timeout: 5 }).catch(() => {});
       await destroyIsolatedTestDb(dbName, sqlOwner);
@@ -625,7 +634,7 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
         },
       });
       expect(resApproved.success).toBe(true);
-      expect(resApproved.appliedCount).toBe(13);
+      expect(resApproved.appliedCount).toBe(MIGRATION_MANIFEST.length);
 
       // 4. NULL server address (local socket) is refused unless allowLocalSocket is set
       const fakeSocketIdentity = {

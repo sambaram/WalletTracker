@@ -825,5 +825,71 @@ describe("billing.functions server operations", () => {
 
       consoleSpy.mockRestore();
     });
+
+    // REGRESSION (BILLING-12): `isSignatureReused` used to `return false` when
+    // the ledger read failed, which turns "we could not read the replay ledger"
+    // into "this signature is provably unused". It must throw so the verifier
+    // reports `inconclusive` instead of continuing to settlement.
+    it("fails closed when the replay-ledger lookup errors", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      let observedTable = "";
+      let observedCount = "";
+      const admin = {
+        from: (table: string) => {
+          observedTable = table;
+          return {
+            select: (_columns: string, opts: { count?: string; head?: boolean }) => {
+              observedCount = opts?.count ?? "";
+              return {
+                eq: () => ({
+                  // A head:true count query resolves to { count, error }.
+                  then: (resolve: (v: unknown) => void) =>
+                    resolve({ count: null, error: { code: "08006", message: "connection lost" } }),
+                }),
+              };
+            },
+          };
+        },
+      };
+
+      const db = createSupabaseBillingDb(admin);
+      await expect(db.settlementClient.isSignatureReused(VALID_SIG)).rejects.toThrow(
+        /ledger lookup failed/i,
+      );
+
+      expect(observedTable).toBe("billing_payment_signatures");
+      expect(observedCount).toBe("exact");
+      consoleSpy.mockRestore();
+    });
+
+    it("reports a signature as reused when the ledger contains it", async () => {
+      const admin = {
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              then: (resolve: (v: unknown) => void) => resolve({ count: 1, error: null }),
+            }),
+          }),
+        }),
+      };
+
+      const db = createSupabaseBillingDb(admin);
+      await expect(db.settlementClient.isSignatureReused(VALID_SIG)).resolves.toBe(true);
+    });
+
+    it("reports a signature as unused when the ledger is provably empty", async () => {
+      const admin = {
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              then: (resolve: (v: unknown) => void) => resolve({ count: 0, error: null }),
+            }),
+          }),
+        }),
+      };
+
+      const db = createSupabaseBillingDb(admin);
+      await expect(db.settlementClient.isSignatureReused(VALID_SIG)).resolves.toBe(false);
+    });
   });
 });
