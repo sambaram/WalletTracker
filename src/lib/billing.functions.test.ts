@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  createSupabaseBillingDb,
   executeCreateInvoice,
   executeSubmitPaymentSignature,
   computePlanLamports,
@@ -460,8 +461,10 @@ describe("billing.functions server operations", () => {
         amountLamports: 50_000_000n,
         recipientAddress: VALID_TREASURY,
         network: "mainnet-beta" as const,
-        // When settled, status is paid and it owns the signature
-        status: "pending" as const,
+        // Production shape after settlement: paid, owns the signature, applied.
+        status: "paid" as const,
+        paymentSignature: VALID_SIG,
+        settlementStatus: "applied" as const,
         expiresAt: new Date(1_700_003_600 * 1000),
         createdAt: new Date(1_700_000_000 * 1000),
       };
@@ -720,6 +723,28 @@ describe("billing.functions server operations", () => {
       expect(ent.isActivePro).toBe(false);
     });
 
+    it("fails closed to Free when an active Pro period end is missing", () => {
+      const ent = evaluateUserEntitlement({
+        plan_id: "pro",
+        status: "active",
+        current_period_end: null,
+      });
+      expect(ent.planId).toBe("free");
+      expect(ent.walletLimit).toBe(3);
+      expect(ent.isActivePro).toBe(false);
+    });
+
+    it("fails closed to Free when an active Pro period end is malformed", () => {
+      const ent = evaluateUserEntitlement({
+        plan_id: "pro",
+        status: "active",
+        current_period_end: "not-a-date",
+      });
+      expect(ent.planId).toBe("free");
+      expect(ent.walletLimit).toBe(3);
+      expect(ent.isActivePro).toBe(false);
+    });
+
     it("assigns Free entitlement when status is canceled or past_due", () => {
       const future = new Date(Date.now() + 15 * 86400 * 1000).toISOString();
       const ent = evaluateUserEntitlement({
@@ -730,6 +755,75 @@ describe("billing.functions server operations", () => {
       expect(ent.planId).toBe("free");
       expect(ent.walletLimit).toBe(3);
       expect(ent.isActivePro).toBe(false);
+    });
+  });
+
+  describe("Supabase billing adapter contract", () => {
+    it("loads the signature and settlement marker needed for idempotent retries", async () => {
+      let selectedColumns = "";
+      const admin = {
+        from: (table: string) => {
+          expect(table).toBe("invoices");
+          return {
+            select: (columns: string) => {
+              selectedColumns = columns;
+              return {
+                eq: () => ({
+                  single: async () => ({
+                    data: {
+                      id: "inv-1",
+                      user_id: "user-1",
+                      plan_id: "pro",
+                      amount_lamports: "50000000",
+                      recipient_address: VALID_TREASURY,
+                      network: "mainnet-beta",
+                      status: "paid",
+                      payment_signature: VALID_SIG,
+                      settlement_status: "applied",
+                      expires_at: new Date(1_700_003_600 * 1000).toISOString(),
+                      created_at: new Date(1_700_000_000 * 1000).toISOString(),
+                    },
+                    error: null,
+                  }),
+                }),
+              };
+            },
+          };
+        },
+      };
+
+      const db = createSupabaseBillingDb(admin);
+      const loaded = await db.getInvoice("inv-1");
+
+      expect(selectedColumns).toContain("payment_signature");
+      expect(selectedColumns).toContain("settlement_status");
+      expect(loaded?.paymentSignature).toBe(VALID_SIG);
+      expect(loaded?.settlementStatus).toBe("applied");
+    });
+
+    it("throws on a settlement-lookup failure instead of returning a definitive false", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const admin = {
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: null,
+                  error: { code: "08006", message: "connection lost" },
+                }),
+              }),
+            }),
+          }),
+        }),
+      };
+
+      const db = createSupabaseBillingDb(admin);
+      await expect(
+        db.settlementClient.invoiceAlreadySettled({ invoiceId: "inv-1", signature: VALID_SIG }),
+      ).rejects.toThrow(/lookup failed/i);
+
+      consoleSpy.mockRestore();
     });
   });
 });

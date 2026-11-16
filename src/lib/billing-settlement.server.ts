@@ -119,6 +119,51 @@ export async function settleVerifiedPayment(
     return { status: "rejected", verification: mismatchResult(signature) };
   }
 
+  // Idempotent retry of an invoice that settlement already completed.
+  //
+  // The verifier refuses a `paid` invoice before it reaches the database RPC
+  // (by design: a paid invoice must never be settled twice). Without this
+  // branch, resubmitting the same signature after a lost response would be
+  // reported as a failure even though the payment was accepted. Only the exact
+  // signature recorded on THIS invoice is eligible, and the settlement ledger
+  // is still consulted authoritatively. Any other signature falls through to
+  // the verifier, which returns `invoice_not_payable`.
+  const cleanSignature = typeof signature === "string" ? signature.trim() : "";
+  if (
+    invoice.status === "paid" &&
+    typeof invoice.paymentSignature === "string" &&
+    invoice.paymentSignature === cleanSignature
+  ) {
+    try {
+      const settledAlready = await client.invoiceAlreadySettled({
+        invoiceId: invoice.id,
+        signature: cleanSignature,
+      });
+      if (settledAlready) {
+        return {
+          status: "already_settled",
+          verification: {
+            status: "already_used",
+            signature: cleanSignature,
+            retryable: false,
+            message: "Payment was already settled for this invoice.",
+          },
+        };
+      }
+    } catch {
+      return {
+        status: "inconclusive",
+        verification: {
+          status: "already_used",
+          signature: cleanSignature,
+          retryable: false,
+          message: "Settlement state could not be determined; retry later.",
+        },
+        message: "Settlement state could not be determined; retry later.",
+      };
+    }
+  }
+
   const verification = await verifySolanaPayment(
     config,
     invoice,
@@ -192,13 +237,23 @@ export async function settleVerifiedPayment(
       case BILLING_SQLSTATE.SIGNATURE_REUSED: {
         // A retry of this same invoice is an idempotent success; a signature
         // owned by any *other* invoice is a replay and is refused.
-        const ownInvoice = await client.invoiceAlreadySettled({
-          invoiceId: invoice.id,
-          signature: verification.signature,
-        });
-        return ownInvoice
-          ? { status: "already_settled", verification }
-          : { status: "rejected_replay", verification };
+        try {
+          const ownInvoice = await client.invoiceAlreadySettled({
+            invoiceId: invoice.id,
+            signature: verification.signature,
+          });
+          return ownInvoice
+            ? { status: "already_settled", verification }
+            : { status: "rejected_replay", verification };
+        } catch {
+          // Ownership of the signature cannot be proven. Retrying is safe:
+          // the database PK and invoice row still enforce single settlement.
+          return {
+            status: "inconclusive",
+            verification,
+            message: "Settlement state could not be determined; retry later.",
+          };
+        }
       }
       case BILLING_SQLSTATE.NOT_FOUND_OR_FOREIGN:
       case BILLING_SQLSTATE.NOT_PAYABLE:

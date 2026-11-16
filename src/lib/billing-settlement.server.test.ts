@@ -199,6 +199,110 @@ describe("billing-settlement.server", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  it("treats a real paid-invoice retry with its own signature as idempotent success", async () => {
+    // Production shape after 0007 settlement: status='paid', the invoice owns
+    // the signature, and settlement_status='applied'. A retry after a lost
+    // response must not be reported as an error.
+    const db = fakeDatabase();
+    db.ownedSignatures.add(validSig);
+    db.applied.set("inv-1", validSig);
+
+    const fetchImpl = vi.fn();
+    const paidInvoice: InvoiceDetails = {
+      ...invoice,
+      status: "paid",
+      paymentSignature: validSig,
+      settlementStatus: "applied",
+    };
+
+    const outcome = await settleVerifiedPayment(
+      {
+        config,
+        invoice: paidInvoice,
+        userId: "user-1",
+        signature: validSig,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      },
+      db.client,
+    );
+
+    expect(outcome.status).toBe("already_settled");
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(db.applied.size).toBe(1);
+  });
+
+  it("still refuses a paid invoice presented with a different signature without calling RPC", async () => {
+    const db = fakeDatabase();
+    const paidInvoice: InvoiceDetails = {
+      ...invoice,
+      status: "paid",
+      paymentSignature: validSig,
+      settlementStatus: "applied",
+    };
+    const differentSig = `${validSig.slice(0, -1)}d`;
+    const fetchImpl = vi.fn();
+
+    const outcome = await settleVerifiedPayment(
+      {
+        config,
+        invoice: paidInvoice,
+        userId: "user-1",
+        signature: differentSig,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      },
+      db.client,
+    );
+
+    expect(outcome.status).toBe("rejected");
+    expect(outcome.verification.status).toBe("invoice_not_payable");
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(db.applied.size).toBe(0);
+  });
+
+  it("returns inconclusive when the paid-retry settlement lookup fails", async () => {
+    const db = fakeDatabase();
+    db.client.invoiceAlreadySettled = async () => {
+      throw new Error("connection reset");
+    };
+    const paidInvoice: InvoiceDetails = {
+      ...invoice,
+      status: "paid",
+      paymentSignature: validSig,
+      settlementStatus: "applied",
+    };
+
+    const outcome = await settleVerifiedPayment(
+      {
+        config,
+        invoice: paidInvoice,
+        userId: "user-1",
+        signature: validSig,
+        fetchImpl: vi.fn() as unknown as typeof fetch,
+      },
+      db.client,
+    );
+
+    expect(outcome.status).toBe("inconclusive");
+  });
+
+  it("returns inconclusive when the signature-reuse lookup fails after P0003", async () => {
+    const db = fakeDatabase({ failWith: { code: BILLING_SQLSTATE.SIGNATURE_REUSED } });
+    db.client.invoiceAlreadySettled = async () => {
+      throw new Error("connection reset");
+    };
+    const apply = vi.spyOn(db.client, "applyInvoicePayment");
+
+    const outcome = await settleVerifiedPayment(
+      { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
+      db.client,
+    );
+
+    expect(outcome.status).toBe("inconclusive");
+    expect(outcome.status).not.toBe("rejected_replay");
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(db.applied.size).toBe(0);
+  });
+
   it("treats a thrown settlement transport error as inconclusive, never success", async () => {
     const db = fakeDatabase();
     db.client.applyInvoicePayment = async () => {

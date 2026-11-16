@@ -174,25 +174,42 @@ export function evaluateUserEntitlement(
     };
   }
 
-  // If Pro, verify current_period_end has not lapsed
-  if (subscription.current_period_end) {
-    const end = new Date(subscription.current_period_end);
-    if (!Number.isNaN(end.getTime()) && end.getTime() <= now.getTime()) {
-      // Expired: Drop back to Free entitlement
-      return {
-        planId: "free",
-        walletLimit: 3,
-        isActivePro: false,
-        currentPeriodEnd: subscription.current_period_end,
-      };
-    }
+  // If Pro, entitlement MUST be bounded by a valid, unexpired period end.
+  // A missing or unparseable period end is ambiguous, not "lifetime Pro":
+  // grant only what the database can prove, otherwise fail closed to Free.
+  const rawPeriodEnd = subscription.current_period_end;
+  if (!rawPeriodEnd) {
+    return {
+      planId: "free",
+      walletLimit: 3,
+      isActivePro: false,
+      currentPeriodEnd: rawPeriodEnd,
+    };
+  }
+  const end = new Date(rawPeriodEnd);
+  if (Number.isNaN(end.getTime())) {
+    return {
+      planId: "free",
+      walletLimit: 3,
+      isActivePro: false,
+      currentPeriodEnd: rawPeriodEnd,
+    };
+  }
+  if (end.getTime() <= now.getTime()) {
+    // Expired: Drop back to Free entitlement
+    return {
+      planId: "free",
+      walletLimit: 3,
+      isActivePro: false,
+      currentPeriodEnd: rawPeriodEnd,
+    };
   }
 
   return {
     planId: "pro",
     walletLimit: 25,
     isActivePro: true,
-    currentPeriodEnd: subscription.current_period_end,
+    currentPeriodEnd: rawPeriodEnd,
   };
 }
 
@@ -244,7 +261,9 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
     async getInvoice(invoiceId: string) {
       const { data, error } = await supabaseAdmin
         .from("invoices")
-        .select("id, user_id, plan_id, amount_lamports, recipient_address, network, status, expires_at, created_at")
+        .select(
+          "id, user_id, plan_id, amount_lamports, recipient_address, network, status, expires_at, created_at, payment_signature, settlement_status",
+        )
         .eq("id", invoiceId)
         .single();
 
@@ -258,6 +277,10 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
         recipientAddress: String(data.recipient_address),
         network: (data.network ?? "mainnet-beta") as "mainnet-beta",
         status: data.status as "pending" | "paid" | "expired" | "failed",
+        paymentSignature: data.payment_signature ?? null,
+        settlementStatus:
+          (data.settlement_status as "not_applicable" | "applied" | "needs_attention" | null) ??
+          null,
         expiresAt: new Date(String(data.expires_at)),
         createdAt: data.created_at ? new Date(String(data.created_at)) : undefined,
       };
@@ -286,13 +309,22 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
       },
 
       async invoiceAlreadySettled(params) {
+        // maybeSingle(): "no matching row" means this invoice never owned the
+        // signature (a replay), which is a definitive `false`. A transport or
+        // database failure is NOT definitive, so it must throw and let the
+        // caller return `inconclusive` instead of mislabelling a legitimate
+        // retry as a replay.
         const { data, error } = await supabaseAdmin
           .from("invoices")
           .select("id, payment_signature, settlement_status")
           .eq("id", params.invoiceId)
           .eq("payment_signature", params.signature)
-          .single();
-        if (error || !data) return false;
+          .maybeSingle();
+        if (error) {
+          console.error("invoiceAlreadySettled", error.code);
+          throw new Error("Settlement state lookup failed");
+        }
+        if (!data) return false;
         return data.settlement_status === "applied";
       },
     },

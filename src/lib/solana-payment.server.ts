@@ -94,6 +94,16 @@ export interface InvoiceDetails {
    */
   status?: "pending" | "paid" | "expired" | "failed" | undefined;
   /**
+   * The signature already allocated to this invoice, as stored in the database.
+   * Settlement uses this to recognise an idempotent retry: a `paid` invoice
+   * resubmitted with its own signature must resolve to `already_settled`
+   * rather than being reported as an error. Never trusted as proof of payment
+   * by itself; the settlement ledger remains authoritative.
+   */
+  paymentSignature?: string | null | undefined;
+  /** Database settlement marker; `applied` means entitlement was granted. */
+  settlementStatus?: "not_applicable" | "applied" | "needs_attention" | null | undefined;
+  /**
    * `invoices.created_at`. When present, the on-chain transfer must also have
    * happened after the invoice was issued, so an older matching transfer cannot
    * be claimed against a newer invoice.
