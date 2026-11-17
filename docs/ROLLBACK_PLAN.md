@@ -16,9 +16,18 @@ Vercel maintains immutable deployments for every build. To roll back an applicat
 
 ---
 
-## 2. Database Rollback Protocols (Migrations 0017, 0016, 0015)
+## 2. Database Rollback Protocols & Architecture
 
-If a database defect requires rolling back recent migrations on Staging:
+> [!IMPORTANT]
+> **Architectural Distinction:**
+> - **In-Flight Transaction Rollback:** When `safe-migration-runner` executes an individual migration, it wraps the DDL and history recording in an atomic transaction (`BEGIN ... COMMIT`). If a migration fails before `COMMIT`, the runner automatically executes `ROLLBACK;`. The database remains clean at the previous migration state, and no history entry is written.
+> - **Already-Committed Migrations:** The `safe-migration-runner` is strictly forward-only and additive. It does **not** provide an automated "down" rollback command for migrations that have already successfully committed.
+> - **Post-Commit Remediation:** Reversing an already-committed migration requires either:
+>   1. Executing manual compensating SQL scripts (detailed below) to drop created objects and remove the sequence from `cadelyt_meta.migration_history`.
+>   2. Applying forward compensating migrations.
+>   3. Restoring from a Supabase Point-In-Time-Recovery (PITR) backup or physical snapshot.
+
+If a database defect requires manually rolling back recent committed migrations on Staging:
 
 ### Rollback SQL Script for 0017 (Service-Role Activity Ingestion):
 ```sql
