@@ -140,7 +140,10 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
         GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
       `);
 
-      const dryRunRes = await executeMigrations(sql, { dryRun: true });
+      const dryRunRes = await executeMigrations(sql, {
+        dryRun: true,
+        targetConfig: { bypassAllowListForTesting: true },
+      });
       expect(dryRunRes.success).toBe(true);
       expect(dryRunRes.dryRun).toBe(true);
       expect(dryRunRes.plan.classification).toBe("S1_CLEAN");

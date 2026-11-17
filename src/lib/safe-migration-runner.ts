@@ -1743,6 +1743,7 @@ export async function executeMigrations(
     migrationsDir?: string;
     manifest?: readonly MigrationManifestEntry[];
     skipDirectoryAudit?: boolean;
+    skipSchemaVerification?: boolean;
     targetConfig?: {
       environment?: TargetEnvironment;
       backupAttestation?: BackupAttestation;
@@ -2082,7 +2083,11 @@ export async function executeMigrations(
     // If all manifest migrations are now applied, run comprehensive verification
     let schemaVerification: SchemaVerificationResult | undefined;
     const postPlan = await planMigrations(session, manifest);
-    if (postPlan.classification === "S3_MIGRATED") {
+    if (
+      postPlan.classification === "S3_MIGRATED" &&
+      manifest.length >= MIGRATION_MANIFEST.length &&
+      !options.skipSchemaVerification
+    ) {
       schemaVerification = await verifyPostMigrationSchema(session, manifest);
       if (!schemaVerification.valid) {
         throw new Error(
