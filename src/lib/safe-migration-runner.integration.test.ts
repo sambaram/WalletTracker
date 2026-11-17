@@ -98,11 +98,7 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
 
   async function destroyIsolatedTestDb(dbName: string, sql: postgres.Sql) {
     await sql.end({ timeout: 5 }).catch(() => {});
-    await adminSql.unsafe(`
-      SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-      WHERE datname = '${dbName}' AND pid <> pg_backend_pid();
-    `);
-    await adminSql.unsafe(`DROP DATABASE IF EXISTS "${dbName}";`);
+    await adminSql.unsafe(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE);`);
   }
 
   it("Scenario 1: Fresh database without Supabase auth is refused fail-closed (S4)", async () => {
