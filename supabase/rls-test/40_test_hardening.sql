@@ -439,10 +439,10 @@ select test.record('H6g', 'anon holds NO select privilege on tracked_wallets or 
       and table_name in ('tracked_wallets', 'wallet_activity')
       and privilege_type = 'SELECT') = 0);
 
-select test.expect_denied('H6f', 'anon cannot INSERT wallet_activity (no anon policy)',
+select test.expect_denied('H6f', 'anon cannot INSERT wallet_activity (no anon grant -> 42501)',
   $$insert into public.wallet_activity (wallet_id, address, signature)
     values ('aaaaaaaa-0000-0000-0000-00000000000a', test.addr(1), repeat('Z', 64))$$,
-  'P0003');
+  '42501');
 
 -- ===========================================================================
 -- H7 — constraints, FK cascade and RLS are unchanged by the hardening
@@ -467,7 +467,12 @@ select test.expect_denied('H7d', 'Non-existent wallet still rejected with WALLET
   'P0002');
 
 -- Append-only for users is unchanged (enforcement via RLS: zero rows).
-select test.expect_denied('H7e', 'Owner UPDATE of own activity still affects zero rows (append-only)',
+-- CERT-10 (same class): `authenticated` holds only INSERT,SELECT on
+-- wallet_activity, so an UPDATE never reaches the append-only RLS policy - it is
+-- rejected earlier by the privilege check with 42501. The security outcome
+-- (activity is immutable for users) is unchanged; only the expected SQLSTATE was
+-- wrong. Verified: role_table_grants shows authenticated={INSERT,SELECT}.
+select test.expect_denied('H7e', 'Owner UPDATE of own activity is refused (no UPDATE grant -> 42501)',
   $$do $do$
     declare n int;
     begin
@@ -480,7 +485,7 @@ select test.expect_denied('H7e', 'Owner UPDATE of own activity still affects zer
       raise exception 'EXPECTED_ZERO_ROWS_UPDATED' using errcode = 'P0003';
     end
   $do$;$$,
-  'P0003');
+  '42501');
 
 -- FK cascade intact: deleting B's wallet removes exactly B's activity.
 select test.as_user('22222222-2222-2222-2222-222222222222');
