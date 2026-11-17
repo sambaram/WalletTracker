@@ -1,7 +1,7 @@
 # CADELYT — Deployment Readiness Report
 
 **Candidate Branch:** `candidate/mvp-remediation-r1`  
-**Candidate Commit:** `ed34072` (latest integrated)  
+**Candidate Commit:** `9752717bf8effb37cc2993ca008c7f27e76a4c4b` (latest integrated)  
 **Base Commit:** `671519824d6d88c586c38d13ef253d22d5a4bec1`  
 **Assessment Date:** November 17, 2026  
 **Final Status:** **READY FOR CONTROLLED STAGING VERIFICATION**  
@@ -25,7 +25,8 @@ CADELYT has completed its two-engine integration and pre-staging hardening under
    - **Payment Replay Hardening:** Ensured transactions cannot be replayed across different invoices; enforced fail-closed handling on ledger read/write errors.
    - **Database-Level Quota Hardening (Migration 0016):** Enhanced `enforce_wallet_limit()` trigger to verify unexpired active Pro subscriptions in `subscriptions` table, ensuring expired Pro users cannot exceed the Free tier limit (3 wallets).
    - **Pro Subscription Expiry Enforcement:** Hardened billing and auth queries to check expiry timestamps proactively.
-   - **RLS Boundary Security Test Suite:** Authored a comprehensive 34-assertion RLS boundary test suite (`src/lib/user-data-isolation.test.ts`) and a 14-assertion financial integrity SQL test (`supabase/rls-test/60_test_financial_integrity.sql`) validating cross-tenant isolation and settlement invariants.
+   - **RLS Boundary Security Test Suite:** Authored a comprehensive 34-assertion RLS boundary test suite (`supabase/rls-test/50_test_billing_isolation.sql`), a 14-assertion financial integrity SQL test (`supabase/rls-test/60_test_financial_integrity.sql`), and a 7-assertion client/server import boundary test (`src/test/multi-tenant-security.test.ts`) validating cross-tenant isolation and settlement invariants.
+   - **Financial Integrity Certification:** Integrated Cline's independent financial certification pass (`docs/audit/financial-integrity-certification-2026-11-16.md`), adding 6 mainnet cache-keying adversarial tests (`src/lib/rpc-readiness.test.ts`) and TypeScript entitlement parity test (`src/lib/billing.functions.test.ts`).
 
 ---
 
@@ -33,9 +34,9 @@ CADELYT has completed its two-engine integration and pre-staging hardening under
 
 | Verification Gate | Result | Notes |
 | :--- | :--- | :--- |
-| **Non-Integration Test Suite** | **841 / 841 Passed (100%)** | 62 test files executed via Vitest. |
+| **Non-Integration Test Suite** | **848 / 848 Passed (100%)** | 62 test files executed via Vitest. |
 | **PostgreSQL 17 Integration Tests** | **12 / 12 Passed (100%)** | `safe-migration-runner.integration.test.ts` on disposable PostgreSQL 17 cluster. |
-| **Total Test Assertions** | **853 / 853 Passed (100%)** | 0 failures, 0 flaky tests. |
+| **Total Test Assertions** | **860 / 860 Passed (100%)** | 0 failures, 0 flaky tests. |
 | **TypeScript Compilation** | **0 Errors** | Strict mode `npx tsc --noEmit` clean across client and server. |
 | **Production Build** | **Success (Exit 0)** | Static bundles and Nitro Vercel serverless artifacts generated. |
 | **Database Migrations** | **18 / 18 Validated** | All migration files match `MIGRATION_MANIFEST` sha256 checksums with 0 discrepancies. |
