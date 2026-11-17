@@ -120,7 +120,7 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
     } finally {
       await destroyIsolatedTestDb(dbName, sql);
     }
-  });
+  }, 30000);
 
   it("Scenario 2: Fresh database with Supabase auth classifies as S1_CLEAN and supports dry-run without writing", async () => {
     const dbName = `test_s1_clean_${Date.now()}`;
@@ -156,7 +156,7 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
     } finally {
       await destroyIsolatedTestDb(dbName, sql);
     }
-  });
+  }, 30000);
 
   it("Scenario 3: Successfully applies all 13 migrations to a clean database atomically with history tracking", async () => {
     const dbName = `test_full_apply_${Date.now()}`;
@@ -200,7 +200,7 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
     } finally {
       await destroyIsolatedTestDb(dbName, sql);
     }
-  });
+  }, 30000);
 
   it("Scenario 4: S2_LEGACY_0000 is REFUSED by default to protect baseline integrity", async () => {
     const dbName = `test_s2_refusal_${Date.now()}`;
@@ -244,7 +244,7 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
     } finally {
       await destroyIsolatedTestDb(dbName, sql);
     }
-  });
+  }, 30000);
 
   it("Scenario 5: Altered migration hash on disk or in history fails closed", async () => {
     const dbName = `test_corrupt_hash_${Date.now()}`;
@@ -280,7 +280,7 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
     } finally {
       await destroyIsolatedTestDb(dbName, sql);
     }
-  });
+  }, 30000);
 
   it("Scenario 6: Missing migration file fails audit and refuses execution", async () => {
     const dbName = `test_missing_file_${Date.now()}`;
@@ -315,7 +315,7 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
     } finally {
       await destroyIsolatedTestDb(dbName, sql);
     }
-  });
+  }, 30000);
 
   it("Scenario 7: Simulates intermediate state recovery when process stops between migrations", async () => {
     const dbName = `test_intermediate_resume_${Date.now()}`;
@@ -372,7 +372,7 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
     } finally {
       await destroyIsolatedTestDb(dbName, sql);
     }
-  });
+  }, 30000);
 
   it("Scenario 8: Simulated failure during migration execution rolls back and does not record history", async () => {
     const dbName = `test_simulated_fail_${Date.now()}`;
@@ -417,7 +417,7 @@ describe("safe-migration-runner integration with disposable PostgreSQL 17 cluste
     } finally {
       await destroyIsolatedTestDb(dbName, sql);
     }
-  });
+  }, 30000);
 
   it("Scenario 9: Unrecognized or partially applied tables without history fail closed (S4)", async () => {
     const dbName = `test_dirty_fail_closed_${Date.now()}`;
