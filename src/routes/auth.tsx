@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getAuthCallbackUrl } from "@/lib/auth-origin";
+import { WalletConnectModal } from "@/components/wallet/WalletConnectModal";
+import { Wallet } from "lucide-react";
 
 export const authSearchSchema = z.object({
   mode: z
@@ -78,6 +80,7 @@ function AuthPage() {
   const [submittedSignup, setSubmittedSignup] = useState(false);
   const [checkingRecoverySession, setCheckingRecoverySession] = useState(isReset);
   const [hasValidRecoverySession, setHasValidRecoverySession] = useState(false);
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -180,8 +183,8 @@ function AuthPage() {
     if (error) {
       if (
         error.message?.toLowerCase().includes("not enabled") ||
-        (error as any).code === "validation_failed" ||
-        (error as any).status === 400
+        (error as { code?: string }).code === "validation_failed" ||
+        (error as { status?: number }).status === 400
       ) {
         toast.error(
           "Google sign-in is not enabled in Supabase project settings. Please sign in with email and password."
@@ -258,6 +261,33 @@ function AuthPage() {
         ) : (
           <div>
             <h1 className="mt-6 text-2xl font-semibold">{signup ? "Create your account" : "Welcome back"}</h1>
+
+            {/* Primary Solana Wallet Sign-In */}
+            <div className="mt-5">
+              <Button
+                type="button"
+                onClick={() => setWalletModalOpen(true)}
+                disabled={busy}
+                className="press w-full h-10 rounded-xl bg-primary text-primary-foreground font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm hover:opacity-95"
+              >
+                <Wallet className="h-4 w-4" />
+                <span>Sign in with Solana</span>
+                <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-black/25 text-white/90">
+                  Phantom • Solflare
+                </span>
+              </Button>
+            </div>
+
+            <div className="relative my-4">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-border" />
+              </div>
+              <div className="relative flex justify-center text-xs uppercase">
+                <span className="bg-background px-2 text-muted-foreground font-mono text-[10px]">
+                  or continue with
+                </span>
+              </div>
+            </div>
             <form onSubmit={submit} className="mt-6 space-y-4">
               <div>
                 <Label htmlFor="email">Email</Label>
@@ -327,6 +357,7 @@ function AuthPage() {
             </div>
           </div>
         )}
+        <WalletConnectModal open={walletModalOpen} onOpenChange={setWalletModalOpen} isSignInFlow={true} onSuccess={() => navigate({ to: "/dashboard" })} />
       </div>
     </div>
   );

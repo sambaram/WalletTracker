@@ -14,6 +14,9 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { explorerAccountUrl, shortAddress, formatLamportsToSol } from "@/lib/solana";
+import { Wallet } from "lucide-react";
+import { getAvailableWallets } from "@/lib/wallet/standard";
+import { signAndSubmitSolPayment } from "@/lib/wallet/payment";
 
 export interface BillingStatusCardProps {
   isProduction?: boolean;
@@ -33,6 +36,56 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const [isSettling, setIsSettling] = useState(false);
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const [renewalMode, setRenewalMode] = useState<"manual" | "auto_renew">("manual");
+  const [walletCheckoutBusy, setWalletCheckoutBusy] = useState(false);
+
+  async function handle1ClickWalletPay() {
+    if (!activeInvoice) return;
+    const wallets = getAvailableWallets();
+    const wallet = wallets[0]?.adapter;
+    if (!wallet) {
+      toast.error("No Solana wallet (Phantom or Solflare) detected in your browser.");
+      return;
+    }
+
+    setWalletCheckoutBusy(true);
+    try {
+      if (!wallet.account) {
+        await wallet.connect();
+      }
+      const recentBlockhash = "11111111111111111111111111111111";
+      const txid = await signAndSubmitSolPayment({
+        wallet,
+        invoiceId: activeInvoice.id,
+        recipientAddress: activeInvoice.recipient_address,
+        amountLamports: activeInvoice.amount_lamports,
+        recentBlockhash,
+      });
+      setSignature(txid);
+      toast.success("Transaction submitted! Verifying settlement...");
+      setIsSettling(true);
+      const res = await submitPayment({
+        data: {
+          invoiceId: activeInvoice.id,
+          signature: txid,
+        },
+      });
+      if (res.ok) {
+        toast.success(res.message);
+        setActiveInvoice(null);
+        setSignature("");
+        await qc.invalidateQueries({ queryKey: ["user-entitlement"] });
+        await qc.invalidateQueries({ queryKey: ["limit"] });
+      } else {
+        toast.error(res.error || "Verification pending or failed.");
+      }
+    } catch (err: unknown) {
+      toast.error((err as Error)?.message || "Wallet transaction rejected.");
+    } finally {
+      setWalletCheckoutBusy(false);
+      setIsSettling(false);
+    }
+  }
 
   useEffect(() => {
     if (!activeInvoice?.expires_at) {
@@ -274,6 +327,47 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                 <strong className="text-white font-mono">0.05 SOL</strong> for 30 days.
               </p>
 
+              {/* Renewal Permissions & Model */}
+              <div className="mt-3 pt-3 border-t border-white/[0.08] space-y-2">
+                <span className="text-[11px] font-mono text-zinc-400 block uppercase tracking-wider">
+                  Renewal Model:
+                </span>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setRenewalMode("manual")}
+                    className="p-2.5 rounded-xl border text-left transition-all cursor-pointer border-emerald-400/40 bg-emerald-500/10 text-white font-medium"
+                  >
+                    <div className="flex items-center gap-1.5 font-semibold text-emerald-300">
+                      <Check className="h-3.5 w-3.5" />
+                      Manual Renewal
+                    </div>
+                    <p className="text-[10px] text-zinc-400 mt-1">
+                      Per-period wallet approval. No auto-debits. (Active)
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toast.info("Auto-Renew requires an On-Chain Escrow Program (in roadmap). Manual renewal is currently active.");
+                    }}
+                    className="p-2.5 rounded-xl border border-white/[0.06] bg-[rgba(255,255,255,)] text-zinc-500 text-left transition-all opacity-70 cursor-not-allowed"
+                    title="Roadmap feature — requires on-chain program"
+                  >
+                    <div className="flex items-center gap-1.5 font-semibold text-zinc-400">
+                      <span>Auto-Renew</span>
+                      <Badge variant="outline" className="text-[9px] py-0 px-1 border-white/10 text-zinc-500">
+                        Roadmap
+                      </Badge>
+                    </div>
+                    <p className="text-[10px] text-zinc-500 mt-1">
+                      Requires On-Chain Escrow. In audit.
+                    </p>
+                  </button>
+                </div>
+              </div>
+
               {/* Active Invoice Details */}
               {activeInvoice ? (
                 <div className="mt-4 cadelyt-linear-panel rounded-xl p-4 space-y-3">
@@ -355,7 +449,37 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                       </Button>
                     </div>
                   ) : (
-                    <form onSubmit={handleSubmitPayment} className="pt-2 space-y-2">
+                    <>
+                  {/* 1-Click Pay with Wallet */}
+                  <Button
+                    type="button"
+                    onClick={handle1ClickWalletPay}
+                    disabled={isSettling || walletCheckoutBusy}
+                    className="w-full h-9 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                  >
+                    {walletCheckoutBusy ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                        Awaiting Wallet Signature...
+                      </>
+                    ) : (
+                      <>
+                        <Wallet className="h-3.5 w-3.5" />
+                        <span>1-Click Pay 0.05 SOL with Connected Wallet</span>
+                      </>
+                    )}
+                  </Button>
+
+                  <div className="relative my-2">
+                    <div className="absolute inset-0 flex items-center">
+                      <div className="w-full border-t border-white/[0.08]" />
+                    </div>
+                    <div className="relative flex justify-center text-[10px] uppercase font-mono">
+                      <span className="bg-zinc-950 px-2 text-zinc-400">or submit signature manually</span>
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleSubmitPayment} className="pt-2 space-y-2">
                       <label htmlFor="tx-sig-input" className="text-[11px] font-medium text-zinc-200 block font-mono">
                         Paste Transaction Signature:
                       </label>
@@ -387,6 +511,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                         </Button>
                       </div>
                     </form>
+                </>
                   )}
                 </div>
               ) : null}

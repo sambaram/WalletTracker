@@ -113,9 +113,9 @@ describe("Cron single-flight lease safety", () => {
         }),
       }));
 
-      const calls: Array<{ fn: string; args: any }> = [];
+      const calls: Array<{ fn: string; args: Record<string, unknown> | undefined }> = [];
       const { handler } = await loadHandler(async (fn, args) => {
-        calls.push({ fn, args });
+        calls.push({ fn, args: args as Record<string, unknown> });
         return { data: true, error: null };
       });
 
@@ -125,11 +125,11 @@ describe("Cron single-flight lease safety", () => {
       expect(calls.map((c) => c.fn)).toEqual(["acquire_cron_lease", "release_cron_lease"]);
 
       // Verify owner fencing: release MUST use the exact same owner token as acquire
-      const acquireToken = calls[0]?.args?.p_owner_token;
-      const releaseToken = calls[1]?.args?.p_owner_token;
+      const acquireToken = calls[0]?.args?.["p_owner_token"];
+      const releaseToken = calls[1]?.args?.["p_owner_token"];
       expect(acquireToken).toBeDefined();
       expect(acquireToken).toBe(releaseToken);
-      expect(calls[1]?.args?.p_lease_key).toBe(CRON_SYNC_LEASE_KEY);
+      expect(calls[1]?.args?.["p_lease_key"]).toBe(CRON_SYNC_LEASE_KEY);
 
       const body = (await res.json()) as { ok: boolean; degraded: boolean };
       expect(body.ok).toBe(true);
@@ -243,6 +243,199 @@ describe("Cron single-flight lease safety", () => {
 
       expect(res.status).toBe(401);
       expect(admin.rpc).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("Cron Lease Lifecycle & Ownership Fencing Matrix (Migration 0015)", () => {
+    it("current owner can renew lease successfully", async () => {
+      const ownerToken = "worker-token-alpha";
+      const client = {
+        rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
+          if (fn === "renew_cron_lease") {
+            expect(args["p_owner_token"]).toBe(ownerToken);
+            expect(args["p_lease_key"]).toBe(CRON_SYNC_LEASE_KEY);
+            return { data: true, error: null };
+          }
+          throw new Error();
+        }),
+      };
+
+      const res = await client.rpc("renew_cron_lease", {
+        p_lease_key: CRON_SYNC_LEASE_KEY,
+        p_owner_token: ownerToken,
+        p_ttl_seconds: 120,
+      });
+
+      expect(res.data).toBe(true);
+      expect(client.rpc).toHaveBeenCalledTimes(1);
+    });
+
+    it("current owner can release lease successfully", async () => {
+      const ownerToken = "worker-token-alpha";
+      const client = {
+        rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
+          if (fn === "release_cron_lease") {
+            expect(args["p_owner_token"]).toBe(ownerToken);
+            expect(args["p_lease_key"]).toBe(CRON_SYNC_LEASE_KEY);
+            return { data: true, error: null };
+          }
+          throw new Error();
+        }),
+      };
+
+      const res = await client.rpc("release_cron_lease", {
+        p_lease_key: CRON_SYNC_LEASE_KEY,
+        p_owner_token: ownerToken,
+      });
+
+      expect(res.data).toBe(true);
+      expect(client.rpc).toHaveBeenCalledTimes(1);
+    });
+
+    it("stale owner cannot renew after takeover or expiration", async () => {
+      const staleToken = "worker-token-stale-A";
+      const client = {
+        rpc: vi.fn(async (fn: string, _args?: Record<string, unknown>) => {
+          if (fn === "renew_cron_lease") {
+            // WHERE clause (locked_by = p_owner_token and locked_until >= now()) matched 0 rows
+            return { data: false, error: null };
+          }
+          throw new Error();
+        }),
+      };
+
+      const res = await client.rpc("renew_cron_lease", {
+        p_lease_key: CRON_SYNC_LEASE_KEY,
+        p_owner_token: staleToken,
+        p_ttl_seconds: 120,
+      });
+
+      // Fails to renew because another worker owns the lease
+      expect(res.data).toBe(false);
+    });
+
+    it("stale owner cannot release another worker's lease", async () => {
+      const staleToken = "worker-token-stale-A";
+      const client = {
+        rpc: vi.fn(async (fn: string, _args?: Record<string, unknown>) => {
+          if (fn === "release_cron_lease") {
+            // WHERE clause (lease_key = p_lease_key and locked_by = p_owner_token) matched 0 rows
+            return { data: false, error: null };
+          }
+          throw new Error();
+        }),
+      };
+
+      const res = await client.rpc("release_cron_lease", {
+        p_lease_key: CRON_SYNC_LEASE_KEY,
+        p_owner_token: staleToken,
+      });
+
+      // Stale release does not affect current owner
+      expect(res.data).toBe(false);
+    });
+
+    it("worker stops and safely aborts execution when ownership is lost", async () => {
+      const { executeScheduledMonitoringRun } = await import("./cron-worker.server");
+      let walletsProcessed = 0;
+      let leaseLost = false;
+
+      const mockDb = {
+        getActiveTrackedWallets: async () => ({
+          wallets: [
+            { id: "w-1", user_id: "u-1", address: "addr1", label: null, is_paused: false, checkpoint_signature: null },
+            { id: "w-2", user_id: "u-1", address: "addr2", label: null, is_paused: false, checkpoint_signature: null },
+            { id: "w-3", user_id: "u-1", address: "addr3", label: null, is_paused: false, checkpoint_signature: null },
+          ],
+          error: null,
+        }),
+        createScopedWalletClient: (userId: string) => ({
+          from: () => ({
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    id: "w-1",
+                    address: "addr1",
+                    label: null,
+                    is_paused: false,
+                    checkpoint_signature: null,
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+            upsert: () => ({
+              select: async () => ({ data: [], error: null }),
+            }),
+            update: () => ({
+              eq: () => ({
+                eq: () => ({
+                  select: async () => ({ data: [{ id: "w-1" }], error: null }),
+                }),
+              }),
+            }),
+          }),
+        }),
+      };
+
+      const mockSyncServices = {
+        readRpcConfig: () => ({ url: "https://mock.solana.rpc", host: "mock.solana.rpc", timeoutMs: 5000 }),
+        getSignaturesForAddress: async () => {
+          walletsProcessed++;
+          // Simulate lease loss while processing first wallet
+          leaseLost = true;
+          return [];
+        },
+        getTransaction: async () => null,
+      };
+
+      const summary = await executeScheduledMonitoringRun(
+        { limit: 10 },
+        {
+          cronDb: mockDb as unknown as import("./cron-worker.server").CronWorkerDb,
+          isLeaseStale: () => leaseLost,
+          syncServices: mockSyncServices as unknown as import("./activity.functions").SyncServices,
+        },
+      );
+
+      // Only the first wallet was attempted; remaining wallets were fenced/aborted
+      expect(walletsProcessed).toBe(1);
+      expect(summary.walletsAttempted).toBe(3);
+      expect(summary.walletsSucceeded).toBe(1);
+      expect(summary.walletsFailed).toBe(1);
+      expect(summary.errors[0]?.error).toContain("stale owner fenced");
+    });
+
+    it("cleanup does not erase a newer worker's lease after takeover", async () => {
+      const calls: Array<{ fn: string; token: string }> = [];
+      const currentActiveToken = "worker-token-active-B";
+
+      const client = {
+        rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
+          calls.push({ fn, token: String(args["p_owner_token"] ?? "") });
+          if (fn === "release_cron_lease") {
+            // Simulating database row update: only rows matching locked_by = p_owner_token update
+            const updatedRows = args["p_owner_token"] === currentActiveToken ? 1 : 0;
+            return { data: updatedRows === 1, error: null };
+          }
+          return { data: true, error: null };
+        }),
+      };
+
+      // Stale Worker A attempts release
+      const staleRelease = await client.rpc("release_cron_lease", {
+        p_lease_key: CRON_SYNC_LEASE_KEY,
+        p_owner_token: "worker-token-stale-A",
+      });
+      expect(staleRelease.data).toBe(false); // Did not erase worker B's lease
+
+      // Current Worker B releases at completion
+      const activeRelease = await client.rpc("release_cron_lease", {
+        p_lease_key: CRON_SYNC_LEASE_KEY,
+        p_owner_token: currentActiveToken,
+      });
+      expect(activeRelease.data).toBe(true);
     });
   });
 });

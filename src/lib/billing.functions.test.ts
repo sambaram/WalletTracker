@@ -915,4 +915,174 @@ describe("billing.functions server operations", () => {
       await expect(db.settlementClient.isSignatureReused(VALID_SIG)).resolves.toBe(false);
     });
   });
+
+  describe("Billing SQLSTATE Error Mapping Matrix (P0001, P0002, P0003, P0004)", () => {
+    const baseInvoice = {
+      id: "inv-sqlstate-test",
+      userId: "user-123",
+      planId: "pro",
+      amountLamports: 50_000_000n,
+      recipientAddress: VALID_TREASURY,
+      network: "mainnet-beta" as const,
+      status: "pending" as const,
+      expiresAt: new Date(1_700_003_600 * 1000),
+      createdAt: new Date(1_700_000_000 * 1000),
+    };
+
+    it("maps P0001 to rejected with 'Invoice not found or does not belong to the requesting user'", async () => {
+      const db = fakeDbClient();
+      db.client.applyInvoicePayment = async () => ({
+        data: null,
+        error: { code: BILLING_SQLSTATE.NOT_FOUND_OR_FOREIGN, message: "invoice not found" },
+      });
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(baseInvoice),
+        settlementClient: db.client,
+      };
+
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        baseInvoice.id,
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        buildMockRpcFetch(),
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toBe("Invoice not found or does not belong to the requesting user.");
+        expect(res.retryable).toBe(false);
+      }
+    });
+
+    it("maps P0002 to rejected with 'Invoice is not in a payable status or payment amount was insufficient'", async () => {
+      const db = fakeDbClient();
+      db.client.applyInvoicePayment = async () => ({
+        data: null,
+        error: { code: BILLING_SQLSTATE.NOT_PAYABLE, message: "invoice is not payable" },
+      });
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(baseInvoice),
+        settlementClient: db.client,
+      };
+
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        baseInvoice.id,
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        buildMockRpcFetch(),
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toBe("Invoice is not in a payable status or payment amount was insufficient.");
+        expect(res.retryable).toBe(false);
+      }
+    });
+
+    it("maps P0003 replay to 'This transaction signature has already been used for another invoice'", async () => {
+      const db = fakeDbClient();
+      db.client.applyInvoicePayment = async () => ({
+        data: null,
+        error: { code: BILLING_SQLSTATE.SIGNATURE_REUSED, message: "signature already used" },
+      });
+      db.client.invoiceAlreadySettled = async () => false;
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(baseInvoice),
+        settlementClient: db.client,
+      };
+
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        baseInvoice.id,
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        buildMockRpcFetch(),
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toBe("This transaction signature has already been used for another invoice.");
+        expect(res.retryable).toBe(false);
+      }
+    });
+
+    it("maps P0004 to rejected with 'Invoice has expired. Please generate a new invoice.'", async () => {
+      const db = fakeDbClient();
+      db.client.applyInvoicePayment = async () => ({
+        data: null,
+        error: { code: BILLING_SQLSTATE.EXPIRED, message: "invoice expired" },
+      });
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(baseInvoice),
+        settlementClient: db.client,
+      };
+
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        baseInvoice.id,
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        buildMockRpcFetch(),
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toBe("Invoice has expired. Please generate a new invoice.");
+        expect(res.retryable).toBe(false);
+      }
+    });
+
+    it("maps unexpected database error to retryable inconclusive without granting entitlement", async () => {
+      const db = fakeDbClient();
+      db.client.applyInvoicePayment = async () => ({
+        data: null,
+        error: { code: "57P01", message: "admin shutdown" },
+      });
+
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn(),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn().mockResolvedValue(baseInvoice),
+        settlementClient: db.client,
+      };
+
+      const res = await executeSubmitPaymentSignature(
+        mockDb,
+        "user-123",
+        baseInvoice.id,
+        VALID_SIG,
+        MOCK_RPC_CONFIG,
+        buildMockRpcFetch(),
+      );
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toBe("Settlement could not be recorded; retry later.");
+        expect(res.retryable).toBe(true);
+      }
+    });
+  });
 });

@@ -321,6 +321,42 @@ describe("billing-settlement.server", () => {
     expect(db.applied.size).toBe(0);
   });
 
+  it("maps P0001 (NOT_FOUND_OR_FOREIGN) from RPC to rejected with actionable message", async () => {
+    const db = fakeDatabase({ failWith: { code: BILLING_SQLSTATE.NOT_FOUND_OR_FOREIGN } });
+    const outcome = await settleVerifiedPayment(
+      { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
+      db.client,
+    );
+    expect(outcome.status).toBe("rejected");
+    expect(outcome.verification.status).toBe("invoice_mismatch");
+    expect(outcome.verification.message).toBe("Invoice not found or does not belong to the requesting user.");
+    expect(outcome.verification.retryable).toBe(false);
+  });
+
+  it("maps P0002 (NOT_PAYABLE) from RPC to rejected with actionable message", async () => {
+    const db = fakeDatabase({ failWith: { code: BILLING_SQLSTATE.NOT_PAYABLE } });
+    const outcome = await settleVerifiedPayment(
+      { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
+      db.client,
+    );
+    expect(outcome.status).toBe("rejected");
+    expect(outcome.verification.status).toBe("invoice_not_payable");
+    expect(outcome.verification.message).toBe("Invoice is not in a payable status or payment amount was insufficient.");
+    expect(outcome.verification.retryable).toBe(false);
+  });
+
+  it("maps P0004 (EXPIRED) from RPC to rejected with actionable message", async () => {
+    const db = fakeDatabase({ failWith: { code: BILLING_SQLSTATE.EXPIRED } });
+    const outcome = await settleVerifiedPayment(
+      { config, invoice, userId: "user-1", signature: validSig, fetchImpl: rpcFetch() },
+      db.client,
+    );
+    expect(outcome.status).toBe("rejected");
+    expect(outcome.verification.status).toBe("invoice_expired");
+    expect(outcome.verification.message).toBe("Invoice has expired. Please generate a new invoice.");
+    expect(outcome.verification.retryable).toBe(false);
+  });
+
   it("treats a thrown settlement transport error as inconclusive, never success", async () => {
     const db = fakeDatabase();
     db.client.applyInvoicePayment = async () => {

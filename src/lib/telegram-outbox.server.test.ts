@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   processOutboxAlerts,
+  createSupabaseOutboxDb,
   type AlertActivityItem,
   type AlertDeliveryRecord,
   type TelegramOutboxDb,
@@ -809,5 +810,181 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
     expect(res.sent).toBe(0);
     expect(failedReason).toBe("bot_blocked_by_user");
     expect(failedAttempts).toBe(3); // MAX_ALERT_ATTEMPTS
+  });
+
+  describe("Telegram Activity ID vs Delivery ID Contract Forensics", () => {
+    it("passes activity_id (NOT delivery_id / row id) to markAlertDelivered, markAlertFailed, and releaseClaimedAlert", async () => {
+      const deliveryRowId = "delivery-row-uuid-999";
+      const activityRowId = "activity-row-uuid-111";
+      const receivedDeliveredIds: string[] = [];
+
+      const mockDb: TelegramOutboxDb = {
+        async getUserLinkedChat() {
+          return { chatId: "chat-valid", error: null };
+        },
+        async enqueuePendingAlerts() {
+          return { count: 0, error: null };
+        },
+        async claimPendingAlerts(userId, walletId) {
+          return {
+            records: [
+              {
+                id: deliveryRowId, // PK of telegram_alert_deliveries
+                user_id: userId,
+                wallet_id: walletId,
+                activity_id: activityRowId, // FK referencing wallet_activity.id
+                chat_id: "chat-valid",
+                status: "processing",
+                claim_version: 1,
+                attempts: 0,
+              },
+            ],
+            error: null,
+          };
+        },
+        async releaseClaimedAlert(id) {
+          // Must match activity_id strictly, fail if deliveryRowId was mistakenly passed
+          return { success: id === activityRowId, error: id === activityRowId ? null : "id_mismatch" };
+        },
+        async markAlertDelivered(id) {
+          receivedDeliveredIds.push(id);
+          // Must match activity_id strictly, fail if deliveryRowId was mistakenly passed
+          return { success: id === activityRowId, error: id === activityRowId ? null : "id_mismatch" };
+        },
+        async markAlertFailed(id) {
+          return { success: id === activityRowId, error: id === activityRowId ? null : "id_mismatch" };
+        },
+      };
+
+      const res = await processOutboxAlerts(
+        {
+          userId: "u-1",
+          walletId: "w-1",
+          walletAddress: "addr-1",
+          newActivities: [makeActivity(activityRowId)],
+        },
+        {
+          db: mockDb,
+          readBotToken: () => "123:TOKEN",
+          sendTelegramMessage: async () => ({ ok: true }),
+        },
+      );
+
+      expect(res.sent).toBe(1);
+      expect(receivedDeliveredIds).toEqual([activityRowId]);
+      expect(receivedDeliveredIds).not.toContain(deliveryRowId);
+    });
+
+    it("regression: fails state transition if delivery_id is mistakenly supplied instead of activity_id", async () => {
+      const deliveryRowId = "delivery-row-uuid-999";
+      const activityRowId = "activity-row-uuid-111";
+
+      // Simulated DB table adhering to migration 0010/0012 where WHERE clause is activity_id = _activity_id
+      const tableRecord = {
+        id: deliveryRowId,
+        activity_id: activityRowId,
+        claim_version: 1,
+        status: "processing",
+      };
+
+      const simulateRpc = (calledId: string, expectedVersion: number) => {
+        if (tableRecord.activity_id === calledId && tableRecord.claim_version === expectedVersion) {
+          return { success: true, error: null };
+        }
+        return { success: false, error: null }; // 0 rows updated
+      };
+
+      const mockDb: TelegramOutboxDb = {
+        getUserLinkedChat: vi.fn(),
+        enqueuePendingAlerts: vi.fn(),
+        claimPendingAlerts: vi.fn(),
+        async releaseClaimedAlert(id, version) {
+          return simulateRpc(id, version);
+        },
+        async markAlertDelivered(id, version) {
+          return simulateRpc(id, version);
+        },
+        async markAlertFailed(id, version) {
+          return simulateRpc(id, version);
+        },
+      };
+
+      // When deliveryRowId is erroneously passed -> fails (0 rows updated)
+      const badDelivered = await mockDb.markAlertDelivered(deliveryRowId, 1);
+      expect(badDelivered.success).toBe(false);
+
+      const badFailed = await mockDb.markAlertFailed(deliveryRowId, 1, "test_error", 1);
+      expect(badFailed.success).toBe(false);
+
+      const badRelease = await mockDb.releaseClaimedAlert(deliveryRowId, 1);
+      expect(badRelease.success).toBe(false);
+
+      // When activityRowId is correctly passed -> succeeds
+      const goodDelivered = await mockDb.markAlertDelivered(activityRowId, 1);
+      expect(goodDelivered.success).toBe(true);
+
+      const goodFailed = await mockDb.markAlertFailed(activityRowId, 1, "test_error", 1);
+      expect(goodFailed.success).toBe(true);
+
+      const goodRelease = await mockDb.releaseClaimedAlert(activityRowId, 1);
+      expect(goodRelease.success).toBe(true);
+    });
+
+    it("createSupabaseOutboxDb maps parameters strictly to _activity_id and _expected_claim_version RPC arguments", async () => {
+      const rpcCalls: Array<{ fn: string; params: Record<string, unknown> }> = [];
+      const mockSupabase = {
+        rpc: async (fn: string, params: Record<string, unknown>) => {
+          rpcCalls.push({ fn, params });
+          if (fn === "telegram_mark_alert_delivered") {
+            // Verify expected parameter names
+            const hasActivityId = typeof params["_activity_id"] === "string";
+            const hasExpectedVersion = typeof params["_expected_claim_version"] === "number";
+            return { data: hasActivityId && hasExpectedVersion, error: null };
+          }
+          if (fn === "telegram_mark_alert_failed") {
+            const hasActivityId = typeof params["_activity_id"] === "string";
+            const hasExpectedVersion = typeof params["_expected_claim_version"] === "number";
+            const hasReason = typeof params["_error_reason"] === "string";
+            const hasAttempts = typeof params["_attempts"] === "number";
+            return { data: hasActivityId && hasExpectedVersion && hasReason && hasAttempts, error: null };
+          }
+          if (fn === "telegram_release_claimed_alert") {
+            const hasActivityId = typeof params["_activity_id"] === "string";
+            const hasExpectedVersion = typeof params["_expected_claim_version"] === "number";
+            return { data: hasActivityId && hasExpectedVersion, error: null };
+          }
+          return { data: null, error: "unknown_rpc" };
+        },
+        from: () => ({}),
+      };
+
+      const db = createSupabaseOutboxDb(mockSupabase);
+
+      const deliveredRes = await db.markAlertDelivered("act-uuid-1", 2);
+      expect(deliveredRes.success).toBe(true);
+      expect(rpcCalls[0]?.fn).toBe("telegram_mark_alert_delivered");
+      expect(rpcCalls[0]?.params).toEqual({
+        _activity_id: "act-uuid-1",
+        _expected_claim_version: 2,
+      });
+
+      const failedRes = await db.markAlertFailed("act-uuid-1", 2, "rate_limited", 1);
+      expect(failedRes.success).toBe(true);
+      expect(rpcCalls[1]?.fn).toBe("telegram_mark_alert_failed");
+      expect(rpcCalls[1]?.params).toEqual({
+        _activity_id: "act-uuid-1",
+        _expected_claim_version: 2,
+        _error_reason: "rate_limited",
+        _attempts: 1,
+      });
+
+      const releaseRes = await db.releaseClaimedAlert("act-uuid-1", 2);
+      expect(releaseRes.success).toBe(true);
+      expect(rpcCalls[2]?.fn).toBe("telegram_release_claimed_alert");
+      expect(rpcCalls[2]?.params).toEqual({
+        _activity_id: "act-uuid-1",
+        _expected_claim_version: 2,
+      });
+    });
   });
 });

@@ -256,9 +256,35 @@ export async function settleVerifiedPayment(
         }
       }
       case BILLING_SQLSTATE.NOT_FOUND_OR_FOREIGN:
+        return {
+          status: "rejected",
+          verification: {
+            ...verification,
+            status: "invoice_mismatch",
+            retryable: false,
+            message: "Invoice not found or does not belong to the requesting user.",
+          },
+        };
       case BILLING_SQLSTATE.NOT_PAYABLE:
+        return {
+          status: "rejected",
+          verification: {
+            ...verification,
+            status: "invoice_not_payable",
+            retryable: false,
+            message: "Invoice is not in a payable status or payment amount was insufficient.",
+          },
+        };
       case BILLING_SQLSTATE.EXPIRED:
-        return { status: "rejected", verification };
+        return {
+          status: "rejected",
+          verification: {
+            ...verification,
+            status: "invoice_expired",
+            retryable: false,
+            message: "Invoice has expired. Please generate a new invoice.",
+          },
+        };
       default:
         // Unknown database failure: the RPC is a single transaction, so nothing
         // was committed. Retryable, never an acceptance.

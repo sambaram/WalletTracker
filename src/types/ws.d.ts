@@ -15,14 +15,15 @@ declare module "ws" {
 
     constructor(address: string | URL);
 
-    send(data: any, cb?: (err?: Error) => void): void;
+    send(data: WebSocket.Data, cb?: (err?: Error) => void): void;
     close(code?: number, data?: string): void;
 
     on(event: "open", listener: () => void): this;
     on(event: "message", listener: (data: WebSocket.Data) => void): this;
     on(event: "error", listener: (err: Error) => void): this;
     on(event: "close", listener: (code: number, reason: Buffer) => void): this;
-    on(event: string | symbol, listener: (...args: any[]) => void): this;
+    on(event: "ping" | "pong", listener: (data: Buffer) => void): this;
+    on(event: string | symbol, listener: (...args: unknown[]) => void): this;
   }
 
   export default WebSocket;

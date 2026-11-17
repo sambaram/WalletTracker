@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { handleCronSyncRequest } from "@/lib/cron-endpoint.server";
+import * as cronWorker from "@/lib/cron-worker.server";
 import { executeScheduledMonitoringRun, type CronWorkerDb } from "@/lib/cron-worker.server";
 import { createSupabaseOutboxDb } from "@/lib/telegram-outbox.server";
 
@@ -34,6 +35,11 @@ describe("P0 Cron Request Path Verification Matrix (Unit & Gateway Simulation)",
   // --------------------------------------------------------------------------
   it("[Unit Contract] Case 1: rejects unauthenticated requests with HTTP 401 without executing wallet sync", async () => {
     let workerInvoked = false;
+    const workerSpy = vi.spyOn(cronWorker, "executeScheduledMonitoringRun").mockImplementation(async (...args) => {
+      workerInvoked = true;
+      return executeScheduledMonitoringRun(...args);
+    });
+
     const req = new Request("http://localhost:3000/api/cron/sync-wallets", {
       method: "POST",
     });
@@ -41,6 +47,8 @@ describe("P0 Cron Request Path Verification Matrix (Unit & Gateway Simulation)",
     const res = await handleCronSyncRequest(req);
     expect(res.status).toBe(401);
     expect(workerInvoked).toBe(false);
+    expect(workerSpy).not.toHaveBeenCalled();
+    workerSpy.mockRestore();
   });
 
   // --------------------------------------------------------------------------
