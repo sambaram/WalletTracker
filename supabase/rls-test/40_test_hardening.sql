@@ -514,6 +514,8 @@ select test.expect_count('H7h', 'Cascade removed only B''s rows; A''s activity s
 -- because a superuser session cannot demonstrate what a client can do.
 
 -- The helper must not be callable by client roles at all.
+select test.as_user('11111111-1111-1111-1111-111111111111');
+select test.assert_role_authenticated();
 select test.expect_denied('H8a', 'is_trusted_writer_session is not callable by authenticated',
   'select public.is_trusted_writer_session()', '42501');
 select test.as_anon();
@@ -573,10 +575,15 @@ select test.expect_eq('H8f',
   'true');
 
 select test.expect_eq('H8g',
-  'No client role holds EXECUTE on the trust helper',
-  $$select count(*)::text from (values ('anon'),('authenticated'),('authenticator'),('service_role')) r(rolname)
+  'No untrusted client role holds EXECUTE on the trust helper',
+  $$select count(*)::text from (values ('anon'),('authenticated'),('authenticator')) r(rolname)
      where has_function_privilege(r.rolname,'public.is_trusted_writer_session()','EXECUTE')$$,
   '0');
+
+select test.expect_eq('H8g_service',
+  'Trusted service_role holds EXECUTE on the trust helper',
+  $$select has_function_privilege('service_role','public.is_trusted_writer_session()','EXECUTE')::text$$,
+  'true');
 
 select test.expect_eq('H8h',
   'Both trust-boundary functions pin search_path (no implicit resolution)',
