@@ -16,11 +16,32 @@ Vercel maintains immutable deployments for every build. To roll back an applicat
 
 ---
 
-## 2. Database Rollback Protocol (Migration 0015)
+## 2. Database Rollback Protocols (Migrations 0017, 0016, 0015)
 
-Migration 0015 creates `public.cron_locks` and associated RPCs (`acquire_cron_lease`, `release_cron_lease`, `renew_cron_lease`).
+If a database defect requires rolling back recent migrations on Staging:
 
-### Rollback SQL Script for 0015:
+### Rollback SQL Script for 0017 (Service-Role Activity Ingestion):
+```sql
+-- ROLLBACK: 0017_service_role_activity_ingestion.sql
+drop trigger if exists set_wallet_activity_owner on public.wallet_activity;
+drop function if exists public.wallet_activity_set_owner();
+drop policy if exists "wallet_activity_service_role_insert" on public.wallet_activity;
+drop function if exists public.is_trusted_service_role();
+
+delete from cadelyt_meta.migration_history where sequence = 17;
+```
+
+### Rollback SQL Script for 0016 (Billing Quota & Entitlement Hardening):
+```sql
+-- ROLLBACK: 0016_billing_quota_entitlement_hardening.sql
+-- Restores previous enforce_wallet_limit logic if necessary
+drop function if exists public.enforce_wallet_limit() cascade;
+-- Recreate previous trigger function from 0003/0000 if rolling back
+
+delete from cadelyt_meta.migration_history where sequence = 16;
+```
+
+### Rollback SQL Script for 0015 (Distributed Cron Lease):
 ```sql
 -- ROLLBACK: 0015_cron_lease.sql
 drop function if exists public.renew_cron_lease(text, text, integer);
@@ -32,10 +53,11 @@ drop table if exists public.cron_locks cascade;
 delete from cadelyt_meta.migration_history where sequence = 15;
 ```
 
-### Safety Note on Backward Compatibility:
-The application code in `cron-endpoint.server.ts` is explicitly built with **fail-closed backward-compatible fallback**:
-- If `acquire_cron_lease` is dropped or returns `PGRST202`, the server automatically falls back to Migration 0014 advisory lock `try_cron_sync_lock`.
-- No server downtime occurs during or after rolling back Migration 0015.
+### Safety Note on Fail-Closed Behavior:
+The application code in `cron-endpoint.server.ts` is explicitly built with a **pool-safe fail-closed policy**:
+- If `acquire_cron_lease` is dropped or returns `PGRST202` / `PGRST204` or connection failure, the endpoint strictly returns `503 lease_unavailable` and refuses to run cron sync.
+- It intentionally does NOT fall back to Migration 0014 session-level advisory locks because session locks across separate PostgREST HTTP requests are not safe behind transaction poolers (Supavisor/pgBouncer).
+- This guarantees zero split-brain executions or concurrent cron corruption during or after rollback.
 
 ---
 

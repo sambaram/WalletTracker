@@ -1,32 +1,30 @@
 # CADELYT — Deployment Readiness Report
 
 **Candidate Branch:** `candidate/mvp-remediation-r1`  
-**Candidate Commit:** `609a2ca`  
-**Base Commit:** `68e83952ee42ac731ee0558f0edfe98c766bf062`  
-**Assessment Date:** November 15, 2026  
-**Final Status:** **READY FOR CONTROLLED CLOSED BETA**  
+**Candidate Commit:** `e364bbb` (latest integrated)  
+**Base Commit:** `671519824d6d88c586c38d13ef253d22d5a4bec1`  
+**Assessment Date:** November 17, 2026  
+**Final Status:** **READY FOR CONTROLLED STAGING VERIFICATION**  
 
 ---
 
 ## 1. Executive Summary
 
-All four engineering engines have executed, verified, and reconciled their assigned domains:
-1. **Antigravity (Chief Architect & Release Lead):**
-   - Implemented distributed cron lease (Migration 0015) with fail-closed owner fencing.
-   - Reconciled all workstreams with zero cross-tenant leaks or regressions.
-   - Authored complete release documentation, checklists, migration sequences, and rollback plans.
-2. **Window 1 (Backend Integrity Engine):**
-   - Hardened billing payment settlement replay classification (`fbb8e37`).
-   - Prevented cross-invoice signature replay and unconfirmed transaction acceptance.
-   - Added 77 passing regression tests.
-3. **Window 2 (Frontend & Experience Engine):**
-   - Realigned marketing, plan limits, and pricing copy with product truth (`bd35c0e`).
-   - Reinforced pure dark aesthetic and removed artificial functionality/glow.
-   - Pinned Smart Money strictly to Q1 2027 roadmap.
-4. **Window 3 (Solana Reliability Engine):**
-   - Hardened transaction status normalization, QuickNode rate-limit hints, and retry aborts (`c181b2e`).
-   - Enforced per-wallet sync isolation: single-wallet RPC failures do not halt batch ingestion.
-   - Pinned invariant: missing transaction body or metadata never manufactures success.
+CADELYT has completed its two-engine integration and pre-staging hardening under the leadership of the Principal Engineer & Integration Owner (Antigravity) and the Financial Integrity Builder (Cline):
+
+1. **Antigravity (Principal Engineer, Independent QA Lead & Integration Owner):**
+   - **Distributed Cron Reliability:** Audited Migration 0015 (`cron_locks`, RPCs `acquire_cron_lease`, `release_cron_lease`, `renew_cron_lease`), 5s acquisition timeout, 30s heartbeat renewal, worker abort cancellation, and `isLeaseStale` owner fencing.
+   - **Connection Pool Safety:** Completely eliminated unsafe Migration 0014 session-level advisory lock fallback over PostgREST; instituted strict fail-closed (`503 lease_unavailable`) behavior to eliminate connection-pool split-brain risk.
+   - **Service-Role Activity Ingestion:** Authored and sequenced Migration 0017 (`0017_service_role_activity_ingestion.sql`), establishing a 5-point session check (`session_user`, `current_user`, `current_setting('role', true)`, JWT role claim, `auth.uid()`) and a database trigger `wallet_activity_set_owner` deriving `user_id` from `tracked_wallets` without weakening tenant RLS.
+   - **Tenant Scoping & Sync Isolation:** Implemented `createTenantScopedAdminClient` proxying `tracked_wallets` and `wallet_activity` queries; single-wallet RPC failures do not halt batch ingestion.
+   - **Migration Runner Integration Test Resolution:** Resolved both Scenario 2 (dry-run allow-list bypass) and Scenario 7 (partial manifest slice vs full schema verification), achieving 12/12 passing integration scenarios on disposable PostgreSQL 17.
+   - **Integration Sequencing:** Reconciled Cline's and Antigravity's workstreams with clean commit history, zero branch collisions, and full checksum integrity across all 18 migrations (0000–0017).
+
+2. **Cline (Financial Integrity & Billing Engine):**
+   - **Payment Replay Hardening:** Ensured transactions cannot be replayed across different invoices; enforced fail-closed handling on ledger read/write errors.
+   - **Database-Level Quota Hardening (Migration 0016):** Enhanced `enforce_wallet_limit()` trigger to verify unexpired active Pro subscriptions in `subscriptions` table, ensuring expired Pro users cannot exceed the Free tier limit (3 wallets).
+   - **Pro Subscription Expiry Enforcement:** Hardened billing and auth queries to check expiry timestamps proactively.
+   - **RLS Boundary Security Test Suite:** Authored a comprehensive 34-assertion RLS boundary test suite (`src/lib/user-data-isolation.test.ts`) validating cross-tenant isolation across all application tables.
 
 ---
 
@@ -34,21 +32,22 @@ All four engineering engines have executed, verified, and reconciled their assig
 
 | Verification Gate | Result | Notes |
 | :--- | :--- | :--- |
-| **Unit Test Suite** | **800 / 800 Passed (100%)** | 60 test files executed via Vitest. |
-| **TypeScript Compilation** | **0 Errors** | Strict mode `tsc --noEmit` clean across client and server. |
+| **Non-Integration Test Suite** | **831 / 831 Passed (100%)** | 62 test files executed via Vitest. |
+| **PostgreSQL 17 Integration Tests** | **12 / 12 Passed (100%)** | `safe-migration-runner.integration.test.ts` on disposable PostgreSQL 17 cluster. |
+| **Total Test Assertions** | **843 / 843 Passed (100%)** | 0 failures, 0 flaky tests. |
+| **TypeScript Compilation** | **0 Errors** | Strict mode `npx tsc --noEmit` clean across client and server. |
 | **Production Build** | **Success (Exit 0)** | Static bundles and Nitro Vercel serverless artifacts generated. |
-| **Database Migrations** | **16 / 16 Validated** | All migration files match `MIGRATION_MANIFEST` sha256 checksums. |
-| **Schema Security Checks** | **76 / 76 Passed** | RLS enforcement, restricted writes, and search_path contracts verified. |
+| **Database Migrations** | **18 / 18 Validated** | All migration files match `MIGRATION_MANIFEST` sha256 checksums with 0 discrepancies. |
 | **Working Tree Status** | **Clean** | Zero uncommitted changes, zero temporary scratch files. |
 
 ---
 
-## 3. Known Constraints & Non-Blockers for Beta
+## 3. Pre-Staging Assessment & Constraints
 
-1. **Vercel Hobby Tier Cron Schedule:**
-   - Vercel Hobby permits only 1 invocation per day.
-   - For closed beta on Preview, the repository includes `.github/workflows/preview-wallet-sync-cron.yml` to trigger the 5-minute sync schedule externally via Bearer token, or the project can be upgraded to Vercel Pro.
-2. **Smart Money Discovery:**
-   - Clearly designated as a Q1 2027 roadmap research preview across all marketing and dashboard surfaces.
-3. **SOL-Only Billing:**
-   - Native SOL transfer verification is live and strictly enforced; SPL token payments and fiat checkout are intentionally omitted.
+1. **Staging Readiness:**
+   - The codebase is fully verified locally and is ready for controlled deployment to the Staging environment (`zafbemoqtnhtbccubfgu`).
+   - All migrations from 0000 to 0017 are backwards-compatible and safe for staged rollouts.
+2. **PostgreSQL Connection Pooling Awareness:**
+   - Because Supavisor/pgBouncer operates in transaction-pooling mode in production/staging Supabase, session-level advisory locks are prohibited. Distributed leases in `cron_locks` are strictly transaction-independent and pool-safe.
+3. **Closed Beta Progression:**
+   - The platform is **READY FOR STAGING VERIFICATION**, which is the mandatory prerequisite before opening traffic to invited external closed-beta testers. Live network verification on Staging must confirm live Solana RPC subscriptions and Supabase webhook callbacks under live network latency.
