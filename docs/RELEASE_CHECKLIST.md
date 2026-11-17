@@ -1,6 +1,6 @@
 # CADELYT — MVP Release Checklist
 
-**Release Candidate Target:** `candidate/mvp-remediation-r1`  
+**Release Candidate Target:** `candidate/mvp-remediation-r1` (Commit: `ed34072`)  
 **Target Environment:** Vercel Preview & Supabase Staging (`zafbemoqtnhtbccubfgu`)  
 **Production Isolation:** 100% Isolated (Zero modifications permitted to Production `jlocpfuhffavjrnqirnb`)  
 **Release Readiness:** APPROVED FOR CONTROLLED STAGING VERIFICATION  
@@ -9,7 +9,7 @@
 
 ## 1. Pre-Release Verification Gates
 
-- [x] **Full Non-Integration Test Suite:** 831 / 831 tests passing (100% across 62 test files).
+- [x] **Full Non-Integration Test Suite:** 841 / 841 tests passing (100% across 62 test files).
 - [x] **Disposable PostgreSQL 17 Integration Tests:** 12 / 12 scenarios passing (100% in `safe-migration-runner.integration.test.ts`).
 - [x] **TypeScript Validation:** `npx tsc --noEmit` exits 0 with zero errors.
 - [x] **Production Bundle Build:** `npm run build` succeeds, generating both client static assets and SSR Nitro Vercel serverless function bundles.
@@ -38,6 +38,7 @@
 
 ### C. Billing & Payment Settlement (Migration 0016 & Cline Financial Integrity)
 - [x] Strict invariant: A transaction signature alone NEVER proves payment.
+- [x] Mainnet RPC cluster pinning (FIN-01): `verifySolanaPayment()` enforces `assertMainnetRpc()` comparing the active node's `getGenesisHash` against `MAINNET_BETA_GENESIS_HASH`. Worthless devnet/testnet transactions are unconditionally rejected before evaluating transfer contents.
 - [x] On-chain verification enforces: recipient address == treasury, lamports >= required amount, asset == native SOL only.
 - [x] Replay protection: Submitting an already-settled signature on a different invoice is rejected (`already_used`).
 - [x] Fail-closed on ledger errors: If checking or writing to `billing_payment_signatures` fails or is ambiguous, the settlement fails closed rather than allowing unverified access.

@@ -1,7 +1,7 @@
 # CADELYT — Deployment Readiness Report
 
 **Candidate Branch:** `candidate/mvp-remediation-r1`  
-**Candidate Commit:** `e364bbb` (latest integrated)  
+**Candidate Commit:** `ed34072` (latest integrated)  
 **Base Commit:** `671519824d6d88c586c38d13ef253d22d5a4bec1`  
 **Assessment Date:** November 17, 2026  
 **Final Status:** **READY FOR CONTROLLED STAGING VERIFICATION**  
@@ -17,14 +17,15 @@ CADELYT has completed its two-engine integration and pre-staging hardening under
    - **Connection Pool Safety:** Completely eliminated unsafe Migration 0014 session-level advisory lock fallback over PostgREST; instituted strict fail-closed (`503 lease_unavailable`) behavior to eliminate connection-pool split-brain risk.
    - **Service-Role Activity Ingestion:** Authored and sequenced Migration 0017 (`0017_service_role_activity_ingestion.sql`), establishing a 5-point session check (`session_user`, `current_user`, `current_setting('role', true)`, JWT role claim, `auth.uid()`) and a database trigger `wallet_activity_set_owner` deriving `user_id` from `tracked_wallets` without weakening tenant RLS.
    - **Tenant Scoping & Sync Isolation:** Implemented `createTenantScopedAdminClient` proxying `tracked_wallets` and `wallet_activity` queries; single-wallet RPC failures do not halt batch ingestion.
-   - **Migration Runner Integration Test Resolution:** Resolved both Scenario 2 (dry-run allow-list bypass) and Scenario 7 (partial manifest slice vs full schema verification), achieving 12/12 passing integration scenarios on disposable PostgreSQL 17.
+   - **Migration Runner Integration Test Resolution:** Resolved Scenario 2 (dry-run allow-list bypass), Scenario 7 (partial manifest slice vs full schema verification), and Scenario 8 Windows console signal isolation via `DROP DATABASE WITH (FORCE)`, achieving 12/12 passing integration scenarios on disposable PostgreSQL 17.
    - **Integration Sequencing:** Reconciled Cline's and Antigravity's workstreams with clean commit history, zero branch collisions, and full checksum integrity across all 18 migrations (0000–0017).
 
 2. **Cline (Financial Integrity & Billing Engine):**
+   - **Cluster Pinning (FIN-01):** Implemented `assertMainnetRpc()` issuing `getGenesisHash` to ensure incoming payment transactions are cryptographically bound to mainnet-beta, preventing worthless devnet/testnet transactions from settling real invoices.
    - **Payment Replay Hardening:** Ensured transactions cannot be replayed across different invoices; enforced fail-closed handling on ledger read/write errors.
    - **Database-Level Quota Hardening (Migration 0016):** Enhanced `enforce_wallet_limit()` trigger to verify unexpired active Pro subscriptions in `subscriptions` table, ensuring expired Pro users cannot exceed the Free tier limit (3 wallets).
    - **Pro Subscription Expiry Enforcement:** Hardened billing and auth queries to check expiry timestamps proactively.
-   - **RLS Boundary Security Test Suite:** Authored a comprehensive 34-assertion RLS boundary test suite (`src/lib/user-data-isolation.test.ts`) validating cross-tenant isolation across all application tables.
+   - **RLS Boundary Security Test Suite:** Authored a comprehensive 34-assertion RLS boundary test suite (`src/lib/user-data-isolation.test.ts`) and a 14-assertion financial integrity SQL test (`supabase/rls-test/60_test_financial_integrity.sql`) validating cross-tenant isolation and settlement invariants.
 
 ---
 
@@ -32,9 +33,9 @@ CADELYT has completed its two-engine integration and pre-staging hardening under
 
 | Verification Gate | Result | Notes |
 | :--- | :--- | :--- |
-| **Non-Integration Test Suite** | **831 / 831 Passed (100%)** | 62 test files executed via Vitest. |
+| **Non-Integration Test Suite** | **841 / 841 Passed (100%)** | 62 test files executed via Vitest. |
 | **PostgreSQL 17 Integration Tests** | **12 / 12 Passed (100%)** | `safe-migration-runner.integration.test.ts` on disposable PostgreSQL 17 cluster. |
-| **Total Test Assertions** | **843 / 843 Passed (100%)** | 0 failures, 0 flaky tests. |
+| **Total Test Assertions** | **853 / 853 Passed (100%)** | 0 failures, 0 flaky tests. |
 | **TypeScript Compilation** | **0 Errors** | Strict mode `npx tsc --noEmit` clean across client and server. |
 | **Production Build** | **Success (Exit 0)** | Static bundles and Nitro Vercel serverless artifacts generated. |
 | **Database Migrations** | **18 / 18 Validated** | All migration files match `MIGRATION_MANIFEST` sha256 checksums with 0 discrepancies. |
