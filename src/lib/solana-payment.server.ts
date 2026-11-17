@@ -29,6 +29,7 @@
  */
 
 import {
+  assertMainnetRpc,
   getTransaction,
   type JsonParsedInstruction,
   type RawTransaction,
@@ -453,6 +454,24 @@ export async function verifySolanaPayment(
     return result("invalid_signature", cleanSig, {
       message: "Invalid transaction signature format.",
     });
+  }
+
+  // --- 1b. Cluster authenticity of the ENDPOINT ----------------------------
+  // The invoice's `network` column is server-written and therefore never an
+  // independent check: it only proves what we INTENDED to bill on. The payment
+  // evidence, however, is whatever `config.url` returns. A devnet or testnet
+  // SOLANA_RPC_URL would happily serve a transaction that transfers the right
+  // lamports to the same treasury address, and every other check below would
+  // pass. We therefore pin the endpoint to Solana mainnet-beta by genesis hash
+  // before trusting a single byte of its response.
+  const cluster = await assertMainnetRpc(config, fetchImpl);
+  if (!cluster.ok) {
+    // `result()` derives `retryable` from the status (and `unsupported_network`
+    // is non-retryable), so the transient "cannot prove the cluster yet" case is
+    // returned as `inconclusive`, which IS retryable.
+    return cluster.retryable
+      ? result("inconclusive", cleanSig, { message: cluster.message })
+      : result("unsupported_network", cleanSig, { message: cluster.message });
   }
 
   // --- 2. Replay pre-check (defence in depth, not authoritative) -------------

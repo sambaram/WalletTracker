@@ -11,6 +11,7 @@ import {
 import { BILLING_SQLSTATE, type SettlementClient } from "./billing-settlement.server";
 import { CADELYT_BILLING_ADDRESS, type InvoiceDetails } from "./solana-payment.server";
 import type { RawTransaction, RpcConfig } from "./solana-rpc.server";
+import { MAINNET_BETA_GENESIS_HASH } from "./solana-rpc.server";
 
 const VALID_TREASURY = CADELYT_BILLING_ADDRESS;
 const MOCK_RPC_CONFIG: RpcConfig = {
@@ -70,15 +71,22 @@ function buildMockRpcFetch(
     },
   };
 
-  return vi.fn().mockResolvedValue({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      jsonrpc: "2.0",
-      id: 1,
-      result: tx,
-    }),
-  } as unknown as Response) as unknown as typeof fetch;
+  // `getGenesisHash` must report mainnet-beta: the verifier refuses to trust an
+  // endpoint it cannot prove is mainnet. Everything else returns the transaction.
+  return vi.fn(async (_input: unknown, init?: { body?: string }) => {
+    let method = "";
+    try {
+      method = JSON.parse(String(init?.body ?? "{}")).method ?? "";
+    } catch {
+      method = "";
+    }
+    const result = method === "getGenesisHash" ? MAINNET_BETA_GENESIS_HASH : tx;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ jsonrpc: "2.0", id: 1, result }),
+    } as unknown as Response;
+  }) as unknown as typeof fetch;
 }
 
 function fakeDbClient() {

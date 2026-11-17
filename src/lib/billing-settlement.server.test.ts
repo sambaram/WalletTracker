@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import {
   BILLING_SQLSTATE,
   settleVerifiedPayment,
@@ -6,6 +6,7 @@ import {
 } from "./billing-settlement.server";
 import { CADELYT_BILLING_ADDRESS, type InvoiceDetails } from "./solana-payment.server";
 import type { RawTransaction, RpcConfig } from "./solana-rpc.server";
+import { MAINNET_BETA_GENESIS_HASH, resetMainnetRpcCache } from "./solana-rpc.server";
 
 const config: RpcConfig = {
   url: "https://solana-mainnet.mock.local",
@@ -55,11 +56,22 @@ function rpcFetch(): typeof fetch {
       postBalances: [399_995_000, 110_000_000],
     },
   };
-  return vi.fn().mockResolvedValue({
-    ok: true,
-    status: 200,
-    json: async () => ({ jsonrpc: "2.0", id: 1, result: tx }),
-  } as unknown as Response);
+  // Answer `getGenesisHash` with mainnet-beta so the verifier's cluster pin
+  // passes; every other method returns the prepared transaction.
+  return vi.fn(async (_input: unknown, init?: { body?: string }) => {
+    let method = "";
+    try {
+      method = JSON.parse(String(init?.body ?? "{}")).method ?? "";
+    } catch {
+      method = "";
+    }
+    const result = method === "getGenesisHash" ? MAINNET_BETA_GENESIS_HASH : tx;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ jsonrpc: "2.0", id: 1, result }),
+    } as unknown as Response;
+  }) as unknown as typeof fetch;
 }
 
 /**
@@ -94,6 +106,12 @@ function fakeDatabase(options: { failWith?: { code?: string; message?: string } 
 }
 
 describe("billing-settlement.server", () => {
+  // Settlement now verifies the RPC cluster once per endpoint; keep each case
+  // independent of the memoised verdict.
+  beforeEach(() => {
+    resetMainnetRpcCache();
+  });
+
   it("settles a verified payment exactly once", async () => {
     const db = fakeDatabase();
     const outcome = await settleVerifiedPayment(
@@ -322,11 +340,21 @@ describe("billing-settlement.server", () => {
   it("never writes when verification does not succeed", async () => {
     const db = fakeDatabase();
     const apply = vi.spyOn(db.client, "applyInvoicePayment");
-    const fetchImpl = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({ jsonrpc: "2.0", id: 1, result: null }),
-    } as unknown as Response);
+    // getGenesisHash must report mainnet; getTransaction reports "not found".
+    const fetchImpl = vi.fn(async (_input: unknown, init?: { body?: string }) => {
+      let method = "";
+      try {
+        method = JSON.parse(String(init?.body ?? "{}")).method ?? "";
+      } catch {
+        method = "";
+      }
+      const result = method === "getGenesisHash" ? MAINNET_BETA_GENESIS_HASH : null;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ jsonrpc: "2.0", id: 1, result }),
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
 
     const outcome = await settleVerifiedPayment(
       { config, invoice, userId: "user-1", signature: validSig, fetchImpl },

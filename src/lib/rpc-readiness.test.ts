@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { checkRpcReadiness, MAINNET_BETA_GENESIS_HASH } from "./solana-rpc.server";
+import { checkRpcReadiness, assertMainnetRpc, resetMainnetRpcCache, MAINNET_BETA_GENESIS_HASH } from "./solana-rpc.server";
 
 /**
  * Tests for the RPC readiness probe.
@@ -90,5 +90,87 @@ describe("RPC readiness probe", () => {
       // The redacted host is preserved for diagnostics.
       expect(result.host).toBe("https://ultra-dawn-sanctuary.solana-mainnet.quiknode.pro");
     }
+  });
+});
+
+/**
+ * `assertMainnetRpc` is the settlement-path guard: the payment verifier calls it
+ * BEFORE trusting any transaction data, because the invoice's `network` column is
+ * server-written intent and the real evidence comes from the endpoint.
+ */
+describe("assertMainnetRpc (settlement cluster pin)", () => {
+  const config = { url: "https://rpc.example.test/pin", host: "rpc.example.test", timeoutMs: 1000 };
+
+  function genesisResponse(result: string): Response {
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  it("accepts a mainnet-beta endpoint", async () => {
+    resetMainnetRpcCache();
+    const fetchMock = vi.fn(async () => genesisResponse(MAINNET_BETA_GENESIS_HASH));
+    await expect(assertMainnetRpc(config, fetchMock as never)).resolves.toEqual({ ok: true });
+  });
+
+  it("rejects a devnet endpoint as non-retryable", async () => {
+    resetMainnetRpcCache();
+    const devnet = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+    const fetchMock = vi.fn(async () => genesisResponse(devnet));
+    const res = await assertMainnetRpc(config, fetchMock as never);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.retryable).toBe(false);
+  });
+
+  it("rejects a testnet endpoint as non-retryable", async () => {
+    resetMainnetRpcCache();
+    const testnet = "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY";
+    const fetchMock = vi.fn(async () => genesisResponse(testnet));
+    const res = await assertMainnetRpc(config, fetchMock as never);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.retryable).toBe(false);
+  });
+
+  it("is retryable (fail-closed) when the endpoint cannot be reached", async () => {
+    resetMainnetRpcCache();
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError("network down");
+    });
+    const res = await assertMainnetRpc(config, fetchMock as never);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.retryable).toBe(true);
+  });
+
+  it("is retryable (fail-closed) on an unusable genesis payload", async () => {
+    resetMainnetRpcCache();
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: 42 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const res = await assertMainnetRpc(config, fetchMock as never);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.retryable).toBe(true);
+  });
+
+  it("memoises a confirmed verdict so settlement does not re-probe every payment", async () => {
+    resetMainnetRpcCache();
+    const fetchMock = vi.fn(async () => genesisResponse(MAINNET_BETA_GENESIS_HASH));
+    await assertMainnetRpc(config, fetchMock as never);
+    await assertMainnetRpc(config, fetchMock as never);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does NOT cache a failure, so a transient outage is re-probed", async () => {
+    resetMainnetRpcCache();
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError("network down");
+    });
+    await assertMainnetRpc(config, fetchMock as never);
+    await assertMainnetRpc(config, fetchMock as never);
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
   });
 });

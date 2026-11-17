@@ -783,6 +783,89 @@ export const MAINNET_BETA_GENESIS_HASH =
   "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 
 /**
+ * Result of pinning an RPC endpoint to mainnet-beta.
+ *
+ * `ok: false` is always FAIL-CLOSED: a caller must treat it as "this endpoint's
+ * data cannot be used as payment evidence", never as "unverified, proceed".
+ */
+export type MainnetRpcCheck =
+  | { ok: true }
+  | { ok: false; message: string; retryable: boolean };
+
+/**
+ * Cached per-URL verdicts, so the settlement path pays for `getGenesisHash`
+ * once per process instead of once per payment attempt. Only a CONFIRMED
+ * mainnet verdict is cached: a failure is re-probed on the next call, because
+ * the usual cause is a transport problem, not a genuinely wrong cluster.
+ */
+const mainnetVerdictCache = new Map<string, true>();
+
+/** Test seam: clears the memoised cluster verdicts. */
+export function resetMainnetRpcCache(): void {
+  mainnetVerdictCache.clear();
+}
+
+/**
+ * Proves that `config.url` is a Solana mainnet-beta endpoint.
+ *
+ * WHY THIS EXISTS: `verifySolanaPayment` used to trust the invoice's `network`
+ * column. That column is written by our own server, so it only records intent.
+ * The evidence actually used to settle a payment comes from `config.url`, and a
+ * devnet/testnet endpoint can serve a transaction with the same treasury
+ * address and the same lamport amount. Pinning the endpoint by genesis hash is
+ * the only check that ties the evidence to the cluster we bill on.
+ *
+ * Failure semantics:
+ * - Wrong genesis hash  -> not retryable (configuration defect).
+ * - RPC/transport error -> retryable (cannot currently prove the cluster).
+ */
+export async function assertMainnetRpc(
+  config: RpcConfig,
+  fetchImpl: typeof fetch = fetch,
+): Promise<MainnetRpcCheck> {
+  if (mainnetVerdictCache.has(config.url)) return { ok: true };
+
+  let genesis: unknown;
+  try {
+    genesis = await callRpcWithRetry(
+      config,
+      "getGenesisHash",
+      [],
+      fetchImpl,
+      1,
+    );
+  } catch {
+    return {
+      ok: false,
+      message:
+        "The Solana RPC endpoint could not be verified as mainnet-beta; payment cannot be confirmed yet.",
+      retryable: true,
+    };
+  }
+
+  if (typeof genesis !== "string" || genesis.length === 0) {
+    return {
+      ok: false,
+      message: "The Solana RPC endpoint returned an unusable genesis hash.",
+      retryable: true,
+    };
+  }
+
+  if (genesis !== MAINNET_BETA_GENESIS_HASH) {
+    return {
+      ok: false,
+      message:
+        "The configured Solana RPC endpoint is not mainnet-beta. Payments are disabled for this endpoint.",
+      retryable: false,
+    };
+  }
+
+  mainnetVerdictCache.set(config.url, true);
+  return { ok: true };
+}
+
+
+/**
  * Probes the configured Solana RPC endpoint for readiness.
  *
  * Issues `getGenesisHash` (cheap, no wallet data) rather than a heavier call, so

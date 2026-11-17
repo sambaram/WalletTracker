@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import {
   CADELYT_BILLING_ADDRESS,
   EXPIRY_GRACE_MS,
@@ -10,6 +10,7 @@ import {
   type InvoiceDetails,
 } from "./solana-payment.server";
 import type { RawTransaction, RpcConfig } from "./solana-rpc.server";
+import { MAINNET_BETA_GENESIS_HASH, resetMainnetRpcCache } from "./solana-rpc.server";
 
 const mockRpcConfig: RpcConfig = {
   url: "https://solana-mainnet.mock.local",
@@ -35,16 +36,76 @@ const sampleInvoice: InvoiceDetails = {
 const validSig =
   "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc";
 
-function buildMockRpcFetch(responseObj: unknown): typeof fetch {
-  return vi.fn().mockResolvedValue({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      jsonrpc: "2.0",
-      id: 1,
-      result: responseObj,
-    }),
-  } as unknown as Response);
+/**
+ * Mock JSON-RPC transport.
+ *
+ * `getGenesisHash` is answered with the pinned mainnet-beta hash because the
+ * verifier now refuses to trust any endpoint it cannot prove is mainnet-beta.
+ * Every other method returns `responseObj`, so each test still controls the
+ * `getTransaction` payload exactly as before.
+ */
+function buildMockRpcFetch(
+  responseObj: unknown,
+  options: { genesis?: string } = {},
+): typeof fetch {
+  const genesis = options.genesis ?? MAINNET_BETA_GENESIS_HASH;
+  return vi.fn(async (_input: unknown, init?: { body?: string }) => {
+    let method = "";
+    try {
+      method = JSON.parse(String(init?.body ?? "{}")).method ?? "";
+    } catch {
+      method = "";
+    }
+    const result = method === "getGenesisHash" ? genesis : responseObj;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ jsonrpc: "2.0", id: 1, result }),
+    } as unknown as Response;
+  }) as unknown as typeof fetch;
+}
+
+/**
+ * Wraps an arbitrary transport so `getGenesisHash` is answered with the mainnet
+ * hash. Used by the cases that need custom failure injection (throw, 429,
+ * malformed body) for `getTransaction` only.
+ */
+function withMainnetGenesis(inner: typeof fetch): typeof fetch {
+  return vi.fn(async (input: unknown, init?: { body?: string }) => {
+    let method = "";
+    try {
+      method = JSON.parse(String(init?.body ?? "{}")).method ?? "";
+    } catch {
+      method = "";
+    }
+    if (method === "getGenesisHash") {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ jsonrpc: "2.0", id: 1, result: MAINNET_BETA_GENESIS_HASH }),
+      } as unknown as Response;
+    }
+    return inner(input as never, init as never);
+  }) as unknown as typeof fetch;
+}
+
+/**
+ * Counts `getTransaction` calls recorded by a vi.fn() transport.
+ *
+ * The cluster check now issues `getGenesisHash` first, so "no network call at
+ * all" is no longer the right assertion — what matters is that no *transaction*
+ * evidence was fetched.
+ */
+function getTransactionCalls(fetchImpl: typeof fetch): number {
+  const calls = (fetchImpl as unknown as { mock?: { calls: unknown[][] } }).mock?.calls ?? [];
+  return calls.filter((call) => {
+    try {
+      return JSON.parse(String((call[1] as { body?: string } | undefined)?.body ?? "{}")).method ===
+        "getTransaction";
+    } catch {
+      return false;
+    }
+  }).length;
 }
 
 /** A parsed `system::transfer` instruction as returned by jsonParsed encoding. */
@@ -187,6 +248,12 @@ describe("solana-payment.server", () => {
   });
 
   describe("verifySolanaPayment", () => {
+    // The verifier memoises a confirmed mainnet verdict per RPC URL. Clear it so
+    // each case independently exercises the cluster check.
+    beforeEach(() => {
+      resetMainnetRpcCache();
+    });
+
     it("verifies a genuine native-SOL transfer matching the invoice", async () => {
       const fetchImpl = buildMockRpcFetch(buildTx());
       const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
@@ -316,7 +383,7 @@ describe("solana-payment.server", () => {
         mockRpcConfig,
         sampleInvoice,
         validSig,
-        vi.fn(),
+        withMainnetGenesis(vi.fn()),
         checkReplay,
       );
 
@@ -335,14 +402,14 @@ describe("solana-payment.server", () => {
         mockRpcConfig,
         sampleInvoice,
         validSig,
-        fetchImpl,
+        withMainnetGenesis(fetchImpl as unknown as typeof fetch),
         ledgerError,
       );
 
       expect(res.status).toBe("inconclusive");
       expect(res.retryable).toBe(true);
-      // Fail closed: no RPC call may be made against a ledger we cannot read.
-      expect(fetchImpl).not.toHaveBeenCalled();
+      // Fail closed: no getTransaction call may be made against a ledger we cannot read.
+      expect(getTransactionCalls(fetchImpl as unknown as typeof fetch)).toBe(0);
     });
 
     it("handles transaction not found (unconfirmed / dropped)", async () => {
@@ -605,7 +672,12 @@ describe("solana-payment.server", () => {
 
     it("returns a retryable inconclusive state when the trusted RPC is unreachable", async () => {
       const fetchImpl = vi.fn().mockRejectedValue(new TypeError("network down"));
-      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        withMainnetGenesis(fetchImpl as unknown as typeof fetch),
+      );
       expect(res.status).toBe("inconclusive");
       expect(res.retryable).toBe(true);
     });
@@ -616,7 +688,56 @@ describe("solana-payment.server", () => {
         status: 429,
         json: async () => ({}),
       } as unknown as Response);
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        withMainnetGenesis(fetchImpl as unknown as typeof fetch),
+      );
+      expect(res.status).toBe("inconclusive");
+      expect(res.retryable).toBe(true);
+    });
+
+    // REGRESSION (FIN-01): the invoice `network` column is server-written, so it
+    // only records intent. The evidence comes from the configured endpoint. A
+    // devnet/testnet RPC can serve an identical treasury transfer, so the
+    // verifier must refuse any endpoint it cannot prove is mainnet-beta.
+    it("rejects a payment when the RPC endpoint is not mainnet-beta", async () => {
+      const devnetGenesis = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"; // devnet
+      const fetchImpl = buildMockRpcFetch(buildTx(), { genesis: devnetGenesis });
+
       const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
+
+      expect(res.status).toBe("unsupported_network");
+      // A wrong cluster is a configuration defect, not a transient failure.
+      expect(res.retryable).toBe(false);
+      expect(getTransactionCalls(fetchImpl)).toBe(0);
+    });
+
+    it("does not settle on a devnet transfer even when every other check would pass", async () => {
+      // The transaction itself is perfect: right treasury, right amount, success,
+      // finalized, in the grace window. Only the endpoint is wrong.
+      const fetchImpl = buildMockRpcFetch(buildTx(), {
+        genesis: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+      });
+      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
+      expect(res.status).not.toBe("verified");
+    });
+
+    it("fails closed but retryably when the cluster cannot be proven", async () => {
+      // Only getGenesisHash fails; the endpoint may come back later.
+      const fetchImpl = vi.fn(async (_input: unknown, init?: { body?: string }) => {
+        const method = JSON.parse(String(init?.body ?? "{}")).method;
+        if (method === "getGenesisHash") throw new TypeError("cluster unreachable");
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ jsonrpc: "2.0", id: 1, result: buildTx() }),
+        } as unknown as Response;
+      }) as unknown as typeof fetch;
+
+      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
+      // Cannot prove the cluster yet -> inconclusive (retryable), never accepted.
       expect(res.status).toBe("inconclusive");
       expect(res.retryable).toBe(true);
     });
@@ -627,7 +748,12 @@ describe("solana-payment.server", () => {
         status: 200,
         json: async () => ({ jsonrpc: "2.0", id: 1, result: { slot: "not-a-number" } }),
       } as unknown as Response);
-      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchImpl);
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        withMainnetGenesis(fetchImpl as unknown as typeof fetch),
+      );
       expect(res.status).toBe("malformed_transaction");
       expect(res.retryable).toBe(false);
     });
@@ -706,10 +832,26 @@ describe("solana-payment.server", () => {
         }),
       } as unknown as Response);
 
-      const res = await verifySolanaPayment(mockRpcConfig, sampleInvoice, validSig, fetchSpy);
+      const res = await verifySolanaPayment(
+        mockRpcConfig,
+        sampleInvoice,
+        validSig,
+        withMainnetGenesis(fetchSpy as unknown as typeof fetch),
+      );
       expect(res.status).toBe("verified");
-      expect(fetchSpy).toHaveBeenCalled();
-      const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body)) as { params: unknown[] };
+      // The cluster check is also a call, so locate the getTransaction request.
+      const txCall = (fetchSpy.mock.calls as unknown[][]).find((c) => {
+        try {
+          return JSON.parse(String((c[1] as { body?: string } | undefined)?.body)).method ===
+            "getTransaction";
+        } catch {
+          return false;
+        }
+      });
+      expect(txCall).toBeDefined();
+      const body = JSON.parse(String((txCall?.[1] as { body?: string } | undefined)?.body)) as {
+        params: unknown[];
+      };
       const rpcOptions = body.params[1] as { commitment?: string };
       expect(rpcOptions.commitment).toBe("finalized");
     });
