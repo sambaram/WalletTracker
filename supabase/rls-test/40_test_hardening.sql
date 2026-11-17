@@ -405,10 +405,40 @@ select test.expect_denied('H6c', 'anon cannot execute the privileged lookup',
   '42501');
 
 -- RLS still hides everything from anon.
-select test.expect_zero_rows('H6d', 'anon sees no tracked_wallets rows',
-  'select * from public.tracked_wallets');
-select test.expect_zero_rows('H6e', 'anon sees no wallet_activity rows',
-  'select * from public.wallet_activity');
+--
+-- CERT-10 CORRECTION: these two cases used to call `expect_zero_rows`, which
+-- asserts "the query succeeded and returned no rows". That was WRONG for `anon`
+-- here: the grants only give SELECT to `authenticated`, so `anon` never even
+-- reaches RLS - PostgreSQL rejects the statement with 42501 (insufficient
+-- privilege) at the privilege check. The security outcome (anon sees nothing) was
+-- always correct; only the expectation was. Verified on PostgreSQL 17.11:
+--   information_schema shows no anon grant on either table, and
+--   `set role anon; select ... from public.tracked_wallets` -> SQLSTATE 42501.
+-- Do NOT "fix" this by granting anon SELECT: denial at the grant layer is the
+-- stronger control and is what the product intends.
+select test.expect_denied('H6d', 'anon cannot SELECT tracked_wallets (no grant -> 42501)',
+  'select * from public.tracked_wallets', '42501');
+select test.expect_denied('H6e', 'anon cannot SELECT wallet_activity (no grant -> 42501)',
+  'select * from public.wallet_activity', '42501');
+
+-- REGRESSION (CERT-10): pin the exact grant shape so this class of mistake cannot
+-- silently return. If someone later grants anon SELECT on either table, this case
+-- fails loudly and the H6d/H6e expectations above must be revisited deliberately.
+select test.record('H6g', 'anon holds NO select privilege on tracked_wallets or wallet_activity',
+  '0 anon grants',
+  (select count(*)::text || ' anon grants'
+     from information_schema.role_table_grants
+    where table_schema = 'public'
+      and grantee = 'anon'
+      and table_name in ('tracked_wallets', 'wallet_activity')
+      and privilege_type = 'SELECT'),
+  (select count(*)
+     from information_schema.role_table_grants
+    where table_schema = 'public'
+      and grantee = 'anon'
+      and table_name in ('tracked_wallets', 'wallet_activity')
+      and privilege_type = 'SELECT') = 0);
+
 select test.expect_denied('H6f', 'anon cannot INSERT wallet_activity (no anon policy)',
   $$insert into public.wallet_activity (wallet_id, address, signature)
     values ('aaaaaaaa-0000-0000-0000-00000000000a', test.addr(1), repeat('Z', 64))$$,
