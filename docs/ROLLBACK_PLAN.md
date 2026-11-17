@@ -29,13 +29,22 @@ Vercel maintains immutable deployments for every build. To roll back an applicat
 
 If a database defect requires manually rolling back recent committed migrations on Staging:
 
+### Rollback Safety & Invariant Rules
+1. **Execution Ordering:** Compensating scripts MUST be executed in strictly reverse sequence order: Migration 0017 $\to$ Migration 0016 $\to$ Migration 0015 $\to$ Migration 0014.
+2. **Migration History Implications:** Deleting a sequence record from `cadelyt_meta.migration_history` signals to `safe-migration-runner` that the migration is unapplied. On the next `npm run migrate:apply`, the runner will automatically re-execute any pending migration.
+3. **Contiguity Enforcement:** The `safe-migration-runner` validates that history forms a contiguous prefix of `MIGRATION_MANIFEST`. Deleting an intermediate migration (e.g. sequence 16 while sequence 17 remains) will cause the runner to fail-closed with classification `S4_CORRUPT`.
+4. **Data vs Schema Recovery:** Compensating scripts only adjust DDL definitions (functions, triggers, tables). They do NOT revert mutated table data. Any disaster recovery involving corrupted application state requires Supabase Point-in-Time Recovery (PITR) or full snapshot restore.
+
 ### Rollback SQL Script for 0017 (Service-Role Activity Ingestion):
 ```sql
 -- ROLLBACK: 0017_service_role_activity_ingestion.sql
-drop trigger if exists set_wallet_activity_owner on public.wallet_activity;
-drop function if exists public.wallet_activity_set_owner();
-drop policy if exists "wallet_activity_service_role_insert" on public.wallet_activity;
-drop function if exists public.is_trusted_service_role();
+-- Precondition: Service-role ingestion is stopped; sequence 17 committed.
+-- Postcondition: 0017 functions dropped; sequence 17 removed from history.
+-- WARNING: Re-instates previous wallet_activity_set_owner from 0005 if needed,
+-- or drop trigger if disabling activity writes temporarily.
+drop function if exists public.is_trusted_writer_session() cascade;
+-- Re-apply 0005 wallet_activity_set_owner definition if reverting to 0005 state:
+-- (or restore from 0005_fix_trigger_helper_execute_and_search_path.sql)
 
 delete from cadelyt_meta.migration_history where sequence = 17;
 ```
@@ -43,9 +52,10 @@ delete from cadelyt_meta.migration_history where sequence = 17;
 ### Rollback SQL Script for 0016 (Billing Quota & Entitlement Hardening):
 ```sql
 -- ROLLBACK: 0016_billing_quota_entitlement_hardening.sql
--- Restores previous enforce_wallet_limit logic if necessary
+-- Precondition: Sequence 17 already rolled back; sequence 16 is latest in history.
+-- Postcondition: Reverts enforce_wallet_limit to 0003 state.
 drop function if exists public.enforce_wallet_limit() cascade;
--- Recreate previous trigger function from 0003/0000 if rolling back
+-- Re-create previous trigger function from 0003_harden_wallet_limit_and_owner_guard.sql
 
 delete from cadelyt_meta.migration_history where sequence = 16;
 ```
@@ -53,12 +63,13 @@ delete from cadelyt_meta.migration_history where sequence = 16;
 ### Rollback SQL Script for 0015 (Distributed Cron Lease):
 ```sql
 -- ROLLBACK: 0015_cron_lease.sql
+-- Precondition: Sequence 17 and 16 rolled back; cron jobs paused on Vercel.
+-- Postcondition: cron_locks table and lease RPCs dropped.
 drop function if exists public.renew_cron_lease(text, text, integer);
 drop function if exists public.release_cron_lease(text, text);
 drop function if exists public.acquire_cron_lease(text, text, integer);
 drop table if exists public.cron_locks cascade;
 
--- Remove from migration history if runner tracked it
 delete from cadelyt_meta.migration_history where sequence = 15;
 ```
 
