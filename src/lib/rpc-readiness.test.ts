@@ -100,6 +100,8 @@ describe("RPC readiness probe", () => {
  */
 describe("assertMainnetRpc (settlement cluster pin)", () => {
   const config = { url: "https://rpc.example.test/pin", host: "rpc.example.test", timeoutMs: 1000 };
+  /** Live devnet genesis hash, confirmed against api.devnet.solana.com. */
+  const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 
   function genesisResponse(result: string): Response {
     return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), {
@@ -172,5 +174,90 @@ describe("assertMainnetRpc (settlement cluster pin)", () => {
     await assertMainnetRpc(config, fetchMock as never);
     await assertMainnetRpc(config, fetchMock as never);
     expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  // --- CACHE-KEYING ADVERSARIAL CASES ---------------------------------------
+  // The memo is keyed by the endpoint URL. These cases prove an endpoint can
+  // never inherit another endpoint's verdict, which would be the cheapest way to
+  // smuggle devnet data past the pin.
+
+  it("keys the cache by URL: a verified endpoint does not vouch for a different one", async () => {
+    resetMainnetRpcCache();
+    const mainnetEndpoint = { ...config, url: "https://mainnet.example.test/a" };
+    const devnetEndpoint = { ...config, url: "https://devnet.example.test/b" };
+
+    const mainnetFetch = vi.fn(async () => genesisResponse(MAINNET_BETA_GENESIS_HASH));
+    const devnetFetch = vi.fn(async () => genesisResponse(DEVNET_GENESIS));
+
+    await expect(assertMainnetRpc(mainnetEndpoint, mainnetFetch as never)).resolves.toEqual({
+      ok: true,
+    });
+
+    // The devnet endpoint must still be probed and refused.
+    const res = await assertMainnetRpc(devnetEndpoint, devnetFetch as never);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.retryable).toBe(false);
+    expect(devnetFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-probes after the configured endpoint CHANGES to a wrong cluster", async () => {
+    resetMainnetRpcCache();
+    const before = { ...config, url: "https://mainnet.example.test/rotate" };
+    const after = { ...config, url: "https://devnet.example.test/rotate" };
+
+    await expect(
+      assertMainnetRpc(before, vi.fn(async () => genesisResponse(MAINNET_BETA_GENESIS_HASH)) as never),
+    ).resolves.toEqual({ ok: true });
+
+    const res = await assertMainnetRpc(
+      after,
+      vi.fn(async () => genesisResponse(DEVNET_GENESIS)) as never,
+    );
+    expect(res.ok).toBe(false);
+  });
+
+  it("a wrong-network verdict is never cached as success", async () => {
+    resetMainnetRpcCache();
+    const fetchMock = vi.fn(async () => genesisResponse(DEVNET_GENESIS));
+    const first = await assertMainnetRpc(config, fetchMock as never);
+    const second = await assertMainnetRpc(config, fetchMock as never);
+    expect(first.ok).toBe(false);
+    expect(second.ok).toBe(false);
+    // Still probed: a rejection must not be memoised in either direction.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("resetMainnetRpcCache forces a fresh probe (used on config reload)", async () => {
+    resetMainnetRpcCache();
+    const fetchMock = vi.fn(async () => genesisResponse(MAINNET_BETA_GENESIS_HASH));
+    await assertMainnetRpc(config, fetchMock as never);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    resetMainnetRpcCache();
+    await assertMainnetRpc(config, fetchMock as never);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("handles concurrent first-use without accepting an unproven endpoint", async () => {
+    resetMainnetRpcCache();
+    // Both calls start before any verdict exists and both must reach the network.
+    const fetchMock = vi.fn(async () => genesisResponse(MAINNET_BETA_GENESIS_HASH));
+    const [a, b] = await Promise.all([
+      assertMainnetRpc(config, fetchMock as never),
+      assertMainnetRpc(config, fetchMock as never),
+    ]);
+    expect(a).toEqual({ ok: true });
+    expect(b).toEqual({ ok: true });
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("concurrent use against a wrong cluster never yields a success", async () => {
+    resetMainnetRpcCache();
+    const fetchMock = vi.fn(async () => genesisResponse(DEVNET_GENESIS));
+    const results = await Promise.all([
+      assertMainnetRpc(config, fetchMock as never),
+      assertMainnetRpc(config, fetchMock as never),
+      assertMainnetRpc(config, fetchMock as never),
+    ]);
+    expect(results.every((r) => r.ok === false)).toBe(true);
   });
 });

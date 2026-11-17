@@ -764,6 +764,21 @@ describe("billing.functions server operations", () => {
       expect(ent.walletLimit).toBe(3);
       expect(ent.isActivePro).toBe(false);
     });
+
+    // PARITY (Part 6): the database test `C7` asserts that an `active` row whose
+    // plan_id has been downgraded to `free` yields 3. The application must agree,
+    // otherwise the two entitlement layers disagree about the same user.
+    it("assigns Free entitlement when plan_id is free even if status/period look Pro", () => {
+      const future = new Date(Date.now() + 15 * 86400 * 1000).toISOString();
+      const ent = evaluateUserEntitlement({
+        plan_id: "free",
+        status: "active",
+        current_period_end: future,
+      });
+      expect(ent.planId).toBe("free");
+      expect(ent.walletLimit).toBe(3);
+      expect(ent.isActivePro).toBe(false);
+    });
   });
 
   describe("Supabase billing adapter contract", () => {
