@@ -1,9 +1,10 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ChevronDown, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/hooks/use-session";
 import { cn } from "@/lib/utils";
+import { WalletConnectModal } from "@/components/wallet/WalletConnectModal";
 
 export function Wordmark({ className }: { className?: string }) {
   return (
@@ -22,7 +23,9 @@ export function SiteHeader() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
   const { session } = useSession();
+  const navigate = useNavigate();
 
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 8);
@@ -76,7 +79,14 @@ export function SiteHeader() {
           {session ? (
             <Button asChild size="sm" className="press"><Link to="/dashboard">Open dashboard</Link></Button>
           ) : (
-            <Button asChild size="sm" className="press"><Link to="/auth">Connect Wallet</Link></Button>
+            <Button
+              type="button"
+              size="sm"
+              className="press"
+              onClick={() => setWalletModalOpen(true)}
+            >
+              Connect Wallet
+            </Button>
           )}
         </div>
         <button className="md:hidden" aria-label="Toggle menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -90,10 +100,32 @@ export function SiteHeader() {
           <Link to="/pricing" className="py-2">Pricing</Link>
           <Link to="/docs" className="py-2">Documentation</Link>
           <div className="mt-3">
-            <Button asChild className="w-full press"><Link to="/auth">Connect Wallet</Link></Button>
+            {session ? (
+              <Button asChild className="w-full press"><Link to="/dashboard">Open dashboard</Link></Button>
+            ) : (
+              <Button
+                type="button"
+                className="w-full press"
+                onClick={() => {
+                  setOpen(false);
+                  setWalletModalOpen(true);
+                }}
+              >
+                Connect Wallet
+              </Button>
+            )}
           </div>
         </nav>
       </div>
+
+      <WalletConnectModal
+        open={walletModalOpen}
+        onOpenChange={setWalletModalOpen}
+        isSignInFlow={true}
+        onSuccess={() => {
+          navigate({ to: "/dashboard" });
+        }}
+      />
     </header>
   );
 }

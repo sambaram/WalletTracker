@@ -6,10 +6,10 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Wallet, ExternalLink, ShieldCheck, Check } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import {
   getAvailableWallets,
   type DiscoveredWallet,
@@ -28,6 +28,58 @@ export interface WalletConnectModalProps {
   onSuccess?: (walletAddress: string) => void;
 }
 
+interface WalletBrand {
+  id: string;
+  name: string;
+  installUrl: string;
+  bgColor: string;
+  initial: string;
+  description: string;
+}
+
+const SUPPORTED_BRANDS: WalletBrand[] = [
+  {
+    id: "phantom",
+    name: "Phantom",
+    installUrl: "https://phantom.app/download",
+    bgColor: "bg-[#AB9FF2]/15 border-[#AB9FF2]/30 text-[#AB9FF2]",
+    initial: "P",
+    description: "Most popular Solana wallet",
+  },
+  {
+    id: "solflare",
+    name: "Solflare",
+    installUrl: "https://solflare.com/download",
+    bgColor: "bg-[#FC7227]/15 border-[#FC7227]/30 text-[#FC7227]",
+    initial: "S",
+    description: "Solana-native DeFi wallet",
+  },
+  {
+    id: "backpack",
+    name: "Backpack",
+    installUrl: "https://backpack.app/download",
+    bgColor: "bg-[#E33E38]/15 border-[#E33E38]/30 text-[#E33E38]",
+    initial: "B",
+    description: "xNFT & Solana wallet",
+  },
+  {
+    id: "okx",
+    name: "OKX Wallet",
+    installUrl: "https://www.okx.com/web3",
+    bgColor: "bg-white/10 border-white/20 text-white",
+    initial: "O",
+    description: "Multi-chain Web3 wallet",
+  },
+  {
+    id: "coinbase",
+    name: "Coinbase Wallet",
+    installUrl: "https://www.coinbase.com/wallet",
+    bgColor: "bg-[#0052FF]/15 border-[#0052FF]/30 text-[#0052FF]",
+    initial: "C",
+    description: "Self-custody crypto wallet",
+  },
+];
+
 export function WalletConnectModal({
   open,
   onOpenChange,
@@ -41,6 +93,10 @@ export function WalletConnectModal({
   useEffect(() => {
     if (open) {
       setWallets(getAvailableWallets());
+      const timer = setTimeout(() => {
+        setWallets(getAvailableWallets());
+      }, 400);
+      return () => clearTimeout(timer);
     }
   }, [open]);
 
@@ -104,15 +160,27 @@ export function WalletConnectModal({
     }
   }
 
-  const hasPhantom = wallets.some((w) => w.name.toLowerCase().includes("phantom"));
-  const hasSolflare = wallets.some((w) => w.name.toLowerCase().includes("solflare"));
+  const brandList = SUPPORTED_BRANDS.map((brand) => {
+    const detected = wallets.find((w) =>
+      w.name.toLowerCase().includes(brand.id),
+    );
+    return {
+      ...brand,
+      detectedWallet: detected,
+      isDetected: Boolean(detected),
+    };
+  });
+
+  const otherDetected = wallets.filter(
+    (w) => !SUPPORTED_BRANDS.some((b) => w.name.toLowerCase().includes(b.id)),
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md bg-zinc-950 border-white/[0.12] text-zinc-100 p-6 rounded-[24px]">
         <DialogHeader className="space-y-2">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[rgba(255,255,255,)] border border-white/[0.12]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 border border-white/[0.12]">
               <Wallet className="h-4 w-4 text-white" />
             </div>
             <DialogTitle className="text-lg font-semibold tracking-tight text-white">
@@ -126,9 +194,9 @@ export function WalletConnectModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="mt-4 space-y-3">
+        <div className="mt-4 space-y-2.5">
           {busyWallet ? (
-            <div className="rounded-2xl border border-white/[0.1] bg-[rgba(255,255,255,)] p-6 text-center space-y-3">
+            <div className="rounded-2xl border border-white/[0.1] bg-white/[0.03] p-6 text-center space-y-3">
               <Loader2 className="h-6 w-6 animate-spin mx-auto text-primary" />
               <p className="text-xs font-medium text-white">{stepMessage}</p>
               <p className="text-[11px] text-zinc-400 font-mono">
@@ -137,72 +205,92 @@ export function WalletConnectModal({
             </div>
           ) : (
             <>
-              {/* Detected Wallets */}
-              {wallets.map((wallet) => (
+              {brandList.map((item) => (
                 <button
-                  key={wallet.name}
-                  onClick={() => handleConnect(wallet)}
-                  className="w-full flex items-center justify-between p-3.5 rounded-xl border border-white/[0.1] bg-[rgba(255,255,255,)] hover:bg-[rgba(255,255,255,)] hover:border-white/[0.2] transition-all cursor-pointer text-left"
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.detectedWallet) {
+                      handleConnect(item.detectedWallet);
+                    } else {
+                      window.open(item.installUrl, "_blank", "noopener,noreferrer");
+                      toast.info(`Opening ${item.name} download page...`);
+                    }
+                  }}
+                  className={cn(
+                    "w-full flex items-center justify-between p-3 rounded-xl border transition-all text-left group",
+                    item.isDetected
+                      ? "border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/[0.25] cursor-pointer"
+                      : "border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/[0.15] cursor-pointer opacity-90 hover:opacity-100",
+                  )}
                 >
                   <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-lg bg-black/40 border border-white/[0.1] flex items-center justify-center font-bold text-xs text-white">
-                      {wallet.name.slice(0, 1)}
+                    <div
+                      className={cn(
+                        "h-9 w-9 rounded-xl border flex items-center justify-center font-bold text-sm shrink-0",
+                        item.bgColor,
+                      )}
+                    >
+                      {item.initial}
                     </div>
                     <div>
-                      <span className="font-semibold text-sm text-white block">
-                        {wallet.name}
-                      </span>
-                      <span className="text-[11px] text-emerald-400 flex items-center gap-1">
-                        <Check className="h-3 w-3" /> Detected in browser
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-sm text-white group-hover:text-primary transition-colors">
+                          {item.name}
+                        </span>
+                        {item.isDetected && (
+                          <span className="flex items-center gap-1 text-[10px] text-emerald-400 font-medium bg-emerald-500/10 px-1.5 py-0.5 rounded-full border border-emerald-500/20">
+                            <Check className="h-2.5 w-2.5" /> Detected
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-zinc-400 block">
+                        {item.isDetected ? "Ready to connect" : item.description}
                       </span>
                     </div>
                   </div>
-                  <Badge variant="outline" className="border-white/[0.15] text-[10px] font-mono text-zinc-300">
+                  {item.isDetected ? (
+                    <Badge
+                      variant="outline"
+                      className="border-white/[0.2] bg-white/5 text-[11px] font-medium text-white group-hover:border-primary group-hover:text-primary transition-colors"
+                    >
+                      Connect
+                    </Badge>
+                  ) : (
+                    <div className="flex items-center gap-1 text-[11px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                      <span>Install</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </div>
+                  )}
+                </button>
+              ))}
+
+              {otherDetected.map((w) => (
+                <button
+                  key={w.name}
+                  type="button"
+                  onClick={() => handleConnect(w)}
+                  className="w-full flex items-center justify-between p-3 rounded-xl border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/[0.25] transition-all cursor-pointer text-left group"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="h-9 w-9 rounded-xl border border-white/20 bg-white/10 flex items-center justify-center font-bold text-sm text-white">
+                      {w.name.slice(0, 1)}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-sm text-white">{w.name}</span>
+                        <span className="flex items-center gap-1 text-[10px] text-emerald-400 font-medium bg-emerald-500/10 px-1.5 py-0.5 rounded-full border border-emerald-500/20">
+                          <Check className="h-2.5 w-2.5" /> Detected
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-zinc-400 block">Wallet Standard</span>
+                    </div>
+                  </div>
+                  <Badge variant="outline" className="border-white/[0.2] bg-white/5 text-[11px] font-medium text-white">
                     Connect
                   </Badge>
                 </button>
               ))}
-
-              {/* Install options if missing */}
-              {!hasPhantom && (
-                <a
-                  href="https://phantom.app/download"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="w-full flex items-center justify-between p-3.5 rounded-xl border border-white/[0.06] bg-[rgba(255,255,255,)] hover:bg-[rgba(255,255,255,)] transition-all text-left text-zinc-400 hover:text-white"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-lg bg-zinc-900 border border-white/[0.08] flex items-center justify-center font-bold text-xs">
-                      P
-                    </div>
-                    <div>
-                      <span className="font-medium text-sm text-zinc-300 block">Phantom</span>
-                      <span className="text-[11px] text-zinc-500">Not detected — click to install</span>
-                    </div>
-                  </div>
-                  <ExternalLink className="h-4 w-4 text-zinc-500" />
-                </a>
-              )}
-
-              {!hasSolflare && (
-                <a
-                  href="https://solflare.com/download"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="w-full flex items-center justify-between p-3.5 rounded-xl border border-white/[0.06] bg-[rgba(255,255,255,)] hover:bg-[rgba(255,255,255,)] transition-all text-left text-zinc-400 hover:text-white"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-lg bg-zinc-900 border border-white/[0.08] flex items-center justify-center font-bold text-xs">
-                      S
-                    </div>
-                    <div>
-                      <span className="font-medium text-sm text-zinc-300 block">Solflare</span>
-                      <span className="text-[11px] text-zinc-500">Not detected — click to install</span>
-                    </div>
-                  </div>
-                  <ExternalLink className="h-4 w-4 text-zinc-500" />
-                </a>
-              )}
             </>
           )}
 
