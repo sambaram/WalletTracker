@@ -102,9 +102,9 @@ describe("password recovery session access contract", () => {
 });
 
 describe("Google OAuth frontend contract", () => {
-  it("exports GOOGLE_AUTH_ENABLED as enabled by default", async () => {
+  it("exports GOOGLE_AUTH_ENABLED as false for wallet-first architecture", async () => {
     const { GOOGLE_AUTH_ENABLED } = await import("../routes/auth");
-    expect(GOOGLE_AUTH_ENABLED).toBe(true);
+    expect(GOOGLE_AUTH_ENABLED).toBe(false);
   });
 
   it("formats provider error message cleanly when Google OAuth is not enabled in dashboard", () => {

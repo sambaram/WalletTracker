@@ -136,7 +136,12 @@ function createInjectedWalletAdapter(
       if (typeof raw.signAndSendTransaction === "function") {
         // Many wallets accept serialized Uint8Array or Transaction object
         const res = await raw.signAndSendTransaction(transactionBytes);
-        const signature = res?.signature || (typeof res === "string" ? res : null);
+        const signature =
+          typeof res === "object" && res !== null && "signature" in res
+            ? (res as { signature?: string }).signature
+            : typeof res === "string"
+              ? res
+              : null;
         if (typeof signature === "string") {
           return { signature };
         }
@@ -165,7 +170,8 @@ export function getAvailableWallets(): DiscoveredWallet[] {
   const wallets: DiscoveredWallet[] = [];
 
   // 1. Check Phantom
-  const phantomProvider = window.phantom?.solana || (window.solana?.isPhantom ? window.solana : null);
+  const phantomProvider =
+    window.phantom?.solana || (window.solana?.["isPhantom"] ? window.solana : null);
   if (phantomProvider) {
     wallets.push({
       name: "Phantom",
@@ -176,7 +182,7 @@ export function getAvailableWallets(): DiscoveredWallet[] {
 
   // 2. Check Solflare
   const solflareProvider = window.solflare;
-  if (solflareProvider?.isSolflare) {
+  if (solflareProvider?.["isSolflare"]) {
     wallets.push({
       name: "Solflare",
       icon: "https://solflare.com/favicon.ico",

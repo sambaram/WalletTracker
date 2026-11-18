@@ -24,12 +24,8 @@ export const authSearchSchema = z.object({
     .transform((val) => (val === "login" ? ("signin" as const) : val)),
 });
 
-// Google OAuth connects to Supabase Auth with provider: "google" and environment-aware redirectTo.
-// Can be toggled via VITE_GOOGLE_AUTH_ENABLED if needed.
-export const GOOGLE_AUTH_ENABLED =
-  typeof import.meta !== "undefined" && import.meta.env
-    ? import.meta.env["VITE_GOOGLE_AUTH_ENABLED"] !== "false"
-    : true;
+// Google OAuth is disabled in favor of wallet-first Solana authentication.
+export const GOOGLE_AUTH_ENABLED = false;
 
 export const Route = createFileRoute("/auth")({
   validateSearch: authSearchSchema,
@@ -168,32 +164,6 @@ function AuthPage() {
     navigate({ to: "/dashboard" });
   }
 
-  async function google() {
-    if (!GOOGLE_AUTH_ENABLED) {
-      toast.error("Google sign-in is disabled. Please sign in with email and password.");
-      return;
-    }
-    setBusy(true);
-    const callbackUrl = getAuthCallbackUrl();
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: callbackUrl },
-    });
-    setBusy(false);
-    if (error) {
-      if (
-        error.message?.toLowerCase().includes("not enabled") ||
-        (error as { code?: string }).code === "validation_failed" ||
-        (error as { status?: number }).status === 400
-      ) {
-        toast.error(
-          "Google sign-in is not enabled in Supabase project settings. Please sign in with email and password."
-        );
-      } else {
-        toast.error("Google sign-in failed: " + error.message);
-      }
-    }
-  }
 
   async function reset() {
     if (!email) {
@@ -284,7 +254,7 @@ function AuthPage() {
               </div>
               <div className="relative flex justify-center text-xs uppercase">
                 <span className="bg-background px-2 text-muted-foreground font-mono text-[10px]">
-                  or continue with
+                  or sign in with email
                 </span>
               </div>
             </div>
@@ -337,17 +307,6 @@ function AuthPage() {
               </div>
             )}
 
-            {GOOGLE_AUTH_ENABLED && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={google}
-                disabled={busy}
-                className="press mt-3 w-full"
-              >
-                Continue with Google
-              </Button>
-            )}
 
             <div className="mt-6 flex justify-between text-sm text-muted-foreground">
               <Link to="/auth" search={{ mode: signup ? "signin" : "signup" }} className="hover:text-foreground">
