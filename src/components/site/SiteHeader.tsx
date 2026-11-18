@@ -76,10 +76,7 @@ export function SiteHeader() {
           {session ? (
             <Button asChild size="sm" className="press"><Link to="/dashboard">Open dashboard</Link></Button>
           ) : (
-            <>
-              <Button asChild variant="ghost" size="sm"><Link to="/auth">Sign in</Link></Button>
-              <Button asChild size="sm" className="press"><Link to="/auth" search={{ mode: "signup" }}>Get Started</Link></Button>
-            </>
+            <Button asChild size="sm" className="press"><Link to="/auth">Connect Wallet</Link></Button>
           )}
         </div>
         <button className="md:hidden" aria-label="Toggle menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -92,9 +89,8 @@ export function SiteHeader() {
           <Link to="/smart-money" className="py-2">Smart Money (Q1 2027 Roadmap)</Link>
           <Link to="/pricing" className="py-2">Pricing</Link>
           <Link to="/docs" className="py-2">Documentation</Link>
-          <div className="mt-3 flex gap-2">
-            <Button asChild variant="outline" className="flex-1"><Link to="/auth">Sign in</Link></Button>
-            <Button asChild className="flex-1"><Link to="/auth" search={{ mode: "signup" }}>Get Started</Link></Button>
+          <div className="mt-3">
+            <Button asChild className="w-full press"><Link to="/auth">Connect Wallet</Link></Button>
           </div>
         </nav>
       </div>
