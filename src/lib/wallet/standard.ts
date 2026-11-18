@@ -180,7 +180,7 @@ export function getAvailableWallets(): DiscoveredWallet[] {
   if (phantomProvider) {
     wallets.push({
       name: "Phantom",
-      icon: "https://phantom.app/favicon.ico",
+      icon: "/wallets/phantom.svg",
       adapter: createInjectedWalletAdapter("Phantom", () => phantomProvider),
     });
   }
@@ -190,7 +190,7 @@ export function getAvailableWallets(): DiscoveredWallet[] {
   if (solflareProvider?.["isSolflare"]) {
     wallets.push({
       name: "Solflare",
-      icon: "https://solflare.com/favicon.ico",
+      icon: "/wallets/solflare.svg",
       adapter: createInjectedWalletAdapter("Solflare", () => solflareProvider),
     });
   }
@@ -200,7 +200,7 @@ export function getAvailableWallets(): DiscoveredWallet[] {
   if (backpackProvider) {
     wallets.push({
       name: "Backpack",
-      icon: "https://backpack.app/favicon.ico",
+      icon: "/wallets/backpack.png",
       adapter: createInjectedWalletAdapter("Backpack", () => backpackProvider as RawWalletProvider),
     });
   }
@@ -210,6 +210,7 @@ export function getAvailableWallets(): DiscoveredWallet[] {
   if (okxProvider) {
     wallets.push({
       name: "OKX Wallet",
+      icon: "/wallets/okx.svg",
       adapter: createInjectedWalletAdapter("OKX Wallet", () => okxProvider as RawWalletProvider),
     });
   }
@@ -219,6 +220,7 @@ export function getAvailableWallets(): DiscoveredWallet[] {
   if (coinbaseProvider) {
     wallets.push({
       name: "Coinbase Wallet",
+      icon: "/wallets/coinbase.svg",
       adapter: createInjectedWalletAdapter("Coinbase Wallet", () => coinbaseProvider as RawWalletProvider),
     });
   }

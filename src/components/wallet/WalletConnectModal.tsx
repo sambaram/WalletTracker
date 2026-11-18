@@ -32,8 +32,7 @@ interface WalletBrand {
   id: string;
   name: string;
   installUrl: string;
-  bgColor: string;
-  initial: string;
+  logoUrl: string;
   description: string;
 }
 
@@ -42,40 +41,35 @@ const SUPPORTED_BRANDS: WalletBrand[] = [
     id: "phantom",
     name: "Phantom",
     installUrl: "https://phantom.app/download",
-    bgColor: "bg-[#AB9FF2]/15 border-[#AB9FF2]/30 text-[#AB9FF2]",
-    initial: "P",
+    logoUrl: "/wallets/phantom.svg",
     description: "Most popular Solana wallet",
   },
   {
     id: "solflare",
     name: "Solflare",
     installUrl: "https://solflare.com/download",
-    bgColor: "bg-[#FC7227]/15 border-[#FC7227]/30 text-[#FC7227]",
-    initial: "S",
+    logoUrl: "/wallets/solflare.svg",
     description: "Solana-native DeFi wallet",
   },
   {
     id: "backpack",
     name: "Backpack",
     installUrl: "https://backpack.app/download",
-    bgColor: "bg-[#E33E38]/15 border-[#E33E38]/30 text-[#E33E38]",
-    initial: "B",
+    logoUrl: "/wallets/backpack.png",
     description: "xNFT & Solana wallet",
   },
   {
     id: "okx",
     name: "OKX Wallet",
     installUrl: "https://www.okx.com/web3",
-    bgColor: "bg-white/10 border-white/20 text-white",
-    initial: "O",
+    logoUrl: "/wallets/okx.svg",
     description: "Multi-chain Web3 wallet",
   },
   {
     id: "coinbase",
     name: "Coinbase Wallet",
     installUrl: "https://www.coinbase.com/wallet",
-    bgColor: "bg-[#0052FF]/15 border-[#0052FF]/30 text-[#0052FF]",
-    initial: "C",
+    logoUrl: "/wallets/coinbase.svg",
     description: "Self-custody crypto wallet",
   },
 ];
@@ -225,13 +219,12 @@ export function WalletConnectModal({
                   )}
                 >
                   <div className="flex items-center gap-3">
-                    <div
-                      className={cn(
-                        "h-9 w-9 rounded-xl border flex items-center justify-center font-bold text-sm shrink-0",
-                        item.bgColor,
-                      )}
-                    >
-                      {item.initial}
+                    <div className="h-9 w-9 rounded-xl overflow-hidden flex items-center justify-center shrink-0 border border-white/[0.1] bg-black/40 p-1">
+                      <img
+                        src={item.logoUrl}
+                        alt={item.name}
+                        className="h-full w-full object-contain rounded-lg"
+                      />
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
@@ -273,8 +266,16 @@ export function WalletConnectModal({
                   className="w-full flex items-center justify-between p-3 rounded-xl border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/[0.25] transition-all cursor-pointer text-left group"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="h-9 w-9 rounded-xl border border-white/20 bg-white/10 flex items-center justify-center font-bold text-sm text-white">
-                      {w.name.slice(0, 1)}
+                    <div className="h-9 w-9 rounded-xl overflow-hidden flex items-center justify-center shrink-0 border border-white/[0.1] bg-black/40 p-1">
+                      {w.icon ? (
+                        <img
+                          src={w.icon}
+                          alt={w.name}
+                          className="h-full w-full object-contain rounded-lg"
+                        />
+                      ) : (
+                        <Wallet className="h-4 w-4 text-white" />
+                      )}
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
