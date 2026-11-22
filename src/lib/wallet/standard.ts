@@ -35,8 +35,9 @@ interface RawWalletProvider {
   connect?: () => Promise<{ publicKey?: { toBase58?: () => string; toBytes?: () => Uint8Array } }>;
   disconnect?: () => Promise<void>;
   signMessage?: (message: Uint8Array, encoding?: string) => Promise<Uint8Array | { signature?: Uint8Array | string }>;
-  signAndSendTransaction?: (tx: Uint8Array) => Promise<{ signature?: string } | string>;
-  signTransaction?: (tx: Uint8Array) => Promise<Uint8Array>;
+  signAndSendTransaction?: (tx: unknown, options?: unknown) => Promise<{ signature?: string } | string>;
+  signTransaction?: (tx: unknown) => Promise<unknown>;
+  request?: (args: { method: string; params?: unknown }) => Promise<unknown>;
   on?: (event: string, handler: (param?: unknown) => void) => void;
   removeListener?: (event: string, handler: (param?: unknown) => void) => void;
   isPhantom?: boolean;
@@ -134,22 +135,94 @@ function createInjectedWalletAdapter(
         throw new Error(`${name} is not available.`);
       }
 
+      // Phantom, Solflare, and Backpack expect a Transaction duck-type with .serialize() method
+      const messageBytes = transactionBytes.slice(65);
+      const feePayer = raw.publicKey || (activeAccount?.address ? {
+        toBase58: () => activeAccount.address,
+        toBytes: () => base58Decode(activeAccount.address) || new Uint8Array(32),
+      } : null);
+
+      const duckTypeTx = {
+        serialize: () => transactionBytes,
+        serializeMessage: () => messageBytes,
+        signatures: [
+          {
+            publicKey: feePayer,
+            signature: null,
+          },
+        ],
+        feePayer,
+        instructions: [],
+        recentBlockhash: "",
+        version: undefined,
+      };
+
+      // Also augment transactionBytes directly in case wallet inspects byte properties
+      const augmentedBytes = Object.assign(transactionBytes, {
+        serialize: () => transactionBytes,
+        serializeMessage: () => messageBytes,
+        signatures: [{ publicKey: feePayer, signature: null }],
+        feePayer,
+      });
+
+      // 1. Try raw.signAndSendTransaction with duckTypeTx
       if (typeof raw.signAndSendTransaction === "function") {
-        // Many wallets accept serialized Uint8Array or Transaction object
-        const res = await raw.signAndSendTransaction(transactionBytes);
-        const signature =
-          typeof res === "object" && res !== null && "signature" in res
-            ? (res as { signature?: string }).signature
-            : typeof res === "string"
-              ? res
-              : null;
-        if (typeof signature === "string") {
-          return { signature };
+        try {
+          const res = await raw.signAndSendTransaction(duckTypeTx);
+          const signature =
+            typeof res === "object" && res !== null && "signature" in res
+              ? (res as { signature?: string }).signature
+              : typeof res === "string"
+                ? res
+                : null;
+          if (typeof signature === "string" && signature.trim()) {
+            return { signature };
+          }
+        } catch (firstErr) {
+          console.warn(`[${name}] signAndSendTransaction with duckTypeTx failed, trying augmentedBytes:`, firstErr);
+          try {
+            const res = await raw.signAndSendTransaction(augmentedBytes);
+            const signature =
+              typeof res === "object" && res !== null && "signature" in res
+                ? (res as { signature?: string }).signature
+                : typeof res === "string"
+                  ? res
+                  : null;
+            if (typeof signature === "string" && signature.trim()) {
+              return { signature };
+            }
+          } catch (secondErr) {
+            console.warn(`[${name}] signAndSendTransaction with augmentedBytes failed:`, secondErr);
+          }
+        }
+      }
+
+      // 2. Try raw.request({ method: "signAndSendTransaction", ... })
+      if (typeof raw.request === "function") {
+        try {
+          const res = (await raw.request({
+            method: "signAndSendTransaction",
+            params: {
+              message: base58Encode(messageBytes),
+            },
+          })) as { signature?: string } | string | null;
+
+          const signature =
+            typeof res === "object" && res !== null && "signature" in res
+              ? (res as { signature?: string }).signature
+              : typeof res === "string"
+                ? res
+                : null;
+          if (typeof signature === "string" && signature.trim()) {
+            return { signature };
+          }
+        } catch (reqErr) {
+          console.warn(`[${name}] raw.request fallback failed:`, reqErr);
         }
       }
 
       throw new Error(
-        `${name} does not support signAndSendTransaction for raw transaction bytes.`,
+        `Failed to submit payment via ${name}. Please approve the transaction in your wallet or use the external payment flow.`,
       );
     },
     async signTransaction(transactionBytes: Uint8Array): Promise<Uint8Array> {
@@ -157,7 +230,23 @@ function createInjectedWalletAdapter(
       if (!raw || typeof raw.signTransaction !== "function") {
         throw new Error(`${name} does not support signTransaction.`);
       }
-      return await raw.signTransaction(transactionBytes);
+      const messageBytes = transactionBytes.slice(65);
+      const feePayer = raw.publicKey || (activeAccount?.address ? {
+        toBase58: () => activeAccount.address,
+        toBytes: () => base58Decode(activeAccount.address) || new Uint8Array(32),
+      } : null);
+      const duckTypeTx = {
+        serialize: () => transactionBytes,
+        serializeMessage: () => messageBytes,
+        signatures: [{ publicKey: feePayer, signature: null }],
+        feePayer,
+        instructions: [],
+        recentBlockhash: "",
+      };
+      const res = await raw.signTransaction(duckTypeTx);
+      if (res instanceof Uint8Array) return res;
+      if (typeof (res as any)?.serialize === "function") return (res as any).serialize();
+      return transactionBytes;
     },
   };
 }

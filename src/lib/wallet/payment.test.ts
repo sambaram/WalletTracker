@@ -167,4 +167,46 @@ describe("Solana Wire Transaction Serializer & Payment Flow", () => {
       }),
     ).rejects.toThrow("Wallet is not connected.");
   });
+
+  it("handles Phantom signAndSendTransaction that invokes t.serialize()", async () => {
+    const fromPubkey = generateTestAddress();
+    const toPubkey = "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw";
+    const recentBlockhash = generateTestAddress();
+    const mockTxSignature = "5j7sMockSignature1111111111111111111111111111111111111111111111111111111111111111111";
+
+    const phantomRaw = {
+      isPhantom: true,
+      isConnected: true,
+      publicKey: { toBase58: () => fromPubkey, toBytes: () => base58Decode(fromPubkey)! },
+      connect: vi.fn().mockResolvedValue({ publicKey: { toBase58: () => fromPubkey } }),
+      disconnect: vi.fn(),
+      signAndSendTransaction: vi.fn((tx: any) => {
+        if (typeof tx?.serialize !== "function") {
+          throw new TypeError("t.serialize is not a function");
+        }
+        const bytes = tx.serialize();
+        expect(bytes).toBeInstanceOf(Uint8Array);
+        return Promise.resolve({ signature: mockTxSignature });
+      }),
+    };
+
+    (globalThis as any).window = { phantom: { solana: phantomRaw } };
+    const { getAvailableWallets } = await import("./standard");
+    const wallets = getAvailableWallets();
+    const phantom = wallets.find((w) => w.name === "Phantom");
+    expect(phantom).toBeDefined();
+
+    await phantom!.adapter.connect();
+
+    const sig = await signAndSubmitSolPayment({
+      wallet: phantom!.adapter,
+      invoiceId: "inv-test",
+      recipientAddress: toPubkey,
+      amountLamports: 50_000_000n,
+      recentBlockhash,
+    });
+
+    expect(sig).toBe(mockTxSignature);
+    expect(phantomRaw.signAndSendTransaction).toHaveBeenCalledTimes(1);
+  });
 });
