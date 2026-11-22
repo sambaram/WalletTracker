@@ -83,7 +83,7 @@ export function DashboardHeader({
         {/* Wallet Quick Switcher (when wallets exist) */}
         {wallets.length > 0 && (
           <div className="hidden sm:flex items-center gap-2 rounded-full bg-[rgba(255,255,255,0.04)] border border-white/[0.1] backdrop-blur-xl px-3 py-1.5 text-xs font-mono shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0 shadow-[0_0_8px_rgba(16,185,129,0.75)]" />
+            <span className="h-1.5 w-1.5 rounded-full bg-white shrink-0 shadow-[0_0_8px_rgba(255,255,255,0.75)]" />
             <span className="text-zinc-500 text-[10px] uppercase tracking-wider hidden lg:inline">Target:</span>
             <select
               aria-label="Active target wallet"
@@ -101,10 +101,10 @@ export function DashboardHeader({
         )}
 
         {/* Network status pill */}
-        <div className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/[0.09] border border-emerald-400/25 backdrop-blur-xl text-[11px] font-mono text-emerald-200 shadow-[inset_0_1px_0_rgba(167,243,208,0.14)]">
+        <div className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.06] border border-white/20 backdrop-blur-xl text-[11px] font-mono text-zinc-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
           <span className="relative flex h-1.5 w-1.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-400" />
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
+            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white" />
           </span>
           <span>Solana Mainnet</span>
         </div>

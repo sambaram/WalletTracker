@@ -74,8 +74,8 @@ export function DashboardSidebar({
       icon: Activity,
       badge: (
         <span className="flex h-2 w-2 relative" title="Live network stream">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
         </span>
       ),
     },
@@ -89,7 +89,7 @@ export function DashboardSidebar({
       label: "Billing & Quota",
       icon: CreditCard,
       badge: isPro ? (
-        <span className="text-[10px] font-mono uppercase text-emerald-300 bg-emerald-500/12 border border-emerald-400/25 px-1.5 py-0.5 rounded-full font-medium">
+        <span className="text-[10px] font-mono uppercase text-white bg-white/10 border border-white/20 px-1.5 py-0.5 rounded-full font-medium">
           Pro
         </span>
       ) : null,
@@ -122,9 +122,9 @@ export function DashboardSidebar({
             className="h-[18px] w-auto object-contain brightness-100 group-hover:brightness-125 transition-all"
           />
         </Link>
-        <div className="flex items-center gap-1.5 shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-500/[0.09] border border-emerald-400/25 shadow-[inset_0_1px_0_rgba(167,243,208,0.12)]">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.75)]"></span>
-          <span className="text-[10px] font-mono text-emerald-300 uppercase tracking-wider">Mainnet</span>
+        <div className="flex items-center gap-1.5 shrink-0 px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
+          <span className="h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_6px_rgba(255,255,255,0.75)]"></span>
+          <span className="text-[10px] font-mono text-zinc-200 uppercase tracking-wider">Mainnet</span>
         </div>
       </div>
 
@@ -133,7 +133,7 @@ export function DashboardSidebar({
         <div className="mx-3 mt-3.5 p-3 rounded-xl cadelyt-linear-panel">
           <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 mb-1.5">
             <span className="uppercase tracking-[0.14em] flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.75)]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_6px_rgba(255,255,255,0.75)]" />
               Active Target
             </span>
             <button
@@ -204,14 +204,9 @@ export function DashboardSidebar({
             {walletCount} / {walletLimit}
           </span>
         </div>
-        <div className="w-full bg-[rgba(255,255,255,0.06)] border border-white/[0.08] h-1.5 rounded-full overflow-hidden mb-2.5">
+        <div className="w-full bg-black/60 border border-white/20 h-1.5 rounded-full overflow-hidden mb-2.5">
           <div
-            className={cn(
-              "h-full rounded-full transition-all duration-500 cadelyt-quota-fill",
-              walletCount >= walletLimit
-                ? "bg-gradient-to-r from-amber-400 via-orange-400 to-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.55)]"
-                : "bg-gradient-to-r from-white via-zinc-200 to-emerald-400 shadow-[0_0_10px_rgba(255,255,255,0.30)]",
-            )}
+            className="h-full rounded-full transition-all duration-500 bg-white"
             style={{ width: `${Math.min(100, (walletCount / Math.max(1, walletLimit)) * 100)}%` }}
           />
         </div>

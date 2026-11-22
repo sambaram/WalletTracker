@@ -95,7 +95,7 @@ export function WalletTrackerForm({
             variant="outline"
             className={
               isAtCapacity
-                ? "rounded-full border-amber-400/35 bg-amber-500/15 text-amber-200 font-mono text-[10px] px-2.5 py-0.5 tabular-nums"
+                ? "rounded-full border-zinc-500 bg-zinc-800 text-zinc-200 font-mono text-[10px] px-2.5 py-0.5 tabular-nums"
                 : "rounded-full border-white/[0.24] bg-[rgba(255,255,255,0.09)] text-zinc-100 font-mono text-[10px] px-2.5 py-0.5 tabular-nums"
             }
           >
@@ -106,9 +106,9 @@ export function WalletTrackerForm({
 
       <div className="p-5 sm:p-6">
         {isAtCapacity && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/30 bg-amber-500/10 p-4 text-xs text-amber-200">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/20 bg-zinc-900 p-4 text-xs text-zinc-200">
             <div className="flex items-center gap-2.5">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-300" />
+              <ShieldAlert className="h-4 w-4 shrink-0 text-white" />
               <span>
                 You have reached your {walletLimit}-wallet limit on the current tier.
               </span>
@@ -118,7 +118,7 @@ export function WalletTrackerForm({
                 size="sm"
                 variant="outline"
                 onClick={onUpgradeClick}
-                className="h-8 rounded-full text-xs border-amber-400/40 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25 shrink-0 font-medium cursor-pointer"
+                className="h-8 rounded-full text-xs border-white/20 bg-white/10 text-white hover:bg-white/20 shrink-0 font-medium cursor-pointer"
               >
                 <Sparkles className="mr-1.5 h-3 w-3" /> Upgrade to Pro (25 Wallets)
               </Button>
@@ -136,12 +136,12 @@ export function WalletTrackerForm({
                 {hasInput && (
                   <span
                     className={`text-[10px] font-mono flex items-center gap-1 ${
-                      isValid ? "text-emerald-400" : "text-rose-400"
+                      isValid ? "text-white" : "text-zinc-400"
                     }`}
                   >
                     {isValid ? (
                       <>
-                        <Check className="h-3 w-3" /> Valid Base58
+                        <Check className="h-3 w-3 text-white" /> Valid Base58
                       </>
                     ) : (
                       <>

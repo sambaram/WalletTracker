@@ -40,10 +40,10 @@ export function DashboardOverview({
         {/* Left: Phantom Spotlight Hero Telemetry Panel (7 cols) */}
         <div className="lg:col-span-7 cadelyt-hero-phantom cadelyt-sheen-sweep cadelyt-interactive-card cadelyt-enter rounded-[20px] p-6 sm:p-7 flex flex-col justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-[rgba(255,255,255,0.11)] border border-white/[0.22] px-3 py-1 text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] border border-white/20 px-3 py-1 text-[10px] font-mono uppercase tracking-[0.14em] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
               <span className="relative flex h-1.5 w-1.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-400" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
+                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white" />
               </span>
               <span>Solana Mainnet Telemetry</span>
             </div>
@@ -70,24 +70,20 @@ export function DashboardOverview({
                 </span>
               </div>
 
-              <div className="mt-3 h-1.5 w-44 max-w-full rounded-full bg-black/35 border border-white/[0.14] overflow-hidden">
+              <div className="mt-3 h-1.5 w-44 max-w-full rounded-full bg-black/50 border border-white/20 overflow-hidden">
                 <div
-                  className={`h-full rounded-full transition-all duration-500 cadelyt-quota-fill ${
-                    wallets.length >= walletLimit
-                      ? "bg-gradient-to-r from-amber-400 via-orange-400 to-amber-300"
-                      : "bg-gradient-to-r from-white via-zinc-200 to-emerald-400 shadow-[0_0_10px_rgba(167,243,208,0.45)]"
-                  }`}
+                  className="h-full rounded-full transition-all duration-500 bg-white"
                   style={{ width: `${quotaRatio}%` }}
                 />
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 px-2.5 py-0.5 text-[11px] font-mono text-emerald-200 tabular-nums">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/20 px-2.5 py-0.5 text-[11px] font-mono text-white tabular-nums">
+                  <span className="h-1.5 w-1.5 rounded-full bg-white" />
                   {activeCount} Active
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-400/30 px-2.5 py-0.5 text-[11px] font-mono text-amber-200 tabular-nums">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-zinc-800 border border-zinc-600 px-2.5 py-0.5 text-[11px] font-mono text-zinc-300 tabular-nums">
+                  <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />
                   {pausedCount} Paused
                 </span>
               </div>
@@ -116,12 +112,12 @@ export function DashboardOverview({
         {/* Right: Raycast Stream Pulse + Twin visionOS Spatial Tiles (5 cols) */}
         <div className="lg:col-span-5 flex flex-col gap-4">
           {/* Solana Stream Card with Live Animated Telemetry Pulse */}
-          <div className="cadelyt-stream-glass cadelyt-interactive-card cadelyt-enter cadelyt-delay-1 rounded-[20px] p-5 flex items-center justify-between gap-4">
+          <div className="cadelyt-linear-panel cadelyt-interactive-card cadelyt-enter cadelyt-delay-1 rounded-[20px] p-5 flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.15em] text-emerald-200/80">
+              <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.15em] text-zinc-300">
                 <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
                 </span>
                 <span>Solana Stream</span>
               </div>
@@ -129,7 +125,7 @@ export function DashboardOverview({
                 <span className="text-[22px] font-bold font-mono tracking-tight text-white">
                   LIVE
                 </span>
-                <span className="text-xs font-mono text-emerald-300">QuickNode Multiplex</span>
+                <span className="text-xs font-mono text-zinc-300">QuickNode Multiplex</span>
               </div>
               <div className="mt-1.5 flex items-center gap-2 text-[11px] font-mono text-zinc-400">
                 <span>Push WebSocket ingestion · logsSubscribe</span>
@@ -153,14 +149,14 @@ export function DashboardOverview({
               >
                 <defs>
                   <linearGradient id="cadelyt-ekg-grad" x1="0" y1="0" x2="104" y2="0" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="rgba(16, 185, 129, 0.12)" />
-                    <stop offset="55%" stopColor="rgba(52, 211, 153, 0.85)" />
-                    <stop offset="100%" stopColor="#38BDF8" />
+                    <stop offset="0%" stopColor="rgba(255, 255, 255, 0.2)" />
+                    <stop offset="55%" stopColor="rgba(255, 255, 255, 0.85)" />
+                    <stop offset="100%" stopColor="#ffffff" />
                   </linearGradient>
                 </defs>
                 <path
                   d="M2 23 H18 L24 14 L30 33 L38 7 L46 37 L53 20 L60 23 H90"
-                  stroke="rgba(16, 185, 129, 0.2)"
+                  stroke="rgba(255, 255, 255, 0.2)"
                   strokeWidth="1.75"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -173,8 +169,8 @@ export function DashboardOverview({
                   strokeLinejoin="round"
                   className="cadelyt-ekg-line"
                 />
-                <circle cx="90" cy="23" r="8" fill="rgba(16, 185, 129, 0.18)" className="group-hover:scale-125 origin-center transition-transform" />
-                <circle cx="90" cy="23" r="3.5" fill="#34D399" />
+                <circle cx="90" cy="23" r="8" fill="rgba(255, 255, 255, 0.15)" className="group-hover:scale-125 origin-center transition-transform" />
+                <circle cx="90" cy="23" r="3.5" fill="#ffffff" />
               </svg>
             </button>
           </div>
@@ -296,11 +292,11 @@ export function DashboardOverview({
                             {w.label || "Unlabeled"}
                           </span>
                           {w.is_paused ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-300 border border-amber-400/25 shrink-0">
-                              <PauseCircle className="h-2.5 w-2.5" /> Paused
+                            <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 border border-zinc-700 shrink-0">
+                              <PauseCircle className="h-2.5 w-2.5 text-zinc-400" /> Paused
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-300 border border-emerald-400/25 shrink-0">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-white border border-white/20 shrink-0">
                               Live
                             </span>
                           )}
@@ -322,7 +318,7 @@ export function DashboardOverview({
                     <div className="hidden md:flex items-center gap-1.5 text-[11px] font-mono shrink-0 mr-2">
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
-                          w.is_paused ? "bg-amber-400/75" : "bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.75)]"
+                          w.is_paused ? "bg-zinc-500" : "bg-white shadow-[0_0_8px_rgba(255,255,255,0.75)]"
                         }`}
                       />
                       <span className={w.is_paused ? "text-zinc-500" : "text-zinc-300"}>
@@ -339,7 +335,7 @@ export function DashboardOverview({
                       }}
                       className="h-8 shrink-0 rounded-full bg-[rgba(255,255,255,0.05)] hover:bg-[rgba(255,255,255,0.11)] border border-white/[0.10] hover:border-white/[0.32] text-xs font-mono text-zinc-200 hover:text-white px-3 transition-all cursor-pointer"
                     >
-                      <Activity className="h-3 w-3 mr-1.5 text-emerald-400" /> Stream
+                      <Activity className="h-3 w-3 mr-1.5 text-white" /> Stream
                     </Button>
                   </div>
                 ))}
@@ -377,18 +373,18 @@ export function DashboardOverview({
             <div className="relative mt-5 space-y-2.5 text-xs font-mono">
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute left-[7px] top-4 bottom-4 w-px bg-gradient-to-b from-emerald-400/55 via-white/35 to-zinc-500/40 overflow-hidden"
+                className="pointer-events-none absolute left-[7px] top-4 bottom-4 w-px bg-gradient-to-b from-white/60 via-zinc-400/40 to-zinc-600/30 overflow-hidden"
               >
                 <div className="cadelyt-pipeline-spark h-3 w-full bg-gradient-to-b from-transparent via-white to-transparent" />
               </div>
 
               <div className="flex items-center gap-3">
-                <span className="relative z-10 h-3.5 w-3.5 shrink-0 rounded-full border border-emerald-400/50 bg-[#0b1514] flex items-center justify-center">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.9)]" />
+                <span className="relative z-10 h-3.5 w-3.5 shrink-0 rounded-full border border-white/50 bg-black flex items-center justify-center">
+                  <span className="h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]" />
                 </span>
-                <div className="flex-1 flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[rgba(255,255,255,0.045)] border border-white/[0.09] backdrop-blur-md">
+                <div className="flex-1 flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white/[0.04] border border-white/10 backdrop-blur-md">
                   <span className="text-zinc-400">01 TRANSPORT</span>
-                  <span className="text-emerald-300 font-medium">WSS logsSubscribe</span>
+                  <span className="text-white font-medium">WSS logsSubscribe</span>
                 </div>
               </div>
 

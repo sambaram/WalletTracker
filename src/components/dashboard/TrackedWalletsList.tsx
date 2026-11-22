@@ -117,7 +117,7 @@ export function TrackedWalletsList({
                           {w.label || "Unlabeled"}
                         </span>
                         {isSelected && (
-                          <Badge className="rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 text-[9px] font-mono uppercase py-0 px-2 h-4">
+                          <Badge className="rounded-full bg-white/10 text-white border border-white/20 text-[9px] font-mono uppercase py-0 px-2 h-4">
                             Active Stream
                           </Badge>
                         )}
@@ -133,7 +133,7 @@ export function TrackedWalletsList({
                           aria-label={`Copy address for ${w.label || shortAddress(w.address)}`}
                         >
                           {copiedId === w.id ? (
-                            <Check className="h-3 w-3 text-emerald-400" />
+                            <Check className="h-3 w-3 text-white" />
                           ) : (
                             <Copy className="h-3 w-3" />
                           )}
@@ -173,12 +173,12 @@ export function TrackedWalletsList({
                     <td className="block md:table-cell md:px-4 md:py-3.5 py-1.5">
                       {w.is_paused ? (
                         <span className="inline-flex items-center gap-1.5 text-zinc-400 font-mono text-[11px]">
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-400/75" />
+                          <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
                           Paused
                         </span>
                       ) : w.last_synced_at ? (
                         <span className="inline-flex items-center gap-1.5 text-zinc-200 font-mono text-[11px] tabular-nums">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.75)]" />
+                          <span className="h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.75)]" />
                           Synced{" "}
                           {new Date(w.last_synced_at).toLocaleTimeString([], {
                             hour: "2-digit",
@@ -187,7 +187,7 @@ export function TrackedWalletsList({
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 text-zinc-400 font-mono text-[11px]">
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                          <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
                           Awaiting first sync
                         </span>
                       )}
@@ -207,7 +207,7 @@ export function TrackedWalletsList({
                               : "border-white/[0.11] bg-[rgba(255,255,255,0.04)] text-zinc-200 hover:bg-[rgba(255,255,255,0.10)] hover:border-white/[0.2] hover:text-white",
                           )}
                         >
-                          <Activity className="mr-1 h-3 w-3 text-emerald-400" />
+                          <Activity className="mr-1 h-3 w-3 text-white" />
                           {isSelected ? "Hide Activity" : "Activity"}
                         </Button>
 
@@ -220,7 +220,7 @@ export function TrackedWalletsList({
                         >
                           {w.is_paused ? (
                             <>
-                              <Play className="h-3 w-3 mr-1 text-emerald-400" /> Resume
+                              <Play className="h-3 w-3 mr-1 text-white" /> Resume
                             </>
                           ) : (
                             <>
@@ -233,7 +233,7 @@ export function TrackedWalletsList({
                           size="sm"
                           variant="ghost"
                           onClick={() => onRemoveWallet(w.id)}
-                          className="h-7 rounded-full text-xs font-mono text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 px-2 ml-auto md:ml-0 cursor-pointer"
+                          className="h-7 rounded-full text-xs font-mono text-zinc-500 hover:text-white hover:bg-white/10 px-2 ml-auto md:ml-0 cursor-pointer"
                           title="Remove wallet"
                           aria-label={`Remove wallet ${w.label || shortAddress(w.address)}`}
                         >

@@ -34,7 +34,7 @@ export function ActivityIntelligenceView({
                 <h2 className="text-base sm:text-lg font-bold tracking-tight text-white">
                   Activity Intelligence &amp; Forensics Engine
                 </h2>
-                <Badge className="rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/30 font-mono text-[10px] tracking-wide px-2.5 py-0.5">
+                <Badge className="rounded-full bg-white/10 text-white border border-white/20 font-mono text-[10px] tracking-wide px-2.5 py-0.5">
                   Real-time Enriched
                 </Badge>
               </div>
@@ -53,7 +53,7 @@ export function ActivityIntelligenceView({
               }}
               className="h-9 rounded-full bg-primary text-primary-foreground hover:opacity-95 shadow-[0_10px_28px_-6px_rgba(255,255,255,0.48)] text-xs font-semibold px-4 transition-all active:scale-[0.98] cursor-pointer shrink-0"
             >
-              <Activity className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+              <Activity className="mr-1.5 h-3.5 w-3.5 text-black" />
               Inspect Live Stream
             </Button>
           )}
@@ -61,9 +61,9 @@ export function ActivityIntelligenceView({
 
         {/* Distinct Intelligence Pillar Surface Archetypes */}
         <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4 pt-6 border-t border-white/[0.14]">
-          <div className="cadelyt-stream-glass cadelyt-interactive-card cadelyt-enter cadelyt-delay-1 rounded-2xl p-4 sm:p-5 space-y-2">
-            <div className="flex items-center gap-2 text-[10px] font-mono text-emerald-200/85">
-              <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
+          <div className="cadelyt-prism cadelyt-interactive-card cadelyt-enter cadelyt-delay-1 rounded-2xl p-4 sm:p-5 space-y-2">
+            <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-300">
+              <ShieldCheck className="h-4 w-4 text-white shrink-0" />
               <span className="uppercase tracking-[0.13em]">Observed-Only Isolation</span>
             </div>
             <p className="text-xs text-zinc-200/90 leading-relaxed">

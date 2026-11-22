@@ -162,7 +162,7 @@ export function DashboardSettingsView({
             </div>
             <Badge
               variant="outline"
-              className="rounded-full border-emerald-400/30 bg-emerald-500/12 text-emerald-300 text-[10px] px-2.5"
+              className="rounded-full border-white/20 bg-white/10 text-white text-[10px] px-2.5"
             >
               Verified
             </Badge>
@@ -183,7 +183,7 @@ export function DashboardSettingsView({
                 className="h-7 rounded-full text-xs text-zinc-300 hover:text-white hover:bg-[rgba(255,255,255,0.08)] border border-white/[0.08] px-3 shrink-0 cursor-pointer"
               >
                 {copied ? (
-                  <Check className="h-3 w-3 text-emerald-400 mr-1" />
+                  <Check className="h-3 w-3 text-white mr-1" />
                 ) : (
                   <Copy className="h-3 w-3 mr-1" />
                 )}
@@ -199,7 +199,7 @@ export function DashboardSettingsView({
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold tracking-tight text-white">
-              <Link2 className="h-4 w-4 text-sky-300" />
+              <Link2 className="h-4 w-4 text-white" />
               Telegram Alerts
             </h2>
             <p className="text-xs leading-relaxed text-zinc-400">
@@ -209,9 +209,9 @@ export function DashboardSettingsView({
           {telegramStatus?.isLinked && (
             <Badge
               variant="outline"
-              className="rounded-full border-emerald-400/30 bg-emerald-500/12 px-2.5 text-[10px] text-emerald-300"
+              className="rounded-full border-white/20 bg-white/10 px-2.5 text-[10px] text-white"
             >
-              <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-white" />
               Connected
             </Badge>
           )}
@@ -340,7 +340,7 @@ export function DashboardSettingsView({
                   className="h-8 rounded-full border border-white/[0.08] px-3 text-xs text-zinc-200"
                 >
                   {telegramCopied ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <Check className="h-3.5 w-3.5 text-white" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
@@ -350,7 +350,7 @@ export function DashboardSettingsView({
             )}
 
             {!hasActiveTelegramLink && telegramLink && (
-              <p className="text-xs text-amber-200">
+              <p className="text-xs text-zinc-400">
                 This connection link expired. Generate a fresh link to continue.
               </p>
             )}
@@ -380,8 +380,8 @@ export function DashboardSettingsView({
             <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
               Upstream Protocol
             </span>
-            <span className="text-emerald-300 font-semibold inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
+            <span className="text-white font-semibold inline-flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]" />
               WSS logsSubscribe
             </span>
             <span className="text-[10px] text-zinc-400 block">Mentions filter active</span>
