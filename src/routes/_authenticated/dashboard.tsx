@@ -332,7 +332,7 @@ function Dashboard() {
                   {wallets.length > 1 && (
                     <div className="cadelyt-linear-panel flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-xs font-mono">
                       <span className="text-[11px] uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-2">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
                         Streaming Target
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">

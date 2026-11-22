@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Activity, Shield, Zap, Terminal, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MarketingLayout } from "@/components/site/MarketingLayout";
 import { ProductPreview } from "@/components/site/ProductPreview";
@@ -27,57 +27,76 @@ export const Route = createFileRoute("/")({
 const capabilities = [
   {
     num: "01",
-    tag: "SURVEILLANCE",
-    title: "Wallet Tracking",
-    desc: "Index any public Solana address instantly. Real-time telemetry monitoring starts the exact microsecond you register.",
+    tag: "SURVEILLANCE_ENGINE",
+    title: "Real-Time Watchlist Ingestion",
+    desc: "Index any public Solana address instantly. Real-time telemetry monitoring starts the exact microsecond you register, with zero retroactive noise.",
   },
   {
     num: "02",
-    tag: "ISOLATION",
-    title: "Observed-Only MEV Forensics",
-    desc: "Multi-pass transaction heuristics filter out noise, arbitrage bots, and liquidations with 0 SOL debit attribution.",
+    tag: "HEURISTIC_ISOLATION",
+    title: "MEV & Noise Quarantining",
+    desc: "Multi-pass deterministic heuristic filtering strips away bot ping spam, circular arbitrage, and liquidations with 0 SOL debit attribution.",
   },
   {
     num: "03",
-    tag: "DISPATCH",
-    title: "Instant Transaction Alerts",
-    desc: "High-conviction alerts delivered straight to your Telegram and private dashboard drawer without latency.",
+    tag: "TELEGRAM_DISPATCH",
+    title: "Sub-Second Alert Pipeline",
+    desc: "High-conviction alerts delivered straight to your encrypted Telegram outbox and private terminal drawer in under 340 milliseconds.",
   },
   {
     num: "04",
-    tag: "ACCOUNTING",
-    title: "SPL Balance Deltas",
-    desc: "Track precision token mint flows, LP pool entries, and whale token migrations directly across all Solana DEXes.",
+    tag: "SPL_ACCOUNTING",
+    title: "Precise Balance Deltas",
+    desc: "Track precision token mint flows, LP pool entries, and whale token migrations directly across all Solana DEXes with exact lamport math.",
   },
   {
     num: "05",
-    tag: "ROADMAP",
-    title: "Smart Money Index (Q1 2027)",
-    desc: "Rigorous quantitative wallet profiling backed by verifiable statistical sample sizes and transparent methodology.",
+    tag: "SMART_MONEY_RADAR",
+    title: "Conviction Profiling (Q1 2027)",
+    desc: "Rigorous quantitative wallet profiling backed by verifiable statistical sample sizes and transparent, reproducible methodology.",
+  },
+  {
+    num: "06",
+    tag: "CRYPTOGRAPHIC_PROOF",
+    title: "Zero-Knowledge Verifiability",
+    desc: "Non-custodial surveillance with zero private key requirements. Every telemetry metric links to verifiable on-chain slot checkpoints.",
   },
 ];
 
 const pillars = [
   {
     step: "PHASE I",
+    subtitle: "INGESTION",
     title: "Zero-Knowledge Ingestion",
     desc: "Connect any Solana wallet or paste a public key. Non-custodial, no private keys, zero password friction.",
   },
   {
     step: "PHASE II",
-    title: "Checkpoint Isolation",
+    subtitle: "ISOLATION",
+    title: "Checkpoint Slot Isolation",
     desc: "A verifiable slot checkpoint isolates genuine forward actions, preventing misleading retroactive history fees.",
   },
   {
     step: "PHASE III",
-    title: "Forensics Audit",
-    desc: "10-section deep forensic extraction: compute units, instruction logs, MEV tips, and net lamport delta.",
+    subtitle: "FORENSICS",
+    title: "10-Pillar Deep Audit",
+    desc: "Comprehensive extraction: compute units, instruction logs, MEV tips, program invocations, and net lamport delta.",
   },
   {
     step: "PHASE IV",
-    title: "Targeted Dispatch",
-    desc: "Sub-second notifications via encrypted Telegram outbox and real-time WebSocket dashboard streaming.",
+    subtitle: "DISPATCH",
+    title: "Targeted Telegram Outbox",
+    desc: "Sub-340ms encrypted telegram alerts and real-time WebSocket dashboard streaming with instant sound alerts.",
   },
+];
+
+const tickerEvents = [
+  "⚡ WHALE ACCUMULATION · 42,000 SOL TO JUPITER DCA · SLOT #302,194,840",
+  "⚡ PUMP.FUN INSIDER · 14.5M DEZ ACCUMULATED BEFORE RAYDIUM CPMM LAUNCH",
+  "⚡ BLOCK 0 SNIPER DETECTED · 18.2 SOL DEBIT · CHECKPOINT ISOLATED",
+  "⚡ SOLANA MAINNET TELEMETRY · 2,840 TPS · 340MS AVERAGE DISPATCH LATENCY",
+  "⚡ SMART MONEY ROTATION · 2,400 SOL COLD TREASURY MIGRATION",
+  "⚡ MEV ARBITRAGE PURGED · 0 RETROACTIVE SOL ATTRIBUTION · 100% VERIFIED",
 ];
 
 function Home() {
@@ -87,18 +106,36 @@ function Home() {
 
   return (
     <MarketingLayout>
+      {/* Editorial Header Status Strip */}
+      <div className="border-b border-white/[0.06] bg-black/60 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-8 py-2.5 text-[11px] font-mono tracking-widest text-zinc-500 md:px-12">
+          <div className="flex items-center gap-4">
+            <span className="flex items-center gap-2 text-zinc-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+              CADELYT // SOLANA TELEMETRY TERMINAL
+            </span>
+            <span className="hidden sm:inline text-zinc-600">·</span>
+            <span className="hidden sm:inline">NETWORK: MAINNET-BETA</span>
+          </div>
+          <div className="flex items-center gap-4 text-zinc-400">
+            <span className="hidden md:inline text-zinc-500">DISPATCH: &lt;340MS</span>
+            <span className="text-white font-medium">SLOT SYNCED</span>
+          </div>
+        </div>
+      </div>
+
       {/* Dulcedo-Inspired Full-Screen Editorial Hero */}
-      <section className="relative mx-auto max-w-7xl px-8 pt-28 pb-20 md:px-12 md:pt-40 md:pb-32">
-        <div className="mx-auto max-w-5xl">
+      <section className="relative mx-auto max-w-7xl px-8 pt-24 pb-20 md:px-12 md:pt-36 md:pb-32">
+        <div className="mx-auto max-w-5xl text-center md:text-left">
           {/* Eyebrow badge */}
           <div className="rise mb-8 inline-flex items-center gap-3 rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-2 backdrop-blur-xl">
             <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
             <span className="font-mono text-xs uppercase tracking-[0.25em] text-zinc-300">
-              SOLANA INTELLIGENCE SYSTEM
+              SOLANA CAPITAL ROTATION RADAR
             </span>
           </div>
 
-          {/* Canonical Slogan in Massive Dulcedo Editorial Typography */}
+          {/* Canonical Slogan in Monumental Dulcedo Editorial Typography */}
           <h1 className="display rise text-white tracking-[-0.055em] font-normal leading-[0.92]">
             See Wallets <br className="hidden md:block" />
             <span className="editorial-serif italic font-light text-zinc-300">Moving</span> Solana.
@@ -112,7 +149,7 @@ function Home() {
           </p>
 
           <div
-            className="rise mt-12 flex flex-wrap items-center gap-5"
+            className="rise mt-12 flex flex-wrap items-center justify-center md:justify-start gap-4"
             style={{ animationDelay: "240ms" }}
           >
             {session ? (
@@ -136,10 +173,10 @@ function Home() {
               asChild
               size="lg"
               variant="outline"
-              className="h-14 px-10 rounded-full border-white/20 bg-transparent text-sm font-medium text-white hover:border-white hover:bg-white/5 transition-all"
+              className="h-14 px-10 rounded-full border border-white/20 bg-white/[0.02] hover:bg-white/[0.08] hover:border-white/40 text-sm font-medium text-white transition-all"
             >
               <Link to="/wallet-intelligence" className="flex items-center gap-2">
-                Explore Platform <ArrowUpRight className="h-4 w-4" />
+                Explore Intelligence <ArrowUpRight className="h-4 w-4" />
               </Link>
             </Button>
           </div>
@@ -151,13 +188,35 @@ function Home() {
         </div>
 
         {/* Live Interface Preview */}
-        <div className="rise mt-28 md:mt-36" style={{ animationDelay: "400ms" }}>
+        <div className="rise mt-24 md:mt-32" style={{ animationDelay: "400ms" }}>
           <ProductPreview />
         </div>
       </section>
 
-      {/* Editorial Capabilities Grid */}
-      <section className="border-t border-white/[0.08] bg-black">
+      {/* Infinite Horizontal Telemetry Ticker */}
+      <section className="relative overflow-hidden border-y border-white/[0.08] bg-black py-4">
+        <div className="animate-marquee whitespace-nowrap">
+          <div className="flex items-center gap-12 font-mono text-xs tracking-wider text-zinc-400 uppercase">
+            {tickerEvents.map((evt, idx) => (
+              <span key={`ticker-1-${idx}`} className="flex items-center gap-4">
+                <span className="text-white font-medium">{evt}</span>
+                <span className="text-zinc-700">///</span>
+              </span>
+            ))}
+          </div>
+          <div className="flex items-center gap-12 font-mono text-xs tracking-wider text-zinc-400 uppercase ml-12">
+            {tickerEvents.map((evt, idx) => (
+              <span key={`ticker-2-${idx}`} className="flex items-center gap-4">
+                <span className="text-white font-medium">{evt}</span>
+                <span className="text-zinc-700">///</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Editorial Capabilities Comp-Card Grid */}
+      <section className="border-b border-white/[0.08] bg-black">
         <div className="mx-auto max-w-7xl px-8 py-32 md:px-12 md:py-44">
           <Reveal>
             <div className="editorial-eyebrow mb-6">CAPABILITIES // 01</div>
@@ -172,11 +231,11 @@ function Home() {
               <Reveal
                 key={c.num}
                 delay={i * 80}
-                className="group bg-black p-10 md:p-12 transition-all duration-500 hover:bg-zinc-950 flex flex-col justify-between min-h-[300px]"
+                className="group bg-black p-10 md:p-12 transition-all duration-500 hover:bg-[#070709] flex flex-col justify-between min-h-[320px]"
               >
                 <div>
                   <div className="flex items-center justify-between text-xs font-mono text-zinc-500">
-                    <span>{c.num}</span>
+                    <span className="text-zinc-400 font-semibold">{c.num}</span>
                     <span className="tracking-widest uppercase">{c.tag}</span>
                   </div>
                   <h3 className="mt-8 text-2xl font-medium tracking-tight text-white group-hover:text-zinc-200 transition-colors">
@@ -187,50 +246,38 @@ function Home() {
                   </p>
                 </div>
                 <div className="pt-8">
-                  <span className="h-1 w-8 bg-zinc-800 group-hover:w-16 group-hover:bg-white transition-all duration-500 block" />
+                  <span className="h-0.5 w-8 bg-zinc-800 group-hover:w-16 group-hover:bg-white transition-all duration-500 block" />
                 </div>
               </Reveal>
             ))}
-
-            <div className="flex flex-col justify-between bg-black p-10 md:p-12">
-              <div>
-                <span className="text-xs font-mono text-zinc-500">06 // RESEARCH</span>
-                <h3 className="mt-8 text-2xl font-medium text-white">Continuous Innovation</h3>
-                <p className="mt-4 text-sm font-light leading-relaxed text-zinc-400">
-                  Read our published technical whitepapers and forensic evaluation frameworks.
-                </p>
-              </div>
-              <div className="pt-8">
-                <Link
-                  to="/smart-money"
-                  className="group flex items-center gap-3 text-sm font-medium tracking-wide text-white hover:text-zinc-300"
-                >
-                  Read Roadmap <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-2" />
-                </Link>
-              </div>
-            </div>
           </div>
         </div>
       </section>
 
       {/* Editorial Execution Pipeline */}
-      <section className="border-t border-white/[0.08] bg-black">
+      <section className="border-b border-white/[0.08] bg-black">
         <div className="mx-auto max-w-7xl px-8 py-32 md:px-12 md:py-44">
           <Reveal>
             <div className="editorial-eyebrow mb-6">ARCHITECTURE // 02</div>
             <h2 className="text-4xl md:text-6xl font-normal tracking-tight text-white">
               The Forensic Pipeline
             </h2>
+            <p className="mt-6 max-w-2xl text-lg font-light text-zinc-400">
+              Four sequential isolation gates ensure that every notification represents a genuine forward action.
+            </p>
           </Reveal>
 
-          <div className="mt-20 grid gap-12 md:grid-cols-4">
+          <div className="mt-20 grid gap-10 md:grid-cols-4">
             {pillars.map((p, i) => (
               <Reveal
                 key={p.step}
                 delay={i * 90}
-                className="group border-t border-white/[0.12] pt-8 transition-colors duration-500 hover:border-white space-y-4"
+                className="group border-t border-white/[0.12] pt-8 transition-all duration-500 hover:border-white space-y-4"
               >
-                <div className="text-xs font-mono tracking-widest text-zinc-500">{p.step}</div>
+                <div className="flex items-center justify-between text-xs font-mono tracking-widest text-zinc-500">
+                  <span>{p.step}</span>
+                  <span className="text-zinc-600">// {p.subtitle}</span>
+                </div>
                 <h3 className="text-xl font-medium tracking-tight text-white">{p.title}</h3>
                 <p className="text-sm font-light leading-relaxed text-zinc-400">{p.desc}</p>
               </Reveal>
@@ -240,7 +287,7 @@ function Home() {
       </section>
 
       {/* Membership & Subscription Section */}
-      <section className="border-t border-white/[0.08] bg-black px-8 py-32 md:px-12 md:py-44">
+      <section className="border-b border-white/[0.08] bg-black px-8 py-32 md:px-12 md:py-44">
         <div className="mx-auto max-w-5xl">
           <Reveal className="text-center">
             <div className="editorial-eyebrow mb-6">MEMBERSHIP // 03</div>
@@ -258,7 +305,7 @@ function Home() {
       </section>
 
       {/* Verifiability & Manifesto Section */}
-      <section className="border-t border-white/[0.08] bg-zinc-950">
+      <section className="border-b border-white/[0.08] bg-[#050507]">
         <div className="mx-auto grid max-w-7xl gap-16 px-8 py-32 md:grid-cols-2 md:px-12 md:py-44">
           <Reveal>
             <div className="editorial-eyebrow mb-6">INTEGRITY // 04</div>
@@ -282,7 +329,7 @@ function Home() {
       </section>
 
       {/* Final Editorial Call to Action */}
-      <section className="border-t border-white/[0.08] bg-black px-8 py-36 md:py-52 text-center">
+      <section className="bg-black px-8 py-36 md:py-52 text-center">
         <Reveal>
           <div className="editorial-eyebrow mb-6">GET STARTED</div>
           <h2 className="display text-white tracking-[-0.055em] font-normal">

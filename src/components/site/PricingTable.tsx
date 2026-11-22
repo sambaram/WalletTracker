@@ -127,23 +127,23 @@ export function PricingTable() {
           <div
             key={plan.id}
             className={cn(
-              "lift flex flex-col justify-between rounded-2xl border p-6 transition-all duration-200",
+              "flex flex-col justify-between rounded-3xl border p-8 transition-all duration-500",
               isFeatured
-                ? "border-white/25 bg-card text-card-foreground"
-                : "border-white/[0.08] bg-background text-foreground hover:border-white/25",
-              plan.disabled && "opacity-80",
+                ? "border-white/30 bg-zinc-950/80 shadow-[0_20px_50px_-15px_rgba(255,255,255,0.06)]"
+                : "border-white/[0.08] bg-black hover:border-white/20 hover:bg-[#070709]",
+              plan.disabled && "opacity-60",
             )}
           >
             <div>
               <div className="flex items-center justify-between">
-                <h3 className="text-xl font-semibold tracking-tight">{plan.name}</h3>
+                <h3 className="text-xl font-medium tracking-tight text-white">{plan.name}</h3>
                 {proBadge && (
                   <span
                     className={cn(
-                      "rounded-full px-2.5 py-0.5 text-xs font-medium",
+                      "rounded-full px-3 py-1 text-[11px] font-mono tracking-wider uppercase",
                       isFeatured || (isProPlan && isActivePro)
-                        ? "bg-primary/10 text-primary"
-                        : "bg-muted text-muted-foreground",
+                        ? "bg-white text-black font-semibold"
+                        : "border border-white/10 text-zinc-400 bg-white/[0.02]",
                     )}
                   >
                     {proBadge}
@@ -151,67 +151,77 @@ export function PricingTable() {
                 )}
               </div>
 
-              <div className="mt-5 flex items-baseline gap-1">
-                <span className="tabular text-4xl font-bold tracking-tight">{plan.price}</span>
+              <div className="mt-6 flex items-baseline gap-1.5">
+                <span className="tabular text-4xl font-normal tracking-tight text-white">{plan.price}</span>
                 {plan.period && (
-                  <span className="text-sm text-muted-foreground">{plan.period}</span>
+                  <span className="text-xs font-mono text-zinc-500">{plan.period}</span>
                 )}
               </div>
 
-              <ul className="mt-6 space-y-3 text-sm text-muted-foreground">
+              <ul className="mt-8 space-y-3.5 text-sm font-light text-zinc-400">
                 {plan.features.map((f) => (
-                  <li key={f} className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                    <span className="text-foreground/90">{f}</span>
+                  <li key={f} className="flex items-start gap-3">
+                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+                    <span className="text-zinc-300">{f}</span>
                   </li>
                 ))}
               </ul>
             </div>
 
-            <div className="mt-8">
+            <div className="mt-10">
               {isProPlan && !isActivePro ? (
                 planStatusLoading ? (
-                  <Button variant="default" disabled className="w-full">
+                  <Button variant="default" disabled className="w-full h-12 rounded-full font-medium">
                     Checking plan...
                   </Button>
                 ) : session ? (
-                  <Button asChild variant="default" className="w-full shadow-sm">
+                  <Button asChild variant="default" className="w-full h-12 rounded-full bg-white text-black hover:bg-zinc-200 font-semibold shadow-md press">
                     <a href="#billing-checkout" onClick={focusBillingCheckout}>
                       Upgrade to Pro Pilot
                     </a>
                   </Button>
                 ) : (
-                  <Button asChild variant="default" className="w-full shadow-sm">
+                  <Button asChild variant="default" className="w-full h-12 rounded-full bg-white text-black hover:bg-zinc-200 font-semibold shadow-md press">
                     <Link to="/auth" search={{ mode: "signup" }}>
                       Sign in to upgrade
                     </Link>
                   </Button>
                 )
               ) : isProPlan && isActivePro ? (
-                <Button asChild variant="secondary" className="w-full shadow-sm">
+                <Button asChild variant="secondary" className="w-full h-12 rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 press">
                   <Link to="/dashboard">{proCta}</Link>
                 </Button>
               ) : plan.disabled ? (
-                <Button variant="outline" disabled className="w-full cursor-not-allowed opacity-60">
+                <Button variant="outline" disabled className="w-full h-12 rounded-full border-white/10 text-zinc-600 cursor-not-allowed">
                   {plan.cta}
                 </Button>
               ) : plan.ctaLink.startsWith("mailto:") ? (
-                <Button asChild variant={plan.ctaVariant || "outline"} className="w-full">
+                <Button asChild variant="outline" className="w-full h-12 rounded-full border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white press">
                   <a href={plan.ctaLink}>{plan.cta}</a>
                 </Button>
               ) : plan.ctaLink.startsWith("/dashboard") ? (
                 <Button
                   asChild
-                  variant={isFeatured ? "default" : plan.ctaVariant || "outline"}
-                  className={cn("w-full", isFeatured && "shadow-sm")}
+                  variant={isFeatured ? "default" : "outline"}
+                  className={cn(
+                    "w-full h-12 rounded-full press",
+                    isFeatured
+                      ? "bg-white text-black hover:bg-zinc-200 font-semibold"
+                      : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
+                  )}
                 >
                   <Link to="/dashboard">{plan.cta}</Link>
                 </Button>
               ) : (
                 <Button
                   asChild
-                  variant={isFeatured ? "default" : plan.ctaVariant || "outline"}
-                  className={cn("w-full", isFeatured && "shadow-sm")}
+                  variant={isFeatured ? "default" : "outline"}
+                  className={cn(
+                    "w-full h-12 rounded-full press",
+                    isFeatured
+                      ? "bg-white text-black hover:bg-zinc-200 font-semibold"
+                      : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
+                  )}
                 >
                   <Link to="/auth" search={{ mode: "signup" }}>
                     {plan.cta}
