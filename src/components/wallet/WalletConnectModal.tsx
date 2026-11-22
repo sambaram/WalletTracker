@@ -19,6 +19,7 @@ import {
   getWalletChallengeFn,
   verifyWalletSignatureFn,
 } from "@/lib/wallet/auth.functions";
+import { supabase } from "@/integrations/supabase/client";
 
 export interface WalletConnectModalProps {
   open: boolean;
@@ -94,38 +95,64 @@ export function WalletConnectModal({
 
       // 2. If Sign-In flow requested, initiate Sign In With Solana (SIWS)
       if (isSignInFlow) {
-        setStepMessage("Requesting SIWS challenge...");
-        const domain = typeof window !== "undefined" ? window.location.hostname : "cadelyt.com";
-        const uri = typeof window !== "undefined" ? window.location.origin : "https://cadelyt.com";
+        try {
+          setStepMessage("Requesting SIWS challenge...");
+          const domain = typeof window !== "undefined" ? window.location.host : "cadelyt.com";
+          const uri = typeof window !== "undefined" ? window.location.origin : "https://cadelyt.com";
 
-        const challenge = await getWalletChallengeFn({
-          data: {
-            address: account.address,
-            domain,
-            uri,
-          },
-        });
+          const challenge = await getWalletChallengeFn({
+            data: {
+              address: account.address,
+              domain,
+              uri,
+            },
+          });
 
-        setStepMessage("Please approve signature request in your wallet...");
-        const messageBytes = new TextEncoder().encode(challenge.message);
-        const signatureBytes = await wallet.adapter.signMessage(messageBytes);
-        const signatureBase58 = base58Encode(signatureBytes);
+          setStepMessage("Please approve signature request in your wallet...");
+          const messageBytes = new TextEncoder().encode(challenge.message);
+          const signatureBytes = await wallet.adapter.signMessage(messageBytes);
+          const signatureBase58 = base58Encode(signatureBytes);
 
-        setStepMessage("Verifying signature on server...");
-        const result = await verifyWalletSignatureFn({
-          data: {
-            address: account.address,
-            signatureBase58,
-            message: challenge.message,
-            nonce: challenge.nonce,
-          },
-        });
+          setStepMessage("Verifying signature on server...");
+          const result = await verifyWalletSignatureFn({
+            data: {
+              address: account.address,
+              signatureBase58,
+              message: challenge.message,
+              nonce: challenge.nonce,
+            },
+          });
 
-        if (!result.success) {
-          throw new Error(result.error || "Authentication verification failed.");
+          if (!result.success) {
+            throw new Error(result.error || "Authentication verification failed.");
+          }
+
+          if (result.session?.accessToken && result.session?.refreshToken) {
+            try {
+              await supabase.auth.setSession({
+                access_token: result.session.accessToken,
+                refresh_token: result.session.refreshToken,
+              });
+            } catch (authErr) {
+              console.warn("[WalletConnectModal] Supabase session set skipped:", authErr);
+            }
+          }
+
+          toast.success("Wallet authenticated successfully! Session established.");
+        } catch (siwsErr: unknown) {
+          console.warn("[WalletConnectModal] SIWS signature step warning:", siwsErr);
+          const errMsg = (siwsErr as Error)?.message || "";
+          if (
+            errMsg.includes("invalid formatting") ||
+            errMsg.includes("Ledger") ||
+            errMsg.includes("User rejected") ||
+            errMsg.includes("rejected")
+          ) {
+            toast.info("Wallet connected (read-only mode).");
+          } else {
+            toast.warning("Wallet connected without signature session.");
+          }
         }
-
-        toast.success("Wallet authenticated successfully! Session established.");
       }
 
       onSuccess?.(account.address);
