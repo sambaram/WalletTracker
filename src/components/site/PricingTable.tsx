@@ -1,7 +1,11 @@
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useSession } from "@/hooks/use-session";
+import { getUserEntitlement } from "@/lib/billing.functions";
 
 export interface PlanItem {
   id: string;
@@ -87,79 +91,137 @@ export const PRICING_PLANS: PlanItem[] = [
 ];
 
 export function PricingTable() {
+  const { session, loading: sessionLoading } = useSession();
+  const getEntitlement = useServerFn(getUserEntitlement);
+  const entitlementQuery = useQuery({
+    queryKey: ["user-entitlement"],
+    queryFn: async () => await getEntitlement(),
+    enabled: Boolean(session),
+    retry: false,
+  });
+  const isActivePro = Boolean(
+    entitlementQuery.data?.ok && entitlementQuery.data.entitlement?.isActivePro,
+  );
+  const planStatusLoading = sessionLoading || (Boolean(session) && entitlementQuery.isLoading);
+
+  function focusBillingCheckout(event: React.MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    const card = document.getElementById("billing-checkout");
+    if (!card) {
+      window.location.hash = "billing-checkout";
+      return;
+    }
+    window.history.replaceState(null, "", "#billing-checkout");
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.focus({ preventScroll: true });
+  }
+
   return (
     <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
       {PRICING_PLANS.map((plan) => {
         const isFeatured = plan.popular;
+        const isProPlan = plan.id === "pro";
+        const proBadge = isProPlan && isActivePro ? "Current Plan (Active)" : plan.badge;
+        const proCta = isProPlan && isActivePro ? "Manage billing" : plan.cta;
         return (
           <div
             key={plan.id}
             className={cn(
-              "lift flex flex-col justify-between rounded-2xl border p-6 transition-all duration-200",
+              "flex flex-col justify-between rounded-3xl border p-8 transition-all duration-500",
               isFeatured
-                ? "border-white/25 bg-card text-card-foreground"
-                : "border-white/[0.08] bg-background text-foreground hover:border-white/25",
-              plan.disabled && "opacity-80",
+                ? "border-white/30 bg-zinc-950/80 shadow-[0_20px_50px_-15px_rgba(255,255,255,0.06)]"
+                : "border-white/[0.08] bg-black hover:border-white/20 hover:bg-[#070709]",
+              plan.disabled && "opacity-60",
             )}
           >
             <div>
               <div className="flex items-center justify-between">
-                <h3 className="text-xl font-semibold tracking-tight">{plan.name}</h3>
-                {plan.badge && (
+                <h3 className="text-xl font-medium tracking-tight text-white">{plan.name}</h3>
+                {proBadge && (
                   <span
                     className={cn(
-                      "rounded-full px-2.5 py-0.5 text-xs font-medium",
-                      isFeatured
-                        ? "bg-primary/10 text-primary"
-                        : "bg-muted text-muted-foreground",
+                      "rounded-full px-3 py-1 text-[11px] font-sans tracking-wider uppercase",
+                      isFeatured || (isProPlan && isActivePro)
+                        ? "bg-white text-black font-semibold"
+                        : "border border-white/10 text-zinc-400 bg-white/[0.02]",
                     )}
                   >
-                    {plan.badge}
+                    {proBadge}
                   </span>
                 )}
               </div>
 
-              <div className="mt-5 flex items-baseline gap-1">
-                <span className="tabular text-4xl font-bold tracking-tight">{plan.price}</span>
+              <div className="mt-6 flex items-baseline gap-1.5">
+                <span className="tabular text-4xl font-normal tracking-tight text-white">{plan.price}</span>
                 {plan.period && (
-                  <span className="text-sm text-muted-foreground">{plan.period}</span>
+                  <span className="text-xs font-sans text-zinc-500">{plan.period}</span>
                 )}
               </div>
 
-              <ul className="mt-6 space-y-3 text-sm text-muted-foreground">
+              <ul className="mt-8 space-y-3.5 text-sm font-light text-zinc-400">
                 {plan.features.map((f) => (
-                  <li key={f} className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                    <span className="text-foreground/90">{f}</span>
+                  <li key={f} className="flex items-start gap-3">
+                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+                    <span className="text-zinc-300">{f}</span>
                   </li>
                 ))}
               </ul>
             </div>
 
-            <div className="mt-8">
-              {plan.disabled ? (
-                <Button variant="outline" disabled className="w-full cursor-not-allowed opacity-60">
+            <div className="mt-10">
+              {isProPlan && !isActivePro ? (
+                planStatusLoading ? (
+                  <Button variant="default" disabled className="w-full h-12 rounded-full font-medium">
+                    Checking plan...
+                  </Button>
+                ) : session ? (
+                  <Button asChild variant="default" className="w-full h-12 rounded-full bg-white text-black hover:bg-zinc-200 font-semibold shadow-md press">
+                    <a href="#billing-checkout" onClick={focusBillingCheckout}>
+                      Upgrade to Pro Pilot
+                    </a>
+                  </Button>
+                ) : (
+                  <Button asChild variant="default" className="w-full h-12 rounded-full bg-white text-black hover:bg-zinc-200 font-semibold shadow-md press">
+                    <Link to="/auth" search={{ mode: "signup" }}>
+                      Sign in to upgrade
+                    </Link>
+                  </Button>
+                )
+              ) : isProPlan && isActivePro ? (
+                <Button asChild variant="secondary" className="w-full h-12 rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 press">
+                  <Link to="/dashboard">{proCta}</Link>
+                </Button>
+              ) : plan.disabled ? (
+                <Button variant="outline" disabled className="w-full h-12 rounded-full border-white/10 text-zinc-600 cursor-not-allowed">
                   {plan.cta}
                 </Button>
               ) : plan.ctaLink.startsWith("mailto:") ? (
-                <Button asChild variant={plan.ctaVariant || "outline"} className="w-full">
+                <Button asChild variant="outline" className="w-full h-12 rounded-full border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white press">
                   <a href={plan.ctaLink}>{plan.cta}</a>
                 </Button>
               ) : plan.ctaLink.startsWith("/dashboard") ? (
                 <Button
                   asChild
-                  variant={isFeatured ? "default" : (plan.ctaVariant || "outline")}
-                  className={cn("w-full", isFeatured && "shadow-sm")}
+                  variant={isFeatured ? "default" : "outline"}
+                  className={cn(
+                    "w-full h-12 rounded-full press",
+                    isFeatured
+                      ? "bg-white text-black hover:bg-zinc-200 font-semibold"
+                      : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
+                  )}
                 >
-                  <Link to="/dashboard">
-                    {plan.cta}
-                  </Link>
+                  <Link to="/dashboard">{plan.cta}</Link>
                 </Button>
               ) : (
                 <Button
                   asChild
-                  variant={isFeatured ? "default" : (plan.ctaVariant || "outline")}
-                  className={cn("w-full", isFeatured && "shadow-sm")}
+                  variant={isFeatured ? "default" : "outline"}
+                  className={cn(
+                    "w-full h-12 rounded-full press",
+                    isFeatured
+                      ? "bg-white text-black hover:bg-zinc-200 font-semibold"
+                      : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
+                  )}
                 >
                   <Link to="/auth" search={{ mode: "signup" }}>
                     {plan.cta}

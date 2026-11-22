@@ -9,11 +9,31 @@
  */
 
 import { base58Decode, isValidSolanaAddress } from "../solana";
-import { base58Encode } from "./crypto";
+import { getAvailableWallets } from "./standard";
 import type { WalletProvider } from "./types";
 
 /** Solana System Program ID in base58: 11111111111111111111111111111111 (32 zero bytes) */
 export const SYSTEM_PROGRAM_ID_BASE58 = "11111111111111111111111111111111";
+
+/** Public mainnet endpoint used only to obtain a recent blockhash before wallet approval. */
+export const SOLANA_MAINNET_RPC_URL = "https://api.mainnet-beta.solana.com";
+
+const RPC_TIMEOUT_MS = 10_000;
+
+export interface PaymentInvoice {
+  id: string;
+  amount_lamports: string;
+  recipient_address: string;
+  network: string;
+}
+
+export interface PayInvoiceWithWalletInput {
+  invoice: PaymentInvoice;
+  wallet: WalletProvider;
+  fetchImpl?: typeof fetch;
+  rpcUrl?: string;
+  onSubmitted?: (signature: string) => void;
+}
 
 /** Encodes an integer as a Solana compact-u16 byte sequence */
 export function encodeCompactU16(val: number): Uint8Array {
@@ -59,7 +79,9 @@ export interface SolTransferTransactionParams {
  * Builds a raw binary Solana wire transaction for a native SOL transfer (`SystemProgram.transfer`).
  * Follows the Solana Message and Transaction binary wire specification.
  */
-export function buildNativeSolTransferTransaction(params: SolTransferTransactionParams): Uint8Array {
+export function buildNativeSolTransferTransaction(
+  params: SolTransferTransactionParams,
+): Uint8Array {
   const { fromPubkey, toPubkey, lamports, recentBlockhash } = params;
 
   if (!isValidSolanaAddress(fromPubkey)) {
@@ -80,7 +102,8 @@ export function buildNativeSolTransferTransaction(params: SolTransferTransaction
 
   if (!fromBytes || fromBytes.length !== 32) throw new Error("Invalid fromPubkey bytes");
   if (!toBytes || toBytes.length !== 32) throw new Error("Invalid toPubkey bytes");
-  if (!blockhashBytes || blockhashBytes.length !== 32) throw new Error("Invalid recentBlockhash bytes");
+  if (!blockhashBytes || blockhashBytes.length !== 32)
+    throw new Error("Invalid recentBlockhash bytes");
 
   // 1. Instruction Data: u32 type (2 = SystemProgram Transfer) + u64 lamports
   const instructionType = u32ToLeBytes(2);
@@ -98,7 +121,11 @@ export function buildNativeSolTransferTransaction(params: SolTransferTransaction
   const accountIndicesLength = encodeCompactU16(accountIndices.length);
 
   const compiledInstruction = new Uint8Array(
-    1 + accountIndicesLength.length + accountIndices.length + instructionDataLength.length + instructionData.length,
+    1 +
+      accountIndicesLength.length +
+      accountIndices.length +
+      instructionDataLength.length +
+      instructionData.length,
   );
   let offset = 0;
   compiledInstruction[offset++] = 2; // program_id_index in account keys table
@@ -151,7 +178,9 @@ export function buildNativeSolTransferTransaction(params: SolTransferTransaction
   const numSignatures = encodeCompactU16(1);
   const placeholderSignature = new Uint8Array(64);
 
-  const txBytes = new Uint8Array(numSignatures.length + placeholderSignature.length + message.length);
+  const txBytes = new Uint8Array(
+    numSignatures.length + placeholderSignature.length + message.length,
+  );
   let txOffset = 0;
   txBytes.set(numSignatures, txOffset);
   txOffset += numSignatures.length;
@@ -180,6 +209,9 @@ export async function signAndSubmitSolPayment(input: ExecuteCheckoutInput): Prom
   if (!account) {
     throw new Error("Wallet is not connected.");
   }
+  if (!wallet.isConnected()) {
+    throw new Error("Wallet is not connected.");
+  }
 
   const lamports = typeof amountLamports === "bigint" ? amountLamports : BigInt(amountLamports);
 
@@ -192,8 +224,211 @@ export async function signAndSubmitSolPayment(input: ExecuteCheckoutInput): Prom
 
   if (typeof wallet.signAndSendTransaction === "function") {
     const res = await wallet.signAndSendTransaction(rawTx);
+    if (!res.signature?.trim()) {
+      throw new Error("Wallet did not return a transaction signature.");
+    }
     return res.signature;
   }
 
   throw new Error("Connected wallet does not support signAndSendTransaction.");
+}
+
+function getConfiguredRpcUrl(): string {
+  const configured = import.meta.env["VITE_SOLANA_RPC_URL"] as string | undefined;
+  return configured?.trim() || SOLANA_MAINNET_RPC_URL;
+}
+
+async function requestSolanaRpc<T>(
+  method: string,
+  params: unknown[],
+  rpcUrl: string,
+  fetchImpl?: typeof fetch,
+): Promise<T> {
+  const rpcFetch = fetchImpl ?? globalThis.fetch?.bind(globalThis);
+  if (typeof rpcFetch !== "function") {
+    throw new Error("Solana RPC is unavailable. Please use the external wallet flow.");
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), RPC_TIMEOUT_MS);
+
+  try {
+    const response = await rpcFetch(rpcUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method,
+        params,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      throw new Error(`Solana RPC returned HTTP ${response.status}.`);
+    }
+
+    return (await response.json()) as T;
+  } catch (error) {
+    if ((error as Error)?.name === "AbortError") {
+      throw new Error("Solana RPC timed out. Please retry or use the external wallet flow.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Fetches a recent mainnet blockhash. Checkout must fail closed when the RPC is
+ * unavailable or returns malformed data because a stale blockhash cannot be signed safely.
+ */
+export async function fetchRecentBlockhash(
+  rpcUrl: string = getConfiguredRpcUrl(),
+  fetchImpl?: typeof fetch,
+): Promise<string> {
+  const payload = await requestSolanaRpc<{
+    error?: { message?: unknown };
+    result?: { value?: { blockhash?: unknown } };
+  }>("getLatestBlockhash", [{ commitment: "confirmed" }], rpcUrl, fetchImpl);
+  const blockhash = payload.result?.value?.blockhash;
+  const decoded = typeof blockhash === "string" ? base58Decode(blockhash) : null;
+
+  if (typeof blockhash !== "string" || !decoded || decoded.length !== 32) {
+    throw new Error(
+      payload.error?.message
+        ? "Solana RPC rejected the blockhash request."
+        : "Solana RPC returned an invalid blockhash.",
+    );
+  }
+
+  return blockhash;
+}
+
+/** Waits for on-chain confirmation before the server-side verifier is invoked. */
+export async function waitForTransactionConfirmation(
+  signature: string,
+  rpcUrl: string = getConfiguredRpcUrl(),
+  fetchImpl?: typeof fetch,
+  timeoutMs = 30_000,
+  pollIntervalMs = 1_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() <= deadline) {
+    const payload = await requestSolanaRpc<{
+      error?: { message?: unknown };
+      result?: {
+        value?: Array<{
+          err?: unknown;
+          confirmationStatus?: "processed" | "confirmed" | "finalized";
+        } | null>;
+      };
+    }>(
+      "getSignatureStatuses",
+      [[signature], { searchTransactionHistory: false }],
+      rpcUrl,
+      fetchImpl,
+    );
+
+    if (payload.error?.message) {
+      throw new Error("Solana RPC rejected the transaction confirmation request.");
+    }
+    if (!Array.isArray(payload.result?.value)) {
+      throw new Error("Solana RPC returned an invalid transaction status.");
+    }
+
+    const status = payload.result.value[0];
+    if (status?.err) {
+      throw new Error("The transaction failed on-chain.");
+    }
+    if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") {
+      return;
+    }
+
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(pollIntervalMs, remaining)));
+  }
+
+  throw new Error("Transaction confirmation timed out. Please retry verification.");
+}
+
+function rawWalletLooksConnected(walletName: string): boolean {
+  if (typeof window === "undefined") return false;
+
+  const name = walletName.toLowerCase();
+  const raw = name.includes("phantom")
+    ? window.phantom?.solana || window.solana
+    : name.includes("solflare")
+      ? window.solflare
+      : name.includes("backpack")
+        ? window.backpack
+        : null;
+
+  return raw?.["isConnected"] === true;
+}
+
+/**
+ * Resolves a wallet that the user already connected in the header or sign-in modal.
+ * The adapter is hydrated through connect() so the billing flow uses the current account.
+ */
+export async function getConnectedWallet(): Promise<WalletProvider | null> {
+  if (typeof window === "undefined") return null;
+
+  for (const wallet of getAvailableWallets()) {
+    if (!rawWalletLooksConnected(wallet.name)) continue;
+
+    if (wallet.adapter.account && wallet.adapter.isConnected()) {
+      return wallet.adapter;
+    }
+
+    try {
+      await wallet.adapter.connect();
+      if (wallet.adapter.account && wallet.adapter.isConnected()) {
+        return wallet.adapter;
+      }
+    } catch {
+      // A provider can report connected while refusing account access. Try the next one.
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Executes the complete client half of checkout using only server-issued invoice fields.
+ */
+export async function payInvoiceWithWallet(input: PayInvoiceWithWalletInput): Promise<string> {
+  const { invoice, wallet, fetchImpl, rpcUrl, onSubmitted } = input;
+
+  if (invoice.network !== "mainnet-beta") {
+    throw new Error(`Unsupported payment network: ${invoice.network}.`);
+  }
+  if (!isValidSolanaAddress(invoice.recipient_address)) {
+    throw new Error("The server issued an invalid invoice recipient.");
+  }
+
+  let lamports: bigint;
+  try {
+    lamports = BigInt(invoice.amount_lamports);
+  } catch {
+    throw new Error("The server issued an invalid invoice amount.");
+  }
+  if (lamports <= 0n) {
+    throw new Error("The server issued an invalid invoice amount.");
+  }
+
+  const recentBlockhash = await fetchRecentBlockhash(rpcUrl, fetchImpl);
+  const signature = await signAndSubmitSolPayment({
+    wallet,
+    invoiceId: invoice.id,
+    recipientAddress: invoice.recipient_address,
+    amountLamports: lamports,
+    recentBlockhash,
+  });
+  onSubmitted?.(signature);
+  await waitForTransactionConfirmation(signature, rpcUrl, fetchImpl);
+  return signature;
 }

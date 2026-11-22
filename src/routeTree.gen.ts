@@ -19,6 +19,7 @@ import { Route as SmartMoneyRouteImport } from './routes/smart-money'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as WalletIntelligenceRouteImport } from './routes/wallet-intelligence'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as ApiTelegramWebhookRouteImport } from './routes/api/telegram-webhook'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 
 const IndexRoute = IndexRouteImport.update({
@@ -70,6 +71,11 @@ const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiTelegramWebhookRoute = ApiTelegramWebhookRouteImport.update({
+  id: '/api/telegram-webhook',
+  path: '/api/telegram-webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/callback',
   path: '/callback',
@@ -86,6 +92,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/wallet-intelligence': typeof WalletIntelligenceRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/api/telegram-webhook': typeof ApiTelegramWebhookRoute
   '/auth/callback': typeof AuthCallbackRoute
 }
 export interface FileRoutesByTo {
@@ -98,6 +105,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/wallet-intelligence': typeof WalletIntelligenceRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/api/telegram-webhook': typeof ApiTelegramWebhookRoute
   '/auth/callback': typeof AuthCallbackRoute
 }
 export interface FileRoutesById {
@@ -112,6 +120,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/wallet-intelligence': typeof WalletIntelligenceRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
+  '/api/telegram-webhook': typeof ApiTelegramWebhookRoute
   '/auth/callback': typeof AuthCallbackRoute
 }
 export interface FileRouteTypes {
@@ -126,6 +135,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/wallet-intelligence'
     | '/dashboard'
+    | '/api/telegram-webhook'
     | '/auth/callback'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -138,6 +148,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/wallet-intelligence'
     | '/dashboard'
+    | '/api/telegram-webhook'
     | '/auth/callback'
   id:
     | '__root__'
@@ -151,6 +162,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/wallet-intelligence'
     | '/_authenticated/dashboard'
+    | '/api/telegram-webhook'
     | '/auth/callback'
   fileRoutesById: FileRoutesById
 }
@@ -164,6 +176,7 @@ export interface RootRouteChildren {
   SmartMoneyRoute: typeof SmartMoneyRoute
   TermsRoute: typeof TermsRoute
   WalletIntelligenceRoute: typeof WalletIntelligenceRoute
+  ApiTelegramWebhookRoute: typeof ApiTelegramWebhookRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -238,6 +251,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDashboardRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/telegram-webhook': {
+      id: '/api/telegram-webhook'
+      path: '/api/telegram-webhook'
+      fullPath: '/api/telegram-webhook'
+      preLoaderRoute: typeof ApiTelegramWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auth/callback': {
       id: '/auth/callback'
       path: '/callback'
@@ -279,6 +299,7 @@ const rootRouteChildren: RootRouteChildren = {
   SmartMoneyRoute: SmartMoneyRoute,
   TermsRoute: TermsRoute,
   WalletIntelligenceRoute: WalletIntelligenceRoute,
+  ApiTelegramWebhookRoute: ApiTelegramWebhookRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

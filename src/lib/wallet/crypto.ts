@@ -54,7 +54,7 @@ export interface SiwsMessageParams {
   expirationTime?: string;
 }
 
-export const DEFAULT_STATEMENT = "Sign in to CADELYT — Solana Wallet Monitoring Platform.";
+export const DEFAULT_STATEMENT = "Sign in to CADELYT - Solana Wallet Monitoring Platform.";
 
 /** Formats a standardized SIWS (Sign In With Solana) plaintext message. */
 export function formatSiwsMessage(params: SiwsMessageParams): string {
@@ -89,7 +89,8 @@ export interface ParsedSiwsMessage {
 /** Parses and extracts structured fields from an incoming SIWS message. */
 export function parseSiwsMessage(message: string): ParsedSiwsMessage | null {
   try {
-    const lines = message.split("\n");
+    const normalized = message.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    const lines = normalized.split("\n");
     if (lines.length < 7) return null;
 
     const domainMatch = lines[0]?.match(/^(.+?) wants you to sign in with your Solana account:$/);

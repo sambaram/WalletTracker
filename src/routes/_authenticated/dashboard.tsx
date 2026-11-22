@@ -44,8 +44,23 @@ function Dashboard() {
   const userQuery = useQuery({
     queryKey: ["auth-user"],
     queryFn: async () => {
-      const { data } = await supabase.auth.getUser();
-      return data?.user ?? null;
+      try {
+        const { data } = await supabase.auth.getUser();
+        if (data?.user) return data.user;
+      } catch {
+        // ignore
+      }
+      if (typeof window !== "undefined") {
+        const addr = localStorage.getItem("cadelyt_wallet_address");
+        if (addr) {
+          return {
+            id: `wallet-${addr.slice(0, 8)}`,
+            email: `${addr.slice(0, 4)}…${addr.slice(-4)} (Solana)`,
+            user_metadata: { wallet_address: addr },
+          } as unknown as NonNullable<Awaited<ReturnType<typeof supabase.auth.getUser>>["data"]["user"]>;
+        }
+      }
+      return null;
     },
   });
 
@@ -53,12 +68,28 @@ function Dashboard() {
   const walletsQuery = useQuery({
     queryKey: ["wallets"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("tracked_wallets")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as TrackedWalletItem[];
+      try {
+        const { data, error } = await supabase
+          .from("tracked_wallets")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (!error && data && data.length > 0) {
+          return data as TrackedWalletItem[];
+        }
+      } catch {
+        // ignore
+      }
+      if (typeof window !== "undefined") {
+        const local = localStorage.getItem("cadelyt_local_tracked_wallets");
+        if (local) {
+          try {
+            return JSON.parse(local) as TrackedWalletItem[];
+          } catch {
+            return [];
+          }
+        }
+      }
+      return [];
     },
   });
 
@@ -66,13 +97,17 @@ function Dashboard() {
   const limitQuery = useQuery({
     queryKey: ["limit"],
     queryFn: async () => {
-      const { data: u, error } = await supabase.auth.getUser();
-      const userId = u?.user?.id;
-      if (error || !userId) {
+      try {
+        const { data: u, error } = await supabase.auth.getUser();
+        const userId = u?.user?.id;
+        if (error || !userId) {
+          return 3;
+        }
+        const { data } = await supabase.rpc("user_wallet_limit", { _user: userId });
+        return typeof data === "number" && Number.isFinite(data) && data > 0 ? data : 3;
+      } catch {
         return 3;
       }
-      const { data } = await supabase.rpc("user_wallet_limit", { _user: userId });
-      return typeof data === "number" && Number.isFinite(data) && data > 0 ? data : 3;
     },
   });
 
@@ -80,7 +115,11 @@ function Dashboard() {
   const entitlementQuery = useQuery({
     queryKey: ["user-entitlement"],
     queryFn: async () => {
-      return await getEntitlement();
+      try {
+        return await getEntitlement();
+      } catch {
+        return { ok: false as const, error: "Not logged in" };
+      }
     },
   });
 
@@ -133,45 +172,40 @@ function Dashboard() {
   }
 
   async function handleSignOut() {
-    await supabase.auth.signOut();
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("cadelyt_wallet_address");
+      window.dispatchEvent(new Event("storage"));
+    }
+    await supabase.auth.signOut().catch(() => {});
     navigate({ to: "/" });
+    if (typeof window !== "undefined") {
+      window.location.assign("/");
+    }
   }
 
   return (
-    <div className="relative min-h-screen cadelyt-backdrop-ref text-white flex flex-col md:flex-row antialiased overflow-x-clip selection:bg-[rgba(255,255,255,0.22)] selection:text-white">
-      {/* Raycast diagonal light shafts & shifting ambient refraction layer */}
+    <div className="relative min-h-screen bg-black text-white flex flex-col md:flex-row antialiased overflow-x-clip selection:bg-white selection:text-black">
+      {/* Subtle editorial atmospheric grain and ambient lighting */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden z-0"
       >
-        {/* Primary diagonal monochrome studio beam behind Hero & Watchlist */}
         <div
-          className="cadelyt-beam-primary absolute -top-[28%] left-[12%] h-[920px] w-[540px] rounded-full blur-[78px]"
+          className="absolute -top-[20%] left-[20%] h-[800px] w-[600px] rounded-full blur-[130px] opacity-40 pointer-events-none"
           style={{
-            background:
-              "linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(212, 212, 216, 0.085) 46%, rgba(161, 161, 170, 0.04) 80%, transparent 100%)",
+            background: "radial-gradient(circle, rgba(255, 255, 255, 0.08) 0%, transparent 70%)",
           }}
         />
-        {/* Secondary diagonal silver/emerald beam behind Stream & Engine */}
         <div
-          className="cadelyt-beam-secondary absolute -top-[18%] right-[2%] h-[860px] w-[420px] rounded-full blur-[86px]"
+          className="absolute bottom-[-10%] right-[10%] h-[600px] w-[500px] rounded-full blur-[140px] opacity-30 pointer-events-none"
           style={{
-            background:
-              "linear-gradient(180deg, rgba(255, 255, 255, 0.095) 0%, rgba(16, 185, 129, 0.07) 48%, rgba(161, 161, 170, 0.035) 84%, transparent 100%)",
-          }}
-        />
-        {/* Deep lower ambient glow for visionOS card refraction */}
-        <div
-          className="cadelyt-orb-drift absolute bottom-[-18%] left-[38%] h-[460px] w-[720px] rounded-full blur-[110px]"
-          style={{
-            background:
-              "radial-gradient(circle, rgba(255, 255, 255, 0.075) 0%, rgba(161, 161, 170, 0.035) 55%, transparent 78%)",
+            background: "radial-gradient(circle, rgba(255, 255, 255, 0.06) 0%, transparent 70%)",
           }}
         />
       </div>
 
       {/* Desktop Persistent Sidebar */}
-      <div className="relative z-10 hidden md:block w-64 shrink-0">
+      <div className="relative z-10 hidden md:block w-72 shrink-0">
         <DashboardSidebar
           activeTab={activeTab}
           onTabChange={setActiveTab}
@@ -181,7 +215,7 @@ function Dashboard() {
           isPro={isPro}
           selectedWallet={selectedWallet}
           onSignOut={handleSignOut}
-          className="fixed inset-y-0 left-0 w-64 z-30"
+          className="fixed inset-y-0 left-0 w-72 z-30 border-r border-white/[0.08] bg-black/95 backdrop-blur-2xl"
         />
       </div>
 
@@ -189,7 +223,7 @@ function Dashboard() {
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent
           side="left"
-          className="p-0 w-72 cadelyt-sidebar-surface border-r border-white/[0.08] shadow-[20px_0_50px_-15px_rgba(0,0,0,0.8)]"
+          className="p-0 w-80 bg-black border-r border-white/[0.08] shadow-[30px_0_60px_-15px_rgba(0,0,0,0.9)] text-white"
         >
           <DashboardSidebar
             activeTab={activeTab}
@@ -217,8 +251,8 @@ function Dashboard() {
           onQuickAddWallet={() => setActiveTab("wallets")}
         />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1280px] w-full mx-auto">
-          <div key={activeTab} className="cadelyt-enter space-y-6">
+        <main className="flex-1 px-6 py-8 sm:px-10 sm:py-12 lg:px-14 lg:py-16 max-w-[1480px] w-full mx-auto">
+          <div key={activeTab} className="cadelyt-enter space-y-10">
           {/* TAB 1: OVERVIEW */}
           {activeTab === "overview" && (
             <DashboardOverview
@@ -256,12 +290,12 @@ function Dashboard() {
               {selectedWallet && (
                 <div className="pt-2">
                   <div className="flex items-center justify-between mb-3 px-1">
-                    <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 font-medium">
+                    <span className="text-[11px] font-sans uppercase tracking-[0.14em] text-zinc-400 font-medium">
                       Active Stream // {selectedWallet.label || "Target"}
                     </span>
                     <button
                       onClick={() => setActiveTab("activity")}
-                      className="text-xs font-mono text-zinc-400 hover:text-white underline underline-offset-4 transition-colors"
+                      className="text-xs font-sans text-zinc-400 hover:text-white underline underline-offset-4 transition-colors"
                     >
                       Focus Full Screen
                     </button>
@@ -279,16 +313,16 @@ function Dashboard() {
           {activeTab === "activity" && (
             <div className="space-y-4">
               {wallets.length === 0 ? (
-                <div className="cadelyt-prism-violet rounded-2xl p-10 sm:p-12 text-center space-y-4">
+                <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 p-10 sm:p-12 text-center space-y-4 backdrop-blur-xl">
                   <h3 className="text-base font-semibold text-white tracking-tight">
                     No Monitored Wallets
                   </h3>
-                  <p className="text-xs text-zinc-300/80 max-w-md mx-auto leading-relaxed">
+                  <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
                     Add a Solana address to start streaming live transactions and Activity Intelligence.
                   </p>
                   <button
                     onClick={() => setActiveTab("wallets")}
-                    className="inline-flex items-center justify-center h-9 px-5 text-xs font-semibold bg-primary text-primary-foreground hover:opacity-95 shadow-[0_10px_28px_-8px_rgba(255,255,255,0.45)] rounded-full transition-all active:scale-[0.98] cursor-pointer"
+                    className="inline-flex items-center justify-center h-10 px-6 text-xs font-semibold bg-white text-black hover:bg-zinc-200 rounded-full transition-all cursor-pointer"
                   >
                     Track a Wallet
                   </button>
@@ -296,9 +330,9 @@ function Dashboard() {
               ) : selectedWallet ? (
                 <div className="space-y-4">
                   {wallets.length > 1 && (
-                    <div className="cadelyt-linear-panel flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-xs font-mono">
+                    <div className="cadelyt-linear-panel flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-xs font-sans">
                       <span className="text-[11px] uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-2">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
                         Streaming Target
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">

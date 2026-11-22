@@ -30,6 +30,7 @@ import {
 } from "./billing-settlement.server";
 import { readRpcConfig, type RpcConfig } from "./solana-rpc.server";
 import { isValidSolanaAddress } from "./solana";
+import { CADELYT_BILLING_ADDRESS } from "./solana-payment.server";
 
 /**
  * Explicit Fixed Lamport Pricing for the Pilot Pro Plan:
@@ -104,7 +105,7 @@ export interface BillingActionDb {
 export function getValidatedBillingAddress(
   env: Record<string, string | undefined> = process.env,
 ): { ok: true; address: string } | { ok: false; error: string } {
-  const address = env["CADELYT_BILLING_ADDRESS"]?.trim();
+  const address = env["CADELYT_BILLING_ADDRESS"]?.trim() || CADELYT_BILLING_ADDRESS;
   if (!address) {
     return {
       ok: false,
