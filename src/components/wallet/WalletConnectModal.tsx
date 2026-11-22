@@ -159,7 +159,7 @@ export function WalletConnectModal({
       <DialogContent className="sm:max-w-md bg-zinc-950 border-white/[0.12] text-zinc-100 p-6 rounded-[24px]">
         <DialogHeader className="space-y-2">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 border border-white/[0.12]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[rgba(255,255,255,0.05)] border border-white/[0.12]">
               <Wallet className="h-4 w-4 text-white" />
             </div>
             <DialogTitle className="text-lg font-semibold tracking-tight text-white">
@@ -175,7 +175,7 @@ export function WalletConnectModal({
 
         <div className="mt-4 space-y-2.5">
           {busyWallet ? (
-            <div className="rounded-2xl border border-white/[0.1] bg-white/[0.03] p-6 text-center space-y-3">
+            <div className="rounded-2xl border border-white/[0.1] bg-[rgba(255,255,255,0.03)] p-6 text-center space-y-3">
               <Loader2 className="h-6 w-6 animate-spin mx-auto text-primary" />
               <p className="text-xs font-medium text-white">{stepMessage}</p>
               <p className="text-[11px] text-zinc-400 font-mono">
@@ -199,8 +199,8 @@ export function WalletConnectModal({
                   className={cn(
                     "w-full flex items-center justify-between p-3 rounded-xl border transition-all text-left group",
                     item.isDetected
-                      ? "border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/[0.25] cursor-pointer"
-                      : "border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/[0.15] cursor-pointer opacity-90 hover:opacity-100",
+                      ? "border-white/[0.12] bg-[rgba(255,255,255,0.04)] hover:bg-[rgba(255,255,255,0.08)] hover:border-white/[0.25] cursor-pointer"
+                      : "border-white/[0.06] bg-[rgba(255,255,255,0.02)] hover:bg-[rgba(255,255,255,0.05)] hover:border-white/[0.15] cursor-pointer opacity-90 hover:opacity-100",
                   )}
                 >
                   <div className="flex items-center gap-3">
@@ -230,7 +230,7 @@ export function WalletConnectModal({
                   {item.isDetected ? (
                     <Badge
                       variant="outline"
-                      className="border-white/[0.2] bg-white/5 text-[11px] font-medium text-white group-hover:border-primary group-hover:text-primary transition-colors"
+                      className="border-white/[0.2] bg-[rgba(255,255,255,0.05)] text-[11px] font-medium text-white group-hover:border-primary group-hover:text-primary transition-colors"
                     >
                       Connect
                     </Badge>
@@ -248,7 +248,7 @@ export function WalletConnectModal({
                   key={w.name}
                   type="button"
                   onClick={() => handleConnect(w)}
-                  className="w-full flex items-center justify-between p-3 rounded-xl border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/[0.25] transition-all cursor-pointer text-left group"
+                  className="w-full flex items-center justify-between p-3 rounded-xl border border-white/[0.12] bg-[rgba(255,255,255,0.04)] hover:bg-[rgba(255,255,255,0.08)] hover:border-white/[0.25] transition-all cursor-pointer text-left group"
                 >
                   <div className="flex items-center gap-3">
                     <div className="h-9 w-9 rounded-xl overflow-hidden flex items-center justify-center shrink-0 border border-white/[0.1] bg-black/40 p-1">
@@ -272,7 +272,7 @@ export function WalletConnectModal({
                       <span className="text-[11px] text-zinc-400 block">Wallet Standard</span>
                     </div>
                   </div>
-                  <Badge variant="outline" className="border-white/[0.2] bg-white/5 text-[11px] font-medium text-white">
+                  <Badge variant="outline" className="border-white/[0.2] bg-[rgba(255,255,255,0.05)] text-[11px] font-medium text-white">
                     Connect
                   </Badge>
                 </button>
