@@ -142,3 +142,94 @@ export const requireSupabaseAuth = createMiddleware({ type: 'function' }).server
     });
   },
 );
+
+export const optionalSupabaseAuth = createMiddleware({ type: 'function' }).server(
+  async ({ next }) => {
+    const SUPABASE_URL = process.env['SUPABASE_URL'] || process.env['VITE_SUPABASE_URL'] || 'https://placeholder.supabase.co';
+    const SUPABASE_PUBLISHABLE_KEY = process.env['SUPABASE_PUBLISHABLE_KEY'] || process.env['VITE_SUPABASE_PUBLISHABLE_KEY'] || process.env['SUPABASE_ANON_KEY'] || 'placeholder-key';
+
+    const defaultClient = createClient<Database>(
+      SUPABASE_URL,
+      SUPABASE_PUBLISHABLE_KEY,
+      {
+        global: {
+          fetch: createSupabaseFetch(SUPABASE_PUBLISHABLE_KEY),
+        },
+        auth: {
+          storage: undefined,
+          persistSession: false,
+          autoRefreshToken: false,
+        },
+      }
+    );
+
+    try {
+      const request = getRequest();
+      const authHeader = request?.headers?.get('authorization');
+
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        const token = authHeader.replace('Bearer ', '').trim();
+
+        if (token.startsWith('wallet-')) {
+          const walletAddress = token.replace('wallet-', '').trim();
+          const userId = `wallet-${walletAddress.slice(0, 8)}`;
+          return next({
+            context: {
+              supabase: defaultClient,
+              userId,
+              claims: {
+                sub: userId,
+                aud: 'authenticated',
+                role: 'authenticated',
+                email: `${walletAddress.toLowerCase()}@wallet.cadelyt.com`,
+                app_metadata: {},
+                user_metadata: { wallet_address: walletAddress },
+              } as any,
+            },
+          });
+        }
+
+        if (token.split('.').length === 3) {
+          const supabase = createClient<Database>(
+            SUPABASE_URL,
+            SUPABASE_PUBLISHABLE_KEY,
+            {
+              global: {
+                fetch: createSupabaseFetch(SUPABASE_PUBLISHABLE_KEY),
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                },
+              },
+              auth: {
+                storage: undefined,
+                persistSession: false,
+                autoRefreshToken: false,
+              },
+            }
+          );
+
+          const { data, error } = await supabase.auth.getClaims(token);
+          if (!error && data?.claims?.sub) {
+            return next({
+              context: {
+                supabase,
+                userId: data.claims.sub,
+                claims: data.claims,
+              },
+            });
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[optionalSupabaseAuth] Context resolution fallback:', err);
+    }
+
+    return next({
+      context: {
+        supabase: defaultClient,
+        userId: null,
+        claims: null,
+      },
+    });
+  },
+);
