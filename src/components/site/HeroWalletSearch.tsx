@@ -70,7 +70,7 @@ export const SAMPLE_WALLETS: SampleWallet[] = [
   {
     label: "Raydium Sniper",
     tag: "⚡ Block 0 Sniper",
-    address: "3mNp81h5QZ87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+    address: "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8",
     sampleActivity: {
       id: "preview-row-2",
       signature: "3N7R1bW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU1q2gGzBypQ37pVC5Z4u7RwhE5VERv8NMvzbJMEkV8xnrLkE",
@@ -101,7 +101,7 @@ export const SAMPLE_WALLETS: SampleWallet[] = [
   {
     label: "100x Whale",
     tag: "💎 Smart Money Sweep",
-    address: "Gq8vW1h5QZ87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+    address: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
     sampleActivity: {
       id: "preview-row-3",
       signature: "4K7R1bW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU1q2gGzBypQ37pVC5Z4u7RwhE5VERv8NMvzbJMEkV8xnrLkE",
