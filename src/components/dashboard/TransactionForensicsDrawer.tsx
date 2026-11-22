@@ -11,6 +11,7 @@ import {
   Code2,
   Layers,
   Terminal,
+  Share2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -188,6 +189,25 @@ export function TransactionForensicsDrawer({
           </div>
 
           <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 rounded-full border-white/20 bg-white/10 hover:bg-white/20 text-white text-xs gap-1.5 cursor-pointer font-medium"
+              onClick={() => {
+                const tweetText = encodeURIComponent(
+                  `🚨 Solana On-Chain Alpha Detected by @cadelyt:\n\n` +
+                  `Wallet: ${walletAddress ? shortAddress(walletAddress, 6) : "Insider"}\n` +
+                  `Action: ${classificationLabel} on Solana\n` +
+                  `Sig: ${shortAddress(row.signature, 8)}\n\n` +
+                  `Track wallets & insider snipers in real-time on Solana: https://entire-page-pixel-catcher.vercel.app`
+                );
+                window.open(`https://twitter.com/intent/tweet?text=${tweetText}`, "_blank");
+              }}
+              title="Share alpha to X (Twitter)"
+            >
+              <Share2 className="h-3.5 w-3.5 text-white" />
+              <span>Share to X</span>
+            </Button>
             <Button
               size="sm"
               variant="outline"
