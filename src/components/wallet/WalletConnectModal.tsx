@@ -58,20 +58,6 @@ const SUPPORTED_BRANDS: WalletBrand[] = [
     logoUrl: "/wallets/backpack.png",
     description: "xNFT & Solana wallet",
   },
-  {
-    id: "okx",
-    name: "OKX Wallet",
-    installUrl: "https://www.okx.com/web3",
-    logoUrl: "/wallets/okx.svg",
-    description: "Multi-chain Web3 wallet",
-  },
-  {
-    id: "coinbase",
-    name: "Coinbase Wallet",
-    installUrl: "https://www.coinbase.com/wallet",
-    logoUrl: "/wallets/coinbase.svg",
-    description: "Self-custody crypto wallet",
-  },
 ];
 
 export function WalletConnectModal({
@@ -85,13 +71,12 @@ export function WalletConnectModal({
   const [stepMessage, setStepMessage] = useState<string>("");
 
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    setWallets(getAvailableWallets());
+    const timer = setTimeout(() => {
       setWallets(getAvailableWallets());
-      const timer = setTimeout(() => {
-        setWallets(getAvailableWallets());
-      }, 400);
-      return () => clearTimeout(timer);
-    }
+    }, 400);
+    return () => clearTimeout(timer);
   }, [open]);
 
   async function handleConnect(wallet: DiscoveredWallet) {

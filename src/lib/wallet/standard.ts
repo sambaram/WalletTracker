@@ -20,10 +20,6 @@ declare global {
     solana?: Record<string, unknown>;
     solflare?: Record<string, unknown>;
     backpack?: Record<string, unknown>;
-    coinbaseSolana?: Record<string, unknown>;
-    okxwallet?: {
-      solana?: Record<string, unknown>;
-    };
   }
 }
 
@@ -205,34 +201,12 @@ export function getAvailableWallets(): DiscoveredWallet[] {
     });
   }
 
-  // 4. Check OKX Wallet
-  const okxProvider = window.okxwallet?.solana;
-  if (okxProvider) {
-    wallets.push({
-      name: "OKX Wallet",
-      icon: "/wallets/okx.svg",
-      adapter: createInjectedWalletAdapter("OKX Wallet", () => okxProvider as RawWalletProvider),
-    });
-  }
-
-  // 5. Check Coinbase Wallet
-  const coinbaseProvider = window.coinbaseSolana;
-  if (coinbaseProvider) {
-    wallets.push({
-      name: "Coinbase Wallet",
-      icon: "/wallets/coinbase.svg",
-      adapter: createInjectedWalletAdapter("Coinbase Wallet", () => coinbaseProvider as RawWalletProvider),
-    });
-  }
-
-  // 6. Fallback generic Solana provider if not Phantom/Solflare/Backpack/OKX/Coinbase
+  // 4. Fallback generic Solana provider if not Phantom/Solflare/Backpack
   if (
     window.solana &&
     !phantomProvider &&
     !solflareProvider &&
-    !backpackProvider &&
-    !okxProvider &&
-    !coinbaseProvider
+    !backpackProvider
   ) {
     wallets.push({
       name: "Solana Wallet",
