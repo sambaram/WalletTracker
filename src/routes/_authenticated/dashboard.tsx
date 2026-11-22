@@ -44,8 +44,23 @@ function Dashboard() {
   const userQuery = useQuery({
     queryKey: ["auth-user"],
     queryFn: async () => {
-      const { data } = await supabase.auth.getUser();
-      return data?.user ?? null;
+      try {
+        const { data } = await supabase.auth.getUser();
+        if (data?.user) return data.user;
+      } catch {
+        // ignore
+      }
+      if (typeof window !== "undefined") {
+        const addr = localStorage.getItem("cadelyt_wallet_address");
+        if (addr) {
+          return {
+            id: `wallet-${addr.slice(0, 8)}`,
+            email: `${addr.slice(0, 4)}…${addr.slice(-4)} (Solana)`,
+            user_metadata: { wallet_address: addr },
+          } as unknown as NonNullable<Awaited<ReturnType<typeof supabase.auth.getUser>>["data"]["user"]>;
+        }
+      }
+      return null;
     },
   });
 
@@ -53,12 +68,28 @@ function Dashboard() {
   const walletsQuery = useQuery({
     queryKey: ["wallets"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("tracked_wallets")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as TrackedWalletItem[];
+      try {
+        const { data, error } = await supabase
+          .from("tracked_wallets")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (!error && data && data.length > 0) {
+          return data as TrackedWalletItem[];
+        }
+      } catch {
+        // ignore
+      }
+      if (typeof window !== "undefined") {
+        const local = localStorage.getItem("cadelyt_local_tracked_wallets");
+        if (local) {
+          try {
+            return JSON.parse(local) as TrackedWalletItem[];
+          } catch {
+            return [];
+          }
+        }
+      }
+      return [];
     },
   });
 
@@ -66,13 +97,17 @@ function Dashboard() {
   const limitQuery = useQuery({
     queryKey: ["limit"],
     queryFn: async () => {
-      const { data: u, error } = await supabase.auth.getUser();
-      const userId = u?.user?.id;
-      if (error || !userId) {
+      try {
+        const { data: u, error } = await supabase.auth.getUser();
+        const userId = u?.user?.id;
+        if (error || !userId) {
+          return 3;
+        }
+        const { data } = await supabase.rpc("user_wallet_limit", { _user: userId });
+        return typeof data === "number" && Number.isFinite(data) && data > 0 ? data : 3;
+      } catch {
         return 3;
       }
-      const { data } = await supabase.rpc("user_wallet_limit", { _user: userId });
-      return typeof data === "number" && Number.isFinite(data) && data > 0 ? data : 3;
     },
   });
 
@@ -80,7 +115,11 @@ function Dashboard() {
   const entitlementQuery = useQuery({
     queryKey: ["user-entitlement"],
     queryFn: async () => {
-      return await getEntitlement();
+      try {
+        return await getEntitlement();
+      } catch {
+        return { ok: false as const, error: "Not logged in" };
+      }
     },
   });
 
@@ -133,8 +172,15 @@ function Dashboard() {
   }
 
   async function handleSignOut() {
-    await supabase.auth.signOut();
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("cadelyt_wallet_address");
+      window.dispatchEvent(new Event("storage"));
+    }
+    await supabase.auth.signOut().catch(() => {});
     navigate({ to: "/" });
+    if (typeof window !== "undefined") {
+      window.location.assign("/");
+    }
   }
 
   return (

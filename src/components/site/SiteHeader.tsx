@@ -124,6 +124,9 @@ export function SiteHeader() {
         isSignInFlow={true}
         onSuccess={() => {
           navigate({ to: "/dashboard" });
+          if (typeof window !== "undefined" && !window.location.pathname.startsWith("/dashboard")) {
+            window.location.assign("/dashboard");
+          }
         }}
       />
     </header>

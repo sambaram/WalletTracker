@@ -16,7 +16,14 @@ export function WalletHeaderButton() {
   const [activeAddress, setActiveAddress] = useState<string | null>(null);
 
   useEffect(() => {
-    // Check if any wallet is already connected
+    // Check if any wallet is already connected or stored in local session
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("cadelyt_wallet_address");
+      if (stored) {
+        setActiveAddress(stored);
+      }
+    }
+
     const wallets = getAvailableWallets();
     for (const w of wallets) {
       if (w.adapter.isConnected() && w.adapter.account) {
@@ -28,6 +35,12 @@ export function WalletHeaderButton() {
     // Listen to account changes on Phantom / Solflare
     const cleanup = onWalletAccountChange("Phantom", (newAddr) => {
       setActiveAddress(newAddr);
+      if (newAddr && typeof window !== "undefined") {
+        localStorage.setItem("cadelyt_wallet_address", newAddr);
+      } else if (!newAddr && typeof window !== "undefined") {
+        localStorage.removeItem("cadelyt_wallet_address");
+      }
+      window.dispatchEvent(new Event("storage"));
     });
 
     return cleanup;
@@ -37,6 +50,10 @@ export function WalletHeaderButton() {
     const wallets = getAvailableWallets();
     for (const w of wallets) {
       w.adapter.disconnect().catch(() => {});
+    }
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("cadelyt_wallet_address");
+      window.dispatchEvent(new Event("storage"));
     }
     setActiveAddress(null);
   }

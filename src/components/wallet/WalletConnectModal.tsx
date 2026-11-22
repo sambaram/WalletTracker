@@ -91,6 +91,17 @@ export function WalletConnectModal({
         throw new Error("No address received from wallet.");
       }
 
+      // Persist connected wallet address immediately for instant persistent session
+      if (typeof window !== "undefined") {
+        localStorage.setItem("cadelyt_wallet_address", account.address);
+        window.dispatchEvent(new Event("storage"));
+        window.dispatchEvent(
+          new CustomEvent("cadelyt:wallet-connected", {
+            detail: { address: account.address },
+          }),
+        );
+      }
+
       toast.success(`Connected: ${account.address.slice(0, 4)}…${account.address.slice(-4)}`);
 
       // 2. If Sign-In flow requested, initiate Sign In With Solana (SIWS)
@@ -157,6 +168,11 @@ export function WalletConnectModal({
 
       onSuccess?.(account.address);
       onOpenChange(false);
+
+      // Transition straight into /dashboard immediately after wallet connection
+      if (typeof window !== "undefined" && !window.location.pathname.startsWith("/dashboard")) {
+        window.location.assign("/dashboard");
+      }
     } catch (err: unknown) {
       console.error("[WalletConnectModal] Error:", err);
       toast.error((err as Error)?.message || "Failed to connect wallet.");

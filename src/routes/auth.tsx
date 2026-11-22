@@ -29,6 +29,16 @@ export const Route = createFileRoute("/auth")({
     if (location.pathname.startsWith("/auth/callback")) {
       return;
     }
+
+    // 1. Check if already connected via Solana wallet
+    if (typeof window !== "undefined") {
+      const walletAddr = localStorage.getItem("cadelyt_wallet_address");
+      if (walletAddr) {
+        throw redirect({ to: "/dashboard" });
+      }
+    }
+
+    // 2. Check Supabase session
     if (typeof supabase?.auth?.getSession === "function") {
       const { data } = await supabase.auth.getSession();
       if (data?.session) {
@@ -64,7 +74,16 @@ function AuthPage() {
   useEffect(() => {
     let mounted = true;
 
-    // Redirect authenticated users to dashboard
+    // Redirect connected wallet users immediately to dashboard
+    if (typeof window !== "undefined") {
+      const walletAddr = localStorage.getItem("cadelyt_wallet_address");
+      if (walletAddr) {
+        navigate({ to: "/dashboard" });
+        return;
+      }
+    }
+
+    // Redirect authenticated Supabase users to dashboard
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
       if (data?.session) {
@@ -112,7 +131,12 @@ function AuthPage() {
           open={walletModalOpen}
           onOpenChange={setWalletModalOpen}
           isSignInFlow={true}
-          onSuccess={() => navigate({ to: "/dashboard" })}
+          onSuccess={() => {
+            navigate({ to: "/dashboard" });
+            if (typeof window !== "undefined") {
+              window.location.assign("/dashboard");
+            }
+          }}
         />
       </div>
     </div>
