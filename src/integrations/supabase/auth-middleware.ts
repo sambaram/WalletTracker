@@ -69,6 +69,39 @@ export const requireSupabaseAuth = createMiddleware({ type: 'function' }).server
       throw new Error('Unauthorized: No token provided');
     }
 
+    if (token.startsWith('wallet-')) {
+      const walletAddress = token.replace('wallet-', '');
+      const userId = `wallet-${walletAddress.slice(0, 8)}`;
+      const supabase = createClient<Database>(
+        SUPABASE_URL!,
+        SUPABASE_PUBLISHABLE_KEY!,
+        {
+          global: {
+            fetch: createSupabaseFetch(SUPABASE_PUBLISHABLE_KEY!),
+          },
+          auth: {
+            storage: undefined,
+            persistSession: false,
+            autoRefreshToken: false,
+          },
+        }
+      );
+      return next({
+        context: {
+          supabase,
+          userId,
+          claims: {
+            sub: userId,
+            aud: 'authenticated',
+            role: 'authenticated',
+            email: `${walletAddress.toLowerCase()}@wallet.cadelyt.com`,
+            app_metadata: {},
+            user_metadata: { wallet_address: walletAddress },
+          } as any,
+        },
+      });
+    }
+
     if (token.split('.').length !== 3) {
       throw new Error('Unauthorized: Invalid token');
     }
