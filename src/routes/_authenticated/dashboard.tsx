@@ -184,40 +184,28 @@ function Dashboard() {
   }
 
   return (
-    <div className="relative min-h-screen cadelyt-backdrop-ref text-white flex flex-col md:flex-row antialiased overflow-x-clip selection:bg-[rgba(255,255,255,0.22)] selection:text-white">
-      {/* Raycast diagonal light shafts & shifting ambient refraction layer */}
+    <div className="relative min-h-screen bg-black text-white flex flex-col md:flex-row antialiased overflow-x-clip selection:bg-white selection:text-black">
+      {/* Subtle editorial atmospheric grain and ambient lighting */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden z-0"
       >
-        {/* Primary diagonal monochrome studio beam behind Hero & Watchlist */}
         <div
-          className="cadelyt-beam-primary absolute -top-[28%] left-[12%] h-[920px] w-[540px] rounded-full blur-[78px]"
+          className="absolute -top-[20%] left-[20%] h-[800px] w-[600px] rounded-full blur-[130px] opacity-40 pointer-events-none"
           style={{
-            background:
-              "linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(212, 212, 216, 0.085) 46%, rgba(161, 161, 170, 0.04) 80%, transparent 100%)",
+            background: "radial-gradient(circle, rgba(255, 255, 255, 0.08) 0%, transparent 70%)",
           }}
         />
-        {/* Secondary diagonal silver/emerald beam behind Stream & Engine */}
         <div
-          className="cadelyt-beam-secondary absolute -top-[18%] right-[2%] h-[860px] w-[420px] rounded-full blur-[86px]"
+          className="absolute bottom-[-10%] right-[10%] h-[600px] w-[500px] rounded-full blur-[140px] opacity-30 pointer-events-none"
           style={{
-            background:
-              "linear-gradient(180deg, rgba(255, 255, 255, 0.095) 0%, rgba(16, 185, 129, 0.07) 48%, rgba(161, 161, 170, 0.035) 84%, transparent 100%)",
-          }}
-        />
-        {/* Deep lower ambient glow for visionOS card refraction */}
-        <div
-          className="cadelyt-orb-drift absolute bottom-[-18%] left-[38%] h-[460px] w-[720px] rounded-full blur-[110px]"
-          style={{
-            background:
-              "radial-gradient(circle, rgba(255, 255, 255, 0.075) 0%, rgba(161, 161, 170, 0.035) 55%, transparent 78%)",
+            background: "radial-gradient(circle, rgba(255, 255, 255, 0.06) 0%, transparent 70%)",
           }}
         />
       </div>
 
       {/* Desktop Persistent Sidebar */}
-      <div className="relative z-10 hidden md:block w-64 shrink-0">
+      <div className="relative z-10 hidden md:block w-72 shrink-0">
         <DashboardSidebar
           activeTab={activeTab}
           onTabChange={setActiveTab}
@@ -227,7 +215,7 @@ function Dashboard() {
           isPro={isPro}
           selectedWallet={selectedWallet}
           onSignOut={handleSignOut}
-          className="fixed inset-y-0 left-0 w-64 z-30"
+          className="fixed inset-y-0 left-0 w-72 z-30 border-r border-white/[0.08] bg-black/95 backdrop-blur-2xl"
         />
       </div>
 
@@ -235,7 +223,7 @@ function Dashboard() {
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent
           side="left"
-          className="p-0 w-72 cadelyt-sidebar-surface border-r border-white/[0.08] shadow-[20px_0_50px_-15px_rgba(0,0,0,0.8)]"
+          className="p-0 w-80 bg-black border-r border-white/[0.08] shadow-[30px_0_60px_-15px_rgba(0,0,0,0.9)] text-white"
         >
           <DashboardSidebar
             activeTab={activeTab}
@@ -263,8 +251,8 @@ function Dashboard() {
           onQuickAddWallet={() => setActiveTab("wallets")}
         />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1280px] w-full mx-auto">
-          <div key={activeTab} className="cadelyt-enter space-y-6">
+        <main className="flex-1 px-6 py-8 sm:px-10 sm:py-12 lg:px-14 lg:py-16 max-w-[1480px] w-full mx-auto">
+          <div key={activeTab} className="cadelyt-enter space-y-10">
           {/* TAB 1: OVERVIEW */}
           {activeTab === "overview" && (
             <DashboardOverview
