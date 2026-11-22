@@ -150,7 +150,7 @@ export function DashboardSettingsView({
           Cryptographically signed session authenticated via Supabase Auth &amp; Row Level Security.
         </p>
 
-        <div className="space-y-3 text-xs font-mono">
+        <div className="space-y-3 text-xs font-sans">
           <div className="flex flex-wrap items-center justify-between gap-2 p-4 rounded-2xl border border-white/[0.06] bg-black/40">
             <div className="min-w-0">
               <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
@@ -238,12 +238,12 @@ export function DashboardSettingsView({
           </div>
         ) : telegramStatus?.isLinked ? (
           <div className="space-y-3">
-            <div className="cadelyt-linear-row flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5 text-xs font-mono">
+            <div className="cadelyt-linear-row flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5 text-xs font-sans">
               <div>
                 <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
                   Linked Chat ID
                 </span>
-                <span className="mt-1 block text-emerald-300">
+                <span className="mt-1 block text-white font-medium font-sans">
                   {telegramStatus.chatIdMasked ?? "Connected"}
                 </span>
               </div>
@@ -310,13 +310,13 @@ export function DashboardSettingsView({
             </Button>
 
             {hasActiveTelegramLink && telegramLink && (
-              <div className="space-y-3 rounded-xl border border-sky-400/20 bg-sky-500/[0.05] p-3.5">
+              <div className="space-y-3 rounded-xl border border-white/15 bg-white/[0.04] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[10px] uppercase tracking-[0.16em] text-sky-200/80">
+                  <span className="text-[10px] uppercase tracking-[0.16em] text-zinc-400 font-sans">
                     Single-use link ready
                   </span>
                   <span
-                    className="font-mono text-xs text-white"
+                    className="font-sans text-xs text-white"
                     aria-label="Telegram link time remaining"
                   >
                     Expires in {formatCountdown(secondsRemaining)}
@@ -327,7 +327,7 @@ export function DashboardSettingsView({
                   href={telegramLink}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center gap-2 break-all text-xs font-medium text-sky-300 underline decoration-sky-400/40 underline-offset-4 hover:text-sky-200"
+                  className="flex items-center gap-2 break-all text-xs font-medium text-white underline decoration-white/40 underline-offset-4 hover:text-zinc-200"
                 >
                   <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                   Open Telegram connection
@@ -367,7 +367,7 @@ export function DashboardSettingsView({
           Mainnet-beta connectivity parameters and client multiplexing limits.
         </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-sans">
           <div className="cadelyt-linear-row p-4 rounded-xl space-y-1">
             <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
               Primary RPC Provider

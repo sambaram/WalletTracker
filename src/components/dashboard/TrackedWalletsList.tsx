@@ -67,7 +67,7 @@ export function TrackedWalletsList({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search watchlist"
-            className="w-full pl-10 pr-4 py-2 rounded-full border border-white/[0.08] bg-black/60 text-xs font-mono text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/30 transition-colors"
+            className="w-full pl-10 pr-4 py-2 rounded-full border border-white/[0.08] bg-black/60 text-xs font-sans text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/30 transition-colors"
           />
         </div>
       </div>
@@ -90,7 +90,7 @@ export function TrackedWalletsList({
           </div>
         ) : (
           <table className="block md:table w-full text-xs">
-            <thead className="hidden md:table-header-group bg-[rgba(255,255,255,0.025)] text-zinc-400 text-[10px] font-mono uppercase tracking-[0.14em] border-b border-white/[0.07]">
+            <thead className="hidden md:table-header-group bg-[rgba(255,255,255,0.025)] text-zinc-400 text-[10px] font-sans uppercase tracking-[0.14em] border-b border-white/[0.07]">
               <tr>
                 <th className="px-6 py-3 text-left font-normal">Wallet &amp; Address</th>
                 <th className="px-4 py-3 text-left font-normal">Tags</th>
@@ -117,13 +117,13 @@ export function TrackedWalletsList({
                           {w.label || "Unlabeled"}
                         </span>
                         {isSelected && (
-                          <Badge className="rounded-full bg-white/10 text-white border border-white/20 text-[9px] font-mono uppercase py-0 px-2 h-4">
+                          <Badge className="rounded-full bg-white/10 text-white border border-white/20 text-[9px] font-sans uppercase py-0 px-2 h-4">
                             Active Stream
                           </Badge>
                         )}
                       </div>
                       <div className="flex items-center gap-1.5 mt-1">
-                        <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                        <span className="font-sans text-[11px] text-zinc-400 tabular-nums">
                           {shortAddress(w.address, 6)}
                         </span>
                         <button
@@ -158,26 +158,26 @@ export function TrackedWalletsList({
                           {w.tags.map((tag, i) => (
                             <span
                               key={i}
-                              className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono bg-[rgba(255,255,255,0.04)] text-zinc-300 border border-white/[0.08]"
+                              className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-sans bg-[rgba(255,255,255,0.04)] text-zinc-300 border border-white/[0.08]"
                             >
                               {tag}
                             </span>
                           ))}
                         </div>
                       ) : (
-                        <span className="text-zinc-600 font-mono">—</span>
+                        <span className="text-zinc-600 font-sans">—</span>
                       )}
                     </td>
 
                     {/* Sync Status */}
                     <td className="block md:table-cell md:px-4 md:py-3.5 py-1.5">
                       {w.is_paused ? (
-                        <span className="inline-flex items-center gap-1.5 text-zinc-400 font-mono text-[11px]">
+                        <span className="inline-flex items-center gap-1.5 text-zinc-400 font-sans text-[11px]">
                           <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
                           Paused
                         </span>
                       ) : w.last_synced_at ? (
-                        <span className="inline-flex items-center gap-1.5 text-zinc-200 font-mono text-[11px] tabular-nums">
+                        <span className="inline-flex items-center gap-1.5 text-zinc-200 font-sans text-[11px] tabular-nums">
                           <span className="h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.75)]" />
                           Synced{" "}
                           {new Date(w.last_synced_at).toLocaleTimeString([], {
@@ -186,7 +186,7 @@ export function TrackedWalletsList({
                           })}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 text-zinc-400 font-mono text-[11px]">
+                        <span className="inline-flex items-center gap-1.5 text-zinc-400 font-sans text-[11px]">
                           <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
                           Awaiting first sync
                         </span>
@@ -201,7 +201,7 @@ export function TrackedWalletsList({
                           variant={isSelected ? "secondary" : "outline"}
                           onClick={() => onSelectWallet(isSelected ? null : w.id)}
                           className={cn(
-                            "h-7 rounded-full text-xs font-mono px-3 transition-all cursor-pointer",
+                            "h-7 rounded-full text-xs font-sans px-3 transition-all cursor-pointer",
                             isSelected
                               ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.35] shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
                               : "border-white/[0.11] bg-[rgba(255,255,255,0.04)] text-zinc-200 hover:bg-[rgba(255,255,255,0.10)] hover:border-white/[0.2] hover:text-white",
@@ -215,7 +215,7 @@ export function TrackedWalletsList({
                           size="sm"
                           variant="ghost"
                           onClick={() => onTogglePause(w.id, w.is_paused)}
-                          className="h-7 rounded-full text-xs font-mono text-zinc-400 hover:text-white hover:bg-[rgba(255,255,255,0.06)] px-2.5 cursor-pointer"
+                          className="h-7 rounded-full text-xs font-sans text-zinc-400 hover:text-white hover:bg-[rgba(255,255,255,0.06)] px-2.5 cursor-pointer"
                           title={w.is_paused ? "Resume monitoring" : "Pause monitoring"}
                         >
                           {w.is_paused ? (
@@ -233,7 +233,7 @@ export function TrackedWalletsList({
                           size="sm"
                           variant="ghost"
                           onClick={() => onRemoveWallet(w.id)}
-                          className="h-7 rounded-full text-xs font-mono text-zinc-500 hover:text-white hover:bg-white/10 px-2 ml-auto md:ml-0 cursor-pointer"
+                          className="h-7 rounded-full text-xs font-sans text-zinc-500 hover:text-white hover:bg-white/10 px-2 ml-auto md:ml-0 cursor-pointer"
                           title="Remove wallet"
                           aria-label={`Remove wallet ${w.label || shortAddress(w.address)}`}
                         >

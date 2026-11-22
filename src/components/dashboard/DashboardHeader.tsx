@@ -58,19 +58,19 @@ export function DashboardHeader({
         </Link>
 
         <div className="hidden md:flex flex-col min-w-0">
-          <div className="flex items-center gap-2 text-xs font-mono tracking-wider">
-            <span className="text-zinc-500 uppercase tracking-widest text-[10px]">CADELYT / TERMINAL</span>
+          <div className="flex items-center gap-2 text-xs font-sans">
+            <span className="text-zinc-500 font-medium text-xs">Terminal</span>
             <span className="text-zinc-700">/</span>
-            <span className="text-white font-medium uppercase tracking-wider truncate">
+            <span className="text-white font-medium truncate">
               {current.title}
             </span>
           </div>
-          <span className="text-[12px] font-light text-zinc-400 truncate mt-0.5">
+          <span className="text-xs font-light text-zinc-400 truncate mt-0.5">
             {current.subtitle}
           </span>
         </div>
 
-        <span className="md:hidden text-xs font-mono text-zinc-400 uppercase tracking-wider truncate border-l border-white/[0.1] pl-3">
+        <span className="md:hidden text-xs font-sans text-zinc-300 truncate border-l border-white/[0.1] pl-3">
           {current.title}
         </span>
       </div>
@@ -79,9 +79,9 @@ export function DashboardHeader({
       <div className="flex items-center gap-3 shrink-0">
         {/* Wallet Quick Switcher (when wallets exist) */}
         {wallets.length > 0 && (
-          <div className="hidden sm:flex items-center gap-2.5 rounded-full bg-white/[0.03] border border-white/[0.1] backdrop-blur-xl px-4 py-2 text-xs font-mono">
+          <div className="hidden sm:flex items-center gap-2.5 rounded-full bg-white/[0.03] border border-white/[0.1] backdrop-blur-xl px-4 py-2 text-xs font-sans">
             <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-            <span className="text-zinc-500 text-[10px] uppercase tracking-wider hidden lg:inline">TARGET:</span>
+            <span className="text-zinc-400 text-xs hidden lg:inline">Target:</span>
             <select
               aria-label="Active target wallet"
               value={selectedWalletId ?? wallets[0]?.id ?? ""}
@@ -98,7 +98,7 @@ export function DashboardHeader({
         )}
 
         {/* Network status pill */}
-        <div className="hidden lg:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/15 backdrop-blur-xl text-[11px] font-mono text-zinc-300">
+        <div className="hidden lg:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/15 backdrop-blur-xl text-xs font-sans text-zinc-300">
           <span className="relative flex h-1.5 w-1.5">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
             <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white" />

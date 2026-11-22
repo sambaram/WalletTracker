@@ -290,12 +290,12 @@ function Dashboard() {
               {selectedWallet && (
                 <div className="pt-2">
                   <div className="flex items-center justify-between mb-3 px-1">
-                    <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 font-medium">
+                    <span className="text-[11px] font-sans uppercase tracking-[0.14em] text-zinc-400 font-medium">
                       Active Stream // {selectedWallet.label || "Target"}
                     </span>
                     <button
                       onClick={() => setActiveTab("activity")}
-                      className="text-xs font-mono text-zinc-400 hover:text-white underline underline-offset-4 transition-colors"
+                      className="text-xs font-sans text-zinc-400 hover:text-white underline underline-offset-4 transition-colors"
                     >
                       Focus Full Screen
                     </button>
@@ -313,16 +313,16 @@ function Dashboard() {
           {activeTab === "activity" && (
             <div className="space-y-4">
               {wallets.length === 0 ? (
-                <div className="cadelyt-prism-violet rounded-2xl p-10 sm:p-12 text-center space-y-4">
+                <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 p-10 sm:p-12 text-center space-y-4 backdrop-blur-xl">
                   <h3 className="text-base font-semibold text-white tracking-tight">
                     No Monitored Wallets
                   </h3>
-                  <p className="text-xs text-zinc-300/80 max-w-md mx-auto leading-relaxed">
+                  <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
                     Add a Solana address to start streaming live transactions and Activity Intelligence.
                   </p>
                   <button
                     onClick={() => setActiveTab("wallets")}
-                    className="inline-flex items-center justify-center h-9 px-5 text-xs font-semibold bg-primary text-primary-foreground hover:opacity-95 shadow-[0_10px_28px_-8px_rgba(255,255,255,0.45)] rounded-full transition-all active:scale-[0.98] cursor-pointer"
+                    className="inline-flex items-center justify-center h-10 px-6 text-xs font-semibold bg-white text-black hover:bg-zinc-200 rounded-full transition-all cursor-pointer"
                   >
                     Track a Wallet
                   </button>
@@ -330,7 +330,7 @@ function Dashboard() {
               ) : selectedWallet ? (
                 <div className="space-y-4">
                   {wallets.length > 1 && (
-                    <div className="cadelyt-linear-panel flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-xs font-mono">
+                    <div className="cadelyt-linear-panel flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-xs font-sans">
                       <span className="text-[11px] uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-2">
                         <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
                         Streaming Target

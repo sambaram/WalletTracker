@@ -237,14 +237,14 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
               ) : resolvedIsProduction ? (
                 <Badge
                   variant="outline"
-                  className="rounded-full border-emerald-400/30 bg-emerald-500/12 text-emerald-300 font-mono text-[10px] tracking-wide px-2.5 py-0.5"
+                  className="rounded-full border-white/20 bg-white/10 text-white font-sans text-[10px] tracking-widest uppercase px-2.5 py-0.5"
                 >
                   Live mode
                 </Badge>
               ) : (
                 <Badge
                   variant="outline"
-                  className="rounded-full border-amber-400/35 bg-amber-500/12 text-amber-300 font-mono text-[10px] tracking-wide px-2.5 py-0.5"
+                  className="rounded-full border-white/10 bg-white/5 text-zinc-400 font-sans text-[10px] tracking-widest uppercase px-2.5 py-0.5"
                 >
                   Test mode
                 </Badge>
@@ -262,20 +262,20 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
             <Skeleton className="h-6 w-24 bg-[rgba(255,255,255,0.06)]" />
           ) : error || !entitlementData?.ok ? (
             <Badge
-              variant="destructive"
-              className="rounded-full bg-rose-500/12 text-rose-300 border border-rose-400/30 font-mono text-xs px-3 py-1"
+              variant="secondary"
+              className="rounded-full bg-white/5 text-zinc-400 border border-white/10 font-sans text-xs px-3 py-1"
             >
               Status unavailable
             </Badge>
           ) : entitlement?.isActivePro ? (
-            <Badge className="rounded-full bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-mono text-xs gap-1.5 py-1 px-3">
+            <Badge className="rounded-full bg-white text-black font-semibold font-sans text-xs gap-1.5 py-1 px-3 shadow-[0_2px_12px_rgba(255,255,255,0.15)]">
               <ShieldCheck className="h-3.5 w-3.5" />
               Pro Pilot Active
             </Badge>
           ) : (
             <Badge
               variant="secondary"
-              className="rounded-full bg-[rgba(255,255,255,0.06)] text-zinc-200 border border-white/[0.12] font-mono text-xs gap-1 py-1 px-3"
+              className="rounded-full bg-[rgba(255,255,255,0.06)] text-zinc-200 border border-white/[0.12] font-sans text-xs gap-1 py-1 px-3"
             >
               Free Plan (3 wallets)
             </Badge>
@@ -287,7 +287,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
         <div className="grid gap-6 md:grid-cols-2">
           {/* Plan Overview */}
           <div className="space-y-4 text-sm">
-            <h3 className="font-medium text-zinc-300 text-[11px] uppercase font-mono tracking-[0.14em]">
+            <h3 className="font-medium text-zinc-300 text-[11px] uppercase font-sans tracking-[0.14em]">
               Current Plan Details
             </h3>
             {isLoading ? (
@@ -299,17 +299,17 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
               <div className="cadelyt-prism rounded-2xl p-4 sm:p-5 space-y-3 text-xs">
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Plan Tier</span>
-                  <span className="font-semibold text-white font-mono">Pro Pilot</span>
+                  <span className="font-semibold text-white font-sans">Pro Pilot</span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Monitored Wallets Allowed</span>
-                  <span className="font-medium text-zinc-100 font-mono">
+                  <span className="font-medium text-zinc-100 font-sans">
                     Up to {entitlement.walletLimit} wallets
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Active Expiry</span>
-                  <span className="font-mono text-xs text-zinc-200">
+                  <span className="font-sans text-xs text-zinc-200">
                     {entitlement.currentPeriodEnd
                       ? new Date(entitlement.currentPeriodEnd).toLocaleDateString(undefined, {
                           year: "numeric",
@@ -326,11 +326,11 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
               <div className="cadelyt-prism rounded-2xl p-4 sm:p-5 space-y-3 text-xs">
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Current Tier</span>
-                  <span className="font-semibold text-white font-mono">Free Tier</span>
+                  <span className="font-semibold text-white font-sans">Free Tier</span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Wallet Capacity</span>
-                  <span className="font-medium text-zinc-100 font-mono">3 tracked wallets</span>
+                  <span className="font-medium text-zinc-100 font-sans">3 tracked wallets</span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Live Stream</span>
@@ -352,18 +352,18 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
           <div className="cadelyt-hero-phantom cadelyt-sheen-sweep rounded-[20px] p-5 sm:p-6 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between">
-                <h3 className="font-semibold text-white flex items-center gap-1.5 text-xs uppercase font-mono tracking-[0.14em]">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                <h3 className="font-semibold text-white flex items-center gap-1.5 text-xs uppercase font-sans tracking-[0.14em]">
+                  <Sparkles className="h-3.5 w-3.5 text-white" />
                   {entitlement?.isActivePro ? "Extend Pro Pilot" : "Activate Pro Pilot"}
                 </h3>
-                <span className="rounded-full bg-[rgba(255,255,255,0.12)] border border-white/[0.22] px-2.5 py-0.5 text-[11px] font-mono text-white">
+                <span className="rounded-full bg-[rgba(255,255,255,0.12)] border border-white/[0.22] px-2.5 py-0.5 text-[11px] font-sans text-white">
                   30 Days
                 </span>
               </div>
 
               <p className="mt-2.5 text-xs text-zinc-200/85 leading-relaxed">
                 Upgrade to 25 monitored wallets and extended live activity throughput. Fixed rate
-                pilot: <strong className="text-white font-mono">0.05 SOL</strong> for 30 days.
+                pilot: <strong className="text-white font-sans">0.05 SOL</strong> for 30 days.
               </p>
 
               {/* Active Invoice Details */}
@@ -388,7 +388,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   ) : null}
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-zinc-400">Amount Required:</span>
-                    <span className="font-mono font-semibold text-white">
+                    <span className="font-sans font-semibold text-white">
                       {formatLamportsToSol(activeInvoice.amount_lamports)} SOL
                     </span>
                   </div>
@@ -396,7 +396,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                     <span className="text-zinc-400">Network:</span>
                     <Badge
                       variant="outline"
-                      className="rounded-full text-[10px] uppercase font-mono py-0 border-white/[0.15] text-zinc-200"
+                      className="rounded-full text-[10px] uppercase font-sans py-0 border-white/[0.15] text-zinc-200"
                     >
                       {activeInvoice.network}
                     </Badge>
@@ -406,12 +406,12 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                     {remainingSeconds !== null && remainingSeconds <= 0 ? (
                       <Badge
                         variant="destructive"
-                        className="rounded-full text-[10px] uppercase font-mono py-0 bg-rose-500/15 text-rose-300 border-rose-400/30"
+                        className="rounded-full text-[10px] uppercase font-sans py-0 bg-rose-500/15 text-rose-300 border-rose-400/30"
                       >
                         Expired
                       </Badge>
                     ) : (
-                      <div className="flex items-center gap-1.5 font-mono text-zinc-200">
+                      <div className="flex items-center gap-1.5 font-sans text-zinc-200">
                         <Clock className="h-3 w-3 text-amber-300" />
                         <span>
                           {remainingSeconds !== null
@@ -427,11 +427,11 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                     )}
                   </div>
                   <div className="space-y-1">
-                    <span className="text-[11px] text-zinc-400 block font-mono">
+                    <span className="text-[11px] text-zinc-400 block font-sans">
                       Send to Treasury Address:
                     </span>
                     <div className="flex items-center gap-1">
-                      <code className="text-[11px] font-mono bg-black/50 border border-white/[0.1] px-2.5 py-1 rounded-lg truncate flex-1 text-zinc-100">
+                      <code className="text-[11px] font-sans bg-black/50 border border-white/[0.1] px-2.5 py-1 rounded-lg truncate flex-1 text-zinc-100">
                         {shortAddress(activeInvoice.recipient_address, 10)}
                       </code>
                       <Button
@@ -461,7 +461,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                     </div>
                     <a
                       href={solanaPayUri}
-                      className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-mono text-zinc-300 underline decoration-white/20 underline-offset-4 transition-colors hover:text-white"
+                      className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-sans text-zinc-300 underline decoration-white/20 underline-offset-4 transition-colors hover:text-white"
                     >
                       <QrCode className="h-3.5 w-3.5" />
                       Open Solana Pay for another wallet
@@ -505,7 +505,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                           </>
                         )}
                       </Button>
-                      <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.12em] text-zinc-500">
+                      <div className="flex items-center gap-2 text-[10px] font-sans uppercase tracking-[0.12em] text-zinc-500">
                         <span className="h-px flex-1 bg-[rgba(255,255,255,0.08)]" />
                         Manual fallback for another device or cold storage
                         <span className="h-px flex-1 bg-[rgba(255,255,255,0.08)]" />
@@ -513,7 +513,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                       <form onSubmit={handleSubmitPayment} className="space-y-2">
                         <label
                           htmlFor="tx-sig-input"
-                          className="text-[11px] font-medium text-zinc-200 block font-mono"
+                          className="text-[11px] font-medium text-zinc-200 block font-sans"
                         >
                           Paste Transaction Signature:
                         </label>
@@ -524,7 +524,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                             value={signature}
                             onChange={(e) => setSignature(e.target.value)}
                             disabled={checkoutBusy}
-                            className="text-xs font-mono h-8 rounded-xl bg-black/45 border-white/[0.14] text-zinc-100 placeholder-zinc-500 focus:border-white/45"
+                            className="text-xs font-sans h-8 rounded-xl bg-black/45 border-white/[0.14] text-zinc-100 placeholder-zinc-500 focus:border-white/45"
                             autoComplete="off"
                             spellCheck="false"
                           />
@@ -585,7 +585,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   type="button"
                   onClick={() => handleCreateInvoice(false)}
                   disabled={checkoutBusy || entitlement?.billingEnabled === false}
-                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-full py-1 text-[11px] font-mono text-zinc-400 transition-colors hover:text-white disabled:opacity-50"
+                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-full py-1 text-[11px] font-sans text-zinc-400 transition-colors hover:text-white disabled:opacity-50"
                 >
                   <QrCode className="h-3.5 w-3.5" />
                   Pay from another wallet / QR

@@ -90,13 +90,13 @@ export function WalletTrackerForm({
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Capacity</span>
+          <span className="text-[10px] font-sans text-zinc-500 uppercase tracking-widest">Capacity</span>
           <Badge
             variant="outline"
             className={
               isAtCapacity
-                ? "rounded-full border-zinc-700 bg-zinc-900 text-zinc-300 font-mono text-[10px] px-3 py-0.5 tabular-nums"
-                : "rounded-full border-white/[0.12] bg-white/[0.05] text-zinc-200 font-mono text-[10px] px-3 py-0.5 tabular-nums"
+                ? "rounded-full border-zinc-700 bg-zinc-900 text-zinc-300 font-sans text-[10px] px-3 py-0.5 tabular-nums"
+                : "rounded-full border-white/[0.12] bg-white/[0.05] text-zinc-200 font-sans text-[10px] px-3 py-0.5 tabular-nums"
             }
           >
             {walletCount} / {walletLimit} Wallets
@@ -130,12 +130,12 @@ export function WalletTrackerForm({
           <div className="grid gap-4 md:grid-cols-3">
             <div className="md:col-span-2 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-300 font-medium">
+                <label className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-300 font-medium">
                   Public Solana Address
                 </label>
                 {hasInput && (
                   <span
-                    className={`text-[10px] font-mono flex items-center gap-1 ${
+                    className={`text-[10px] font-sans flex items-center gap-1 ${
                       isValid ? "text-white" : "text-zinc-400"
                     }`}
                   >
@@ -157,13 +157,13 @@ export function WalletTrackerForm({
                 onChange={(e) => setAddress(e.target.value)}
                 disabled={submitting || isAtCapacity}
                 aria-invalid={!isValid}
-                className="font-mono text-xs h-11 rounded-2xl bg-black/60 border-white/[0.08] text-white placeholder-zinc-600 focus:border-white/30 focus:ring-1 focus:ring-white/20 transition-all px-4"
+                className="font-sans text-xs h-11 rounded-2xl bg-black/60 border-white/[0.08] text-white placeholder-zinc-600 focus:border-white/30 focus:ring-1 focus:ring-white/20 transition-all px-4"
                 autoComplete="off"
                 spellCheck="false"
               />
               {!hasInput && !isAtCapacity && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-zinc-400">
-                  <span className="text-zinc-500 font-mono text-[10px] uppercase tracking-wider">Try sample:</span>
+                  <span className="text-zinc-500 font-sans text-[10px] uppercase tracking-wider">Try sample:</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -171,7 +171,7 @@ export function WalletTrackerForm({
                       setLabel("Foundation Treasury");
                       setTags("treasury, solana");
                     }}
-                    className="rounded-md border border-white/[0.12] bg-[rgba(255,255,255,0.04)] px-2 py-0.5 font-mono text-[10px] text-zinc-300 hover:text-white hover:border-white/25 hover:bg-[rgba(255,255,255,0.08)] transition-colors cursor-pointer"
+                    className="rounded-md border border-white/[0.12] bg-[rgba(255,255,255,0.04)] px-2 py-0.5 font-sans text-[10px] text-zinc-300 hover:text-white hover:border-white/25 hover:bg-[rgba(255,255,255,0.08)] transition-colors cursor-pointer"
                   >
                     Foundation Treasury
                   </button>
@@ -182,7 +182,7 @@ export function WalletTrackerForm({
                       setLabel("Raydium AMM V4");
                       setTags("dex, amm");
                     }}
-                    className="rounded-md border border-white/[0.12] bg-[rgba(255,255,255,0.04)] px-2 py-0.5 font-mono text-[10px] text-zinc-300 hover:text-white hover:border-white/25 hover:bg-[rgba(255,255,255,0.08)] transition-colors cursor-pointer"
+                    className="rounded-md border border-white/[0.12] bg-[rgba(255,255,255,0.04)] px-2 py-0.5 font-sans text-[10px] text-zinc-300 hover:text-white hover:border-white/25 hover:bg-[rgba(255,255,255,0.08)] transition-colors cursor-pointer"
                   >
                     Raydium AMM V4
                   </button>
@@ -191,7 +191,7 @@ export function WalletTrackerForm({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-300 font-medium">
+              <label className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-300 font-medium">
                 Display Label (Optional)
               </label>
               <Input
@@ -207,7 +207,7 @@ export function WalletTrackerForm({
 
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-1">
             <div className="flex-1 sm:max-w-md space-y-1.5">
-              <label className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-300 font-medium">
+              <label className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-300 font-medium">
                 Tags (Comma Separated)
               </label>
               <Input

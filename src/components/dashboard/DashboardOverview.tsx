@@ -40,7 +40,7 @@ export function DashboardOverview({
         {/* Left: Telemetry Overview Hero (7 cols) */}
         <div className="lg:col-span-7 rounded-3xl border border-white/[0.08] bg-zinc-950/70 p-8 sm:p-10 flex flex-col justify-between transition-all duration-500 hover:border-white/20">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-white/[0.04] border border-white/15 px-3.5 py-1 text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-300">
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/[0.04] border border-white/15 px-3.5 py-1 text-[10px] font-sans uppercase tracking-[0.2em] text-zinc-300">
               <span className="relative flex h-1.5 w-1.5">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
                 <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white" />
@@ -58,14 +58,14 @@ export function DashboardOverview({
 
           <div className="mt-8 pt-6 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-end justify-between gap-6">
             <div className="min-w-0">
-              <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-500">
+              <div className="text-[10px] font-sans uppercase tracking-[0.2em] text-zinc-500">
                 ACTIVE MONITORING CAPACITY
               </div>
               <div className="mt-2 flex items-baseline gap-3">
-                <span className="text-4xl leading-none font-semibold font-mono tabular-nums tracking-tight text-white">
+                <span className="text-4xl leading-none font-semibold font-sans tabular-nums tracking-tight text-white">
                   {wallets.length}
                 </span>
-                <span className="text-sm font-mono tabular-nums text-zinc-400">
+                <span className="text-sm font-sans tabular-nums text-zinc-400">
                   / {walletLimit} quota targets
                 </span>
               </div>
@@ -78,11 +78,11 @@ export function DashboardOverview({
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1 text-xs font-mono text-zinc-200 tabular-nums">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1 text-xs font-sans text-zinc-200 tabular-nums">
                   <span className="h-1.5 w-1.5 rounded-full bg-white" />
                   {activeCount} Active
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1 text-xs font-mono text-zinc-400 tabular-nums">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1 text-xs font-sans text-zinc-400 tabular-nums">
                   <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
                   {pausedCount} Paused
                 </span>
@@ -114,7 +114,7 @@ export function DashboardOverview({
           {/* Solana Stream Pulse Card */}
           <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/70 p-6 flex items-center justify-between gap-6 transition-all duration-500 hover:border-white/20">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+              <div className="flex items-center gap-2 text-[10px] font-sans uppercase tracking-[0.2em] text-zinc-400">
                 <span className="relative flex h-2 w-2">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
@@ -122,10 +122,10 @@ export function DashboardOverview({
                 <span>SOLANA RPC PIPELINE</span>
               </div>
               <div className="mt-2.5 flex flex-wrap items-baseline gap-2">
-                <span className="text-2xl font-bold font-mono tracking-tight text-white">
+                <span className="text-2xl font-bold font-sans tracking-tight text-white">
                   CONNECTED
                 </span>
-                <span className="text-xs font-mono text-zinc-400">WebSocket Multiplex</span>
+                <span className="text-xs font-sans text-zinc-400">WebSocket Multiplex</span>
               </div>
               <p className="mt-1 text-xs font-light text-zinc-400">
                 Direct block ingestion · logsSubscribe
@@ -166,14 +166,14 @@ export function DashboardOverview({
             <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/70 p-6 flex flex-col justify-between transition-all duration-500 hover:border-white/20">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-500">
+                  <span className="text-[10px] font-sans uppercase tracking-[0.2em] text-zinc-500">
                     FORENSICS
                   </span>
                   <span className="h-7 w-7 rounded-full bg-white/[0.05] border border-white/10 flex items-center justify-center text-white">
                     <Cpu className="h-3.5 w-3.5" />
                   </span>
                 </div>
-                <div className="mt-4 text-xl font-bold font-mono tracking-tight text-white">
+                <div className="mt-4 text-xl font-bold font-sans tracking-tight text-white">
                   ENRICHED
                 </div>
                 <div className="mt-1 text-xs font-light text-zinc-400">
@@ -181,7 +181,7 @@ export function DashboardOverview({
                 </div>
               </div>
 
-              <div className="mt-6 pt-4 border-t border-white/[0.08] flex items-center justify-between text-xs font-mono text-zinc-400">
+              <div className="mt-6 pt-4 border-t border-white/[0.08] flex items-center justify-between text-xs font-sans text-zinc-400">
                 <span>Signer / Fee Payer</span>
                 <button
                   onClick={() => onNavigateTab("intelligence")}
@@ -196,14 +196,14 @@ export function DashboardOverview({
             <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/70 p-6 flex flex-col justify-between transition-all duration-500 hover:border-white/20">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-500">
+                  <span className="text-[10px] font-sans uppercase tracking-[0.2em] text-zinc-500">
                     TIER STATUS
                   </span>
                   <span className="h-7 w-7 rounded-full bg-white/[0.05] border border-white/10 flex items-center justify-center text-white">
                     <CreditCard className="h-3.5 w-3.5" />
                   </span>
                 </div>
-                <div className="mt-4 text-xl font-bold font-mono tracking-tight text-white">
+                <div className="mt-4 text-xl font-bold font-sans tracking-tight text-white">
                   {isPro ? "PRO PILOT" : "FREE TIER"}
                 </div>
                 <div className="mt-1 text-xs font-light text-zinc-400">
@@ -211,7 +211,7 @@ export function DashboardOverview({
                 </div>
               </div>
 
-              <div className="mt-6 pt-4 border-t border-white/[0.08] flex items-center justify-between text-xs font-mono text-zinc-400">
+              <div className="mt-6 pt-4 border-t border-white/[0.08] flex items-center justify-between text-xs font-sans text-zinc-400">
                 <span>{isPro ? "Active Plan" : "Max 3 Wallets"}</span>
                 <button
                   onClick={() => onNavigateTab("billing")}
@@ -229,7 +229,7 @@ export function DashboardOverview({
       <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/70 p-8 sm:p-10 transition-all duration-500 hover:border-white/20">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-white/[0.08]">
           <div>
-            <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-500">
+            <div className="text-[10px] font-sans uppercase tracking-[0.2em] text-zinc-500">
               CURRENT TARGETS
             </div>
             <h3 className="text-xl font-semibold tracking-tight text-white mt-1">
@@ -269,18 +269,18 @@ export function DashboardOverview({
                   <div className="text-sm font-medium text-white group-hover:text-zinc-200 flex items-center gap-2">
                     <span>{w.label || "Unlabeled Target"}</span>
                     {w.is_paused && (
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-zinc-400">
+                      <span className="text-[10px] font-sans px-2 py-0.5 rounded-full bg-white/10 text-zinc-400">
                         Paused
                       </span>
                     )}
                   </div>
-                  <div className="font-mono text-xs text-zinc-500 mt-0.5">
+                  <div className="font-sans text-xs text-zinc-500 mt-0.5">
                     {shortAddress(w.address, 6)}
                   </div>
                 </div>
 
                 <div className="flex items-center gap-3 self-end sm:self-auto">
-                  <span className="text-xs font-mono text-zinc-400 group-hover:text-white flex items-center gap-1">
+                  <span className="text-xs font-sans text-zinc-400 group-hover:text-white flex items-center gap-1">
                     Live Stream <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
                   </span>
                 </div>

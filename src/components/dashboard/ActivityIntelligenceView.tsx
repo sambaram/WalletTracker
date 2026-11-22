@@ -34,7 +34,7 @@ export function ActivityIntelligenceView({
                 <h2 className="text-base sm:text-lg font-semibold tracking-tight text-white">
                   Activity Intelligence &amp; Forensics Engine
                 </h2>
-                <Badge className="rounded-full bg-white/10 text-white border border-white/20 font-mono text-[10px] tracking-wide px-3 py-0.5">
+                <Badge className="rounded-full bg-white/10 text-white border border-white/20 font-sans text-[10px] tracking-wide px-3 py-0.5">
                   Real-time Enriched
                 </Badge>
               </div>
@@ -62,7 +62,7 @@ export function ActivityIntelligenceView({
         {/* Distinct Intelligence Pillar Surface Archetypes */}
         <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6 pt-6 border-t border-white/[0.06]">
           <div className="rounded-2xl border border-white/[0.06] bg-black/40 p-5 space-y-2.5">
-            <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-400">
+            <div className="flex items-center gap-2 text-[10px] font-sans text-zinc-400">
               <ShieldCheck className="h-4 w-4 text-white shrink-0" />
               <span className="uppercase tracking-[0.14em]">Observed-Only Isolation</span>
             </div>
@@ -74,7 +74,7 @@ export function ActivityIntelligenceView({
           </div>
 
           <div className="rounded-2xl border border-white/[0.06] bg-black/40 p-5 space-y-2.5">
-            <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-400">
+            <div className="flex items-center gap-2 text-[10px] font-sans text-zinc-400">
               <Zap className="h-4 w-4 text-white shrink-0" />
               <span className="uppercase tracking-[0.14em]">MEV Tip Verification</span>
             </div>
@@ -85,7 +85,7 @@ export function ActivityIntelligenceView({
           </div>
 
           <div className="rounded-2xl border border-white/[0.06] bg-black/40 p-5 space-y-2.5">
-            <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-400">
+            <div className="flex items-center gap-2 text-[10px] font-sans text-zinc-400">
               <FileSearch className="h-4 w-4 text-white shrink-0" />
               <span className="uppercase tracking-[0.14em]">SPL Token Balance Deltas</span>
             </div>
@@ -99,14 +99,14 @@ export function ActivityIntelligenceView({
 
       {/* 10 Forensics Sections Reference Card */}
       <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 p-6 sm:p-8 backdrop-blur-xl">
-        <h3 className="text-[11px] font-mono uppercase tracking-[0.18em] text-zinc-400 font-medium mb-1.5">
+        <h3 className="text-[11px] font-sans uppercase tracking-[0.18em] text-zinc-400 font-medium mb-1.5">
           Integrated Forensics Drawer Architecture
         </h3>
         <p className="text-xs sm:text-sm text-zinc-400 mb-8 leading-relaxed">
           Clicking <strong className="text-white font-medium">Inspect</strong> on any transaction in the Live Activity table reveals the complete 10-section forensic audit:
         </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-xs font-mono">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-xs font-sans">
           {[
             { num: "01", title: "Execution Status", desc: "Confirmed slot & block time" },
             { num: "02", title: "Involvement Verdict", desc: "Observed vs Fee Payer" },
@@ -123,7 +123,7 @@ export function ActivityIntelligenceView({
               key={item.num}
               className="p-5 rounded-2xl border border-white/[0.06] bg-black/40 space-y-2.5 transition-all hover:border-white/20"
             >
-              <div className="inline-flex items-center justify-center rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-[10px] text-zinc-200 font-mono tabular-nums">
+              <div className="inline-flex items-center justify-center rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-[10px] text-zinc-200 font-sans tabular-nums">
                 {item.num}
               </div>
               <div className="text-white font-medium text-xs leading-snug">{item.title}</div>

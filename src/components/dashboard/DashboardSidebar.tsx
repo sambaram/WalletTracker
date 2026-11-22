@@ -63,7 +63,7 @@ export function DashboardSidebar({
       label: "Tracked Wallets",
       icon: Wallet,
       badge: (
-        <span className="font-mono text-[10px] tabular px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-zinc-300">
+        <span className="font-sans text-[10px] tabular px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-zinc-300">
           {walletCount}/{walletLimit}
         </span>
       ),
@@ -89,7 +89,7 @@ export function DashboardSidebar({
       label: "Billing & Quota",
       icon: CreditCard,
       badge: isPro ? (
-        <span className="text-[10px] font-mono uppercase text-black bg-white px-2 py-0.5 rounded-full font-semibold">
+        <span className="text-[10px] font-sans uppercase text-black bg-white px-2 py-0.5 rounded-full font-semibold">
           Pro
         </span>
       ) : null,
@@ -124,14 +124,14 @@ export function DashboardSidebar({
         </Link>
         <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.03] border border-white/15">
           <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-          <span className="text-[10px] font-mono text-zinc-300 uppercase tracking-widest">Mainnet</span>
+          <span className="text-[10px] font-sans text-zinc-300 uppercase tracking-widest">Mainnet</span>
         </div>
       </div>
 
       {/* Selected Wallet Quick Context */}
       {selectedWallet && (
         <div className="mx-5 mt-6 p-4 rounded-2xl border border-white/[0.08] bg-white/[0.02]">
-          <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500 mb-2">
+          <div className="flex items-center justify-between text-[10px] font-sans text-zinc-500 mb-2">
             <span className="uppercase tracking-widest flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
               TARGET
@@ -147,7 +147,7 @@ export function DashboardSidebar({
             <span className="text-xs font-medium text-white truncate">
               {selectedWallet.label || "Unlabeled Target"}
             </span>
-            <span className="text-[11px] font-mono text-zinc-400 shrink-0 tabular">
+            <span className="text-[11px] font-sans text-zinc-400 shrink-0 tabular">
               {shortAddress(selectedWallet.address, 4)}
             </span>
           </div>
@@ -156,7 +156,7 @@ export function DashboardSidebar({
 
       {/* Main Navigation */}
       <nav aria-label="Dashboard Navigation" className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto">
-        <div className="px-3 pb-3 text-[10px] font-mono uppercase tracking-[0.24em] text-zinc-500 font-medium">
+        <div className="px-3 pb-3 text-[10px] font-sans uppercase tracking-[0.24em] text-zinc-500 font-medium">
           TERMINAL // NAVIGATION
         </div>
         {navItems.map((item) => {
@@ -192,7 +192,7 @@ export function DashboardSidebar({
 
       {/* System & Quota Callout */}
       <div className="p-4 mx-5 mb-5 rounded-2xl border border-white/[0.08] bg-white/[0.02] text-xs">
-        <div className="flex items-center justify-between text-[10px] text-zinc-500 font-mono mb-2.5 uppercase tracking-wider">
+        <div className="flex items-center justify-between text-[10px] text-zinc-500 font-sans mb-2.5 uppercase tracking-wider">
           <span>Watchlist Quota</span>
           <span className="text-white font-semibold tabular">
             {walletCount} / {walletLimit}
@@ -204,7 +204,7 @@ export function DashboardSidebar({
             style={{ width: `${Math.min(100, (walletCount / Math.max(1, walletLimit)) * 100)}%` }}
           />
         </div>
-        <div className="flex items-center justify-between text-[10px] font-mono">
+        <div className="flex items-center justify-between text-[10px] font-sans">
           <span className={isPro ? "text-zinc-200 font-medium" : "text-zinc-500"}>
             {isPro ? "PRO PILOT // 25 MAX" : "FREE TIER // 3 MAX"}
           </span>
@@ -221,14 +221,14 @@ export function DashboardSidebar({
       <div className="p-4 border-t border-white/[0.08] bg-black">
         <div className="flex items-center justify-between px-2 py-1">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-8 w-8 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-[11px] font-mono font-semibold text-white shrink-0">
+            <div className="h-8 w-8 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-[11px] font-sans font-semibold text-white shrink-0">
               {userEmail ? userEmail.charAt(0).toUpperCase() : "W"}
             </div>
             <div className="min-w-0 flex flex-col">
               <span className="text-xs font-medium text-white truncate">
                 {userEmail ? userEmail.split("@")[0] : "Solana Wallet"}
               </span>
-              <span className="text-[10px] font-mono text-zinc-500 truncate">
+              <span className="text-[10px] font-sans text-zinc-500 truncate">
                 {userEmail || "Connected"}
               </span>
             </div>

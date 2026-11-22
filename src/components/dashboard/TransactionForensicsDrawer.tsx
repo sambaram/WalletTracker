@@ -70,20 +70,20 @@ export function mapTipPresentation(
     case 'COMMITTED':
       return {
         text: `Committed MEV tip: ${amountSol} SOL to ${mevTip.provider}`,
-        className: 'text-emerald-300 font-mono',
+        className: 'text-white font-medium font-sans',
         statusBadge: 'COMMITTED',
       };
     case 'ATTEMPTED_REVERTED':
       return {
         text: `Attempted MEV tip: ${amountSol} SOL to ${mevTip.provider} (reverted with transaction)`,
-        className: 'text-amber-300 font-mono',
+        className: 'text-zinc-400 font-sans',
         statusBadge: 'ATTEMPTED_REVERTED',
       };
     case 'UNKNOWN':
     default:
       return {
         text: `Unverified MEV tip (UNVERIFIED): ${amountSol} SOL to ${mevTip.provider} — not confirmed as paid`,
-        className: 'text-amber-200 font-mono',
+        className: 'text-zinc-400 font-sans',
         statusBadge: isTxFailed ? 'ATTEMPTED_REVERTED' : (rawStatus ?? 'UNKNOWN'),
       };
   }
@@ -158,10 +158,10 @@ export function TransactionForensicsDrawer({
         <div className="border-b border-white/[0.08] px-6 py-4 bg-[rgba(255,255,255,0.025)] backdrop-blur-xl sticky top-0 z-10 flex items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono tracking-widest uppercase bg-[rgba(255,255,255,0.11)] text-zinc-100 border border-white/[0.24]">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-sans tracking-widest uppercase bg-[rgba(255,255,255,0.11)] text-zinc-100 border border-white/[0.24]">
                 FORENSICS
               </span>
-              <span className="text-xs font-mono text-zinc-400 tabular-nums">
+              <span className="text-xs font-sans text-zinc-400 tabular-nums">
                 SLOT {row.slot ? row.slot.toLocaleString() : "UNKNOWN"}
               </span>
             </div>
@@ -183,7 +183,7 @@ export function TransactionForensicsDrawer({
                 </span>
               )}
             </SheetTitle>
-            <SheetDescription className="text-xs font-mono text-zinc-400 truncate max-w-sm sm:max-w-md mt-0.5">
+            <SheetDescription className="text-xs font-sans text-zinc-400 truncate max-w-sm sm:max-w-md mt-0.5">
               {shortAddress(row.signature, 12)}
             </SheetDescription>
           </div>
@@ -239,7 +239,7 @@ export function TransactionForensicsDrawer({
         <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6 text-sm divide-y divide-white/[0.07]">
           {/* SECTION 1: Execution & Involvement Verdict */}
           <div className="space-y-3 pt-0">
-            <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
+            <h3 className="text-[11px] font-sans uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
               <Terminal className="h-3.5 w-3.5 text-zinc-200" />
               1. Execution &amp; Involvement Verdict
             </h3>
@@ -255,7 +255,7 @@ export function TransactionForensicsDrawer({
                 <p className="text-xs text-zinc-300">
                   Wallet involvement could not be determined from the available transaction metadata.
                 </p>
-                <p className="text-[11px] text-zinc-500 font-mono leading-relaxed">
+                <p className="text-[11px] text-zinc-500 font-sans leading-relaxed">
                   No signer, fee-payer, participant, or balance-impact claim is made for this record.
                 </p>
               </div>
@@ -272,7 +272,7 @@ export function TransactionForensicsDrawer({
                     ? "Observed in transaction — no wallet action or balance impact."
                     : "Observed in transaction — no wallet action detected; balance impact was not fully verified."}
                 </p>
-                <p className="text-[11px] text-zinc-500 font-mono leading-relaxed">
+                <p className="text-[11px] text-zinc-500 font-sans leading-relaxed">
                   Wallet ({shortAddress(walletAddress, 6)}) was referenced in account keys or an inner instruction but did not authorize execution or pay fees.
                   {tokenMetadataStatus === "complete"
                     ? " No token balance change was recorded."
@@ -311,29 +311,29 @@ export function TransactionForensicsDrawer({
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
               <div className="cadelyt-linear-row rounded-xl p-3">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 block">
+                <span className="text-[10px] font-sans uppercase tracking-wider text-zinc-500 block">
                   Operation Category
                 </span>
                 <span className="text-xs font-medium text-white mt-0.5 block">
                   {classificationText}
                 </span>
-                <span className="text-[10px] font-mono text-zinc-500 mt-0.5 block">
+                <span className="text-[10px] font-sans text-zinc-500 mt-0.5 block">
                   {isFailed ? "Reverted on-chain" : isSuccess ? "Confirmed" : "Unverified"}
                 </span>
               </div>
               <div className="cadelyt-linear-row rounded-xl p-3">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 block">
+                <span className="text-[10px] font-sans uppercase tracking-wider text-zinc-500 block">
                   Block Time (UTC)
                 </span>
-                <span className="text-xs font-mono text-zinc-300 mt-0.5 block">
+                <span className="text-xs font-sans text-zinc-300 mt-0.5 block">
                   {row.block_time ? new Date(row.block_time).toUTCString() : "Pending"}
                 </span>
               </div>
               <div className="cadelyt-linear-row rounded-xl p-3 col-span-2 sm:col-span-1">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 block">
+                <span className="text-[10px] font-sans uppercase tracking-wider text-zinc-500 block">
                   Slot Height
                 </span>
-                <span className="text-xs font-mono tabular-nums text-zinc-300 mt-0.5 block">
+                <span className="text-xs font-sans tabular-nums text-zinc-300 mt-0.5 block">
                   {row.slot ? row.slot.toLocaleString() : "—"}
                 </span>
               </div>
@@ -342,7 +342,7 @@ export function TransactionForensicsDrawer({
 
           {/* SECTION 2: Fee & Native SOL Accounting Breakdown */}
           <div className="space-y-3 pt-6">
-            <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
+            <h3 className="text-[11px] font-sans uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
               <Zap className="h-3.5 w-3.5 text-zinc-200" />
               2. Fee Accounting &amp; Native SOL Delta
             </h3>
@@ -351,13 +351,13 @@ export function TransactionForensicsDrawer({
               <div className="cadelyt-linear-panel rounded-xl p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-zinc-300 font-medium">Native SOL Delta</span>
-                  <Badge variant="outline" className="rounded-full border-white/[0.12] text-[10px] font-mono text-zinc-400">
+                  <Badge variant="outline" className="rounded-full border-white/[0.12] text-[10px] font-sans text-zinc-400">
                     {row.is_fee_payer === true ? "EXCL. FEE" : "NET"}
                   </Badge>
                 </div>
                 <div
                   className={cn(
-                    "text-lg font-mono tabular-nums font-bold mt-2 break-all",
+                    "text-lg font-sans tabular-nums font-bold mt-2 break-all",
                     solDeltaRaw !== null && solDeltaRaw > 0n && "text-emerald-400",
                     solDeltaRaw !== null && solDeltaRaw < 0n && "text-rose-400",
                     (solDeltaRaw === null || solDeltaRaw === 0n) && "text-zinc-200",
@@ -375,11 +375,11 @@ export function TransactionForensicsDrawer({
               <div className="cadelyt-prism rounded-xl p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-zinc-300 font-medium">Tracked Wallet Fee</span>
-                  <Badge variant="outline" className="rounded-full border-white/[0.12] text-[10px] font-mono text-zinc-400">
+                  <Badge variant="outline" className="rounded-full border-white/[0.12] text-[10px] font-sans text-zinc-400">
                     DEBIT
                   </Badge>
                 </div>
-                <div className="text-lg font-mono tabular-nums font-bold text-white mt-2">
+                <div className="text-lg font-sans tabular-nums font-bold text-white mt-2">
                   {formatFee(effectiveWalletFee)}
                 </div>
                 <p className="text-[11px] text-zinc-400 mt-1">
@@ -394,11 +394,11 @@ export function TransactionForensicsDrawer({
               <div className="cadelyt-linear-panel rounded-xl p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-zinc-300 font-medium">Transaction Network Fee</span>
-                  <Badge variant="outline" className="rounded-full border-white/[0.12] text-[10px] font-mono text-zinc-400">
+                  <Badge variant="outline" className="rounded-full border-white/[0.12] text-[10px] font-sans text-zinc-400">
                     VALIDATOR
                   </Badge>
                 </div>
-                <div className="text-lg font-mono tabular-nums font-bold text-zinc-200 mt-2">
+                <div className="text-lg font-sans tabular-nums font-bold text-zinc-200 mt-2">
                   {formatFee(networkFeeLamports)}
                 </div>
                 <p className="text-[11px] text-zinc-400 mt-1">
@@ -411,22 +411,22 @@ export function TransactionForensicsDrawer({
           {/* SECTION 3: Failure Diagnostics (if failed) */}
           {(row.status === "failed" || row.failure_message || row.intelligence?.failure) && (
             <div className="space-y-3 pt-6">
-              <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-rose-400 flex items-center gap-1.5">
+              <h3 className="text-[11px] font-sans uppercase tracking-[0.14em] text-rose-400 flex items-center gap-1.5">
                 <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
                 3. Failure Diagnostics
               </h3>
 
               <div className="rounded-xl border border-rose-500/30 bg-rose-950/25 backdrop-blur-md p-4 space-y-3">
                 <div>
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-rose-400/90 font-semibold block">
+                  <span className="text-[10px] font-sans uppercase tracking-wider text-rose-400/90 font-semibold block">
                     Failure Details
                   </span>
-                  <p className="text-xs font-mono text-rose-200 mt-1 select-all break-words">
+                  <p className="text-xs font-sans text-rose-200 mt-1 select-all break-words">
                     {row.failure_message || row.intelligence?.failure?.message || "Transaction reverted on-chain."}
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-rose-500/20 text-xs font-mono text-zinc-300">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-rose-500/20 text-xs font-sans text-zinc-300">
                   {((row.failure_instruction_index !== null && row.failure_instruction_index !== undefined) ||
                     row.intelligence?.failure?.instruction_index !== null) && (
                     <div>
@@ -455,17 +455,17 @@ export function TransactionForensicsDrawer({
             const tipPres = mapTipPresentation(row.status, row.mev_tip);
             return (
               <div className="space-y-3 pt-6">
-                <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-amber-400 flex items-center gap-1.5">
+                <h3 className="text-[11px] font-sans uppercase tracking-[0.14em] text-amber-400 flex items-center gap-1.5">
                   <Zap className="h-3.5 w-3.5 text-amber-400" />
                   4. MEV Intelligence &amp; Tip Verification
                 </h3>
 
                 <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 backdrop-blur-md p-4 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono uppercase text-[10px] tracking-wider text-amber-400 font-semibold">
+                    <span className="font-sans uppercase text-[10px] tracking-wider text-amber-400 font-semibold">
                       MEV Tip Details
                     </span>
-                    <Badge variant="outline" className="rounded-full border-amber-500/35 text-amber-300 text-[10px] uppercase font-mono">
+                    <Badge variant="outline" className="rounded-full border-amber-500/35 text-amber-300 text-[10px] uppercase font-sans">
                       {row.mev_tip.provider}
                     </Badge>
                   </div>
@@ -474,7 +474,7 @@ export function TransactionForensicsDrawer({
                     {tipPres.text}
                   </p>
 
-                  <div className="pt-1 text-[11px] font-mono text-zinc-400 flex items-center justify-between">
+                  <div className="pt-1 text-[11px] font-sans text-zinc-400 flex items-center justify-between">
                     <span>Recipient: {shortAddress(row.mev_tip.recipient, 8)}</span>
                     <span>Status: {tipPres.statusBadge}</span>
                   </div>
@@ -486,17 +486,17 @@ export function TransactionForensicsDrawer({
           {/* SECTION 5: Token Balance Changes (Net) */}
           <div className="space-y-3 pt-6">
             <div className="flex items-center justify-between">
-              <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
+              <h3 className="text-[11px] font-sans uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
                 <Layers className="h-3.5 w-3.5 text-zinc-200" />
                 5. Token Balance Deltas (Net)
               </h3>
-              <span className="text-xs font-mono text-zinc-500 tabular-nums">
+              <span className="text-xs font-sans text-zinc-500 tabular-nums">
                 {row.token_deltas.length} asset{row.token_deltas.length === 1 ? "" : "s"}
               </span>
             </div>
 
             {tokenMetadataStatus && tokenMetadataStatus !== "complete" && row.token_deltas.length > 0 && (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-300 font-mono flex items-start gap-2">
+              <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-300 font-sans flex items-start gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
                 <div>
                   <span className="font-semibold block text-amber-400 text-[11px] uppercase tracking-wider">
@@ -522,7 +522,7 @@ export function TransactionForensicsDrawer({
             ) : (
               <div className="cadelyt-linear-panel rounded-xl overflow-x-auto">
                 <table className="w-full text-xs">
-                  <thead className="bg-[rgba(255,255,255,0.03)] border-b border-white/[0.07] text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                  <thead className="bg-[rgba(255,255,255,0.03)] border-b border-white/[0.07] text-[10px] font-sans uppercase tracking-wider text-zinc-400">
                     <tr>
                       <th className="px-4 py-2 text-left font-normal">Token Mint</th>
                       <th className="px-4 py-2 text-right font-normal">Net Amount Delta</th>
@@ -535,7 +535,7 @@ export function TransactionForensicsDrawer({
 
                       return (
                         <tr key={idx} className="hover:bg-[rgba(255,255,255,0.035)] transition-colors">
-                          <td className="px-4 py-2.5 font-mono text-[11px]">
+                          <td className="px-4 py-2.5 font-sans text-[11px]">
                             <div className="flex items-center gap-1.5">
                               <span className="text-white font-medium">{shortAddress(delta.mint, 6)}</span>
                               <Button
@@ -560,7 +560,7 @@ export function TransactionForensicsDrawer({
                           </td>
                           <td
                             className={cn(
-                              "px-4 py-2.5 text-right font-mono tabular-nums font-medium",
+                              "px-4 py-2.5 text-right font-sans tabular-nums font-medium",
                               isPositive && "text-emerald-400",
                               isNegative && "text-rose-400",
                               !isPositive && !isNegative && "text-zinc-400",
@@ -568,7 +568,7 @@ export function TransactionForensicsDrawer({
                           >
                             {formatted}
                           </td>
-                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-zinc-500">
+                          <td className="px-4 py-2.5 text-right font-sans tabular-nums text-zinc-500">
                             {delta.decimals}
                           </td>
                         </tr>
@@ -582,18 +582,18 @@ export function TransactionForensicsDrawer({
 
           {/* SECTION 6: Full Identifiers & Diagnostics */}
           <div className="space-y-3 pt-6">
-            <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
+            <h3 className="text-[11px] font-sans uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-1.5">
               <Code2 className="h-3.5 w-3.5 text-zinc-200" />
               6. Cryptographic Identifiers
             </h3>
 
             <div className="cadelyt-linear-panel rounded-xl p-4 space-y-3 text-xs">
               <div>
-                <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 block mb-1">
+                <span className="text-[10px] font-sans uppercase tracking-wider text-zinc-500 block mb-1">
                   Full Signature (Base58)
                 </span>
                 <div className="flex items-center justify-between gap-2 bg-black/45 px-3 py-2 rounded-lg border border-white/[0.08]">
-                  <span className="font-mono text-[11px] text-zinc-200 select-all break-all">
+                  <span className="font-sans text-[11px] text-zinc-200 select-all break-all">
                     {row.signature}
                   </span>
                   <Button
@@ -609,11 +609,11 @@ export function TransactionForensicsDrawer({
               </div>
 
               <div>
-                <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 block mb-1">
+                <span className="text-[10px] font-sans uppercase tracking-wider text-zinc-500 block mb-1">
                   Monitored Wallet Target
                 </span>
                 <div className="flex items-center justify-between gap-2 bg-black/45 px-3 py-2 rounded-lg border border-white/[0.08]">
-                  <span className="font-mono text-[11px] text-zinc-200 select-all break-all">
+                  <span className="font-sans text-[11px] text-zinc-200 select-all break-all">
                     {walletAddress}
                   </span>
                   <Button
@@ -636,12 +636,12 @@ export function TransactionForensicsDrawer({
                   className="w-full rounded-xl border-white/[0.11] bg-[rgba(255,255,255,0.04)] hover:bg-[rgba(255,255,255,0.08)] text-zinc-300 hover:text-white text-xs justify-between cursor-pointer"
                   onClick={() => setShowRawJson((prev) => !prev)}
                 >
-                  <span className="font-mono text-[11px]">RAW ACTIVITY ENVELOPE (JSON)</span>
+                  <span className="font-sans text-[11px]">RAW ACTIVITY ENVELOPE (JSON)</span>
                   {showRawJson ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                 </Button>
 
                 {showRawJson && (
-                  <pre className="mt-2 p-3 bg-black/75 rounded-lg border border-white/[0.08] font-mono text-[10px] text-zinc-400 overflow-x-auto max-h-60 select-all">
+                  <pre className="mt-2 p-3 bg-black/75 rounded-lg border border-white/[0.08] font-sans text-[10px] text-zinc-400 overflow-x-auto max-h-60 select-all">
                     {JSON.stringify(row, null, 2)}
                   </pre>
                 )}

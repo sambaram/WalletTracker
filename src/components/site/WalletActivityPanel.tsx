@@ -58,26 +58,26 @@ function LiveStatusIndicator({ status }: { status: LiveConnectionStatus }) {
   if (status === "live") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono tracking-wide font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/25"
+        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-sans tracking-widest uppercase font-medium bg-white/[0.08] text-white border border-white/20 backdrop-blur-xl"
         title="Connected to live Solana network stream"
       >
         <span className="relative flex h-1.5 w-1.5">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-400"></span>
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white"></span>
         </span>
-        Live
+        Live Stream
       </span>
     );
   }
   if (status === "reconnecting") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono tracking-wide font-medium bg-amber-500/10 text-amber-400 border border-amber-500/25"
+        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-sans tracking-widest uppercase font-medium bg-white/[0.04] text-zinc-400 border border-white/10"
         title="Reconnecting to live stream..."
       >
         <span className="relative flex h-1.5 w-1.5">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-400"></span>
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-zinc-400 opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-zinc-400"></span>
         </span>
         Reconnecting…
       </span>
@@ -86,16 +86,16 @@ function LiveStatusIndicator({ status }: { status: LiveConnectionStatus }) {
   if (status === "polling") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono tracking-wide font-medium bg-sky-500/10 text-sky-400 border border-sky-500/25"
+        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-sans tracking-widest uppercase font-medium bg-white/[0.04] text-zinc-300 border border-white/10"
         title="Fallback auto-sync active while dashboard is visible"
       >
-        <span className="inline-flex rounded-full h-1.5 w-1.5 bg-sky-400"></span>
+        <span className="inline-flex rounded-full h-1.5 w-1.5 bg-white"></span>
         Auto-sync (12s)
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono tracking-wide font-medium bg-zinc-900 text-zinc-400 border border-zinc-800">
+    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-sans tracking-widest uppercase font-medium bg-white/[0.02] text-zinc-500 border border-white/[0.06]">
       <span className="inline-flex rounded-full h-1.5 w-1.5 bg-zinc-600"></span>
       {status === "connecting" ? "Connecting…" : "Offline"}
     </span>
@@ -229,10 +229,10 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
             <LiveStatusIndicator status={liveStatus} />
           </div>
           <div className="flex items-center gap-2 mt-1">
-            <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-500">
+            <span className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-500">
               TARGET
             </span>
-            <p className="font-mono text-xs text-zinc-100 font-medium tabular-nums">
+            <p className="font-sans text-xs text-zinc-100 font-medium tabular-nums">
               {shortAddress(address, 8)}
             </p>
           </div>
@@ -254,10 +254,10 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
 
       {/* Mock Demo Banner */}
       {activity.data?.ok && activity.data.is_mock && (
-        <div className="flex items-center gap-2 border-b border-amber-500/20 bg-amber-500/10 px-6 py-2.5 text-xs text-amber-400 font-medium">
+        <div className="flex items-center gap-2 border-b border-white/[0.08] bg-white/[0.03] px-6 py-2.5 text-xs text-zinc-300 font-normal">
           <Badge
             variant="outline"
-            className="border-amber-500/30 text-amber-400 text-[10px] uppercase font-mono tracking-wider"
+            className="border-white/20 bg-white/10 text-white text-[10px] uppercase font-sans tracking-wider"
           >
             Demo / Mock
           </Badge>
@@ -270,11 +270,11 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
 
       {/* Sync Notice Banner */}
       {notice && (
-        <div className="border-b border-zinc-800 bg-zinc-900/60 px-6 py-2.5 text-xs font-mono text-zinc-300 flex items-center justify-between">
+        <div className="border-b border-zinc-800 bg-zinc-900/60 px-6 py-2.5 text-xs font-sans text-zinc-300 flex items-center justify-between">
           <span>{notice}</span>
           <button
             onClick={() => setNotice(null)}
-            className="text-zinc-500 hover:text-zinc-300 text-[10px] uppercase tracking-wider font-mono ml-4"
+            className="text-zinc-500 hover:text-zinc-300 text-[10px] uppercase tracking-wider font-sans ml-4"
           >
             Dismiss
           </button>
@@ -291,12 +291,12 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
               placeholder="Filter by signature, type, or token..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="bg-transparent border-0 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none w-full font-mono"
+              className="bg-transparent border-0 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none w-full font-sans"
             />
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery("")}
-                className="text-[10px] text-zinc-200 hover:text-white uppercase tracking-wider font-mono cursor-pointer"
+                className="text-[10px] text-zinc-200 hover:text-white uppercase tracking-wider font-sans cursor-pointer"
               >
                 Clear
               </button>
@@ -305,7 +305,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Type filter segmented capsule */}
-            <div className="flex flex-wrap items-center bg-[rgba(255,255,255,0.04)] rounded-full border border-white/[0.09] p-0.5 text-[11px] font-mono">
+            <div className="flex flex-wrap items-center bg-[rgba(255,255,255,0.04)] rounded-full border border-white/[0.09] p-0.5 text-[11px] font-sans">
               <button
                 onClick={() => setTypeFilter("all")}
                 className={cn(
@@ -353,7 +353,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
             </div>
 
             {/* Status filter segmented capsule */}
-            <div className="flex flex-wrap items-center bg-[rgba(255,255,255,0.04)] rounded-full border border-white/[0.09] p-0.5 text-[11px] font-mono">
+            <div className="flex flex-wrap items-center bg-[rgba(255,255,255,0.04)] rounded-full border border-white/[0.09] p-0.5 text-[11px] font-sans">
               <button
                 onClick={() => setStatusFilter("all")}
                 className={cn(
@@ -370,8 +370,8 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                 className={cn(
                   "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
                   statusFilter === "success"
-                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-medium"
-                    : "text-zinc-400 hover:text-zinc-200 border border-transparent",
+                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
+                    : "text-zinc-400 hover:text-zinc-100 border border-transparent",
                 )}
               >
                 Successful
@@ -381,8 +381,8 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                 className={cn(
                   "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
                   statusFilter === "failed"
-                    ? "bg-rose-500/20 text-rose-300 border border-rose-400/30 font-medium"
-                    : "text-zinc-400 hover:text-zinc-200 border border-transparent",
+                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
+                    : "text-zinc-400 hover:text-zinc-100 border border-transparent",
                 )}
               >
                 Failed Only
@@ -401,7 +401,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
         </div>
       ) : activity.isError ? (
         <div className="p-8 text-center bg-zinc-950/30">
-          <p className="text-sm text-destructive font-mono">
+          <p className="text-sm text-destructive font-sans">
             {activity.error instanceof Error ? activity.error.message : "Could not load activity."}
           </p>
           <Button
@@ -416,19 +416,19 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
       ) : allRows.length === 0 ? (
         <div className="p-12 text-center bg-zinc-950/20">
           <Terminal className="h-8 w-8 text-zinc-600 mx-auto mb-2" />
-          <p className="text-sm text-muted-foreground font-mono">
+          <p className="text-sm text-muted-foreground font-sans">
             No stored activity yet. Select “Refresh” to fetch recent transactions from Solana.
           </p>
         </div>
       ) : filteredRows.length === 0 ? (
-        <div className="p-10 text-center text-xs text-zinc-500 font-mono">
+        <div className="p-10 text-center text-xs text-zinc-500 font-sans">
           No transactions match your search filter criteria.
         </div>
       ) : (
         <>
           <div className="overflow-x-auto w-full">
             <table className="w-full text-sm tabular-nums">
-              <thead className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400 bg-[rgba(255,255,255,0.025)] border-b border-white/[0.07]">
+              <thead className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-400 bg-[rgba(255,255,255,0.025)] border-b border-white/[0.07]">
                 <tr>
                   <th scope="col" className="w-8 px-3 py-2.5 text-center"></th>
                   <th scope="col" className="px-4 py-2.5 text-left font-normal">
@@ -503,7 +503,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                           hasDetails && "cursor-pointer",
                           isExpanded && "bg-[rgba(255,255,255,0.06)]",
                           newlyReceivedIds.has(row.id) &&
-                            "bg-emerald-500/12 border-l-2 border-l-emerald-400",
+                            "bg-white/[0.08] border-l-2 border-l-white",
                         )}
                         onClick={() => {
                           if (hasDetails) {
@@ -521,29 +521,29 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap">
                           <div className="flex items-center gap-2 whitespace-nowrap">
-                            <span className="font-mono text-xs font-medium text-white">
+                            <span className="font-sans text-xs font-medium text-white">
                               {shortAddress(row.signature, 8)}
                             </span>
                             {row.token_deltas.length > 0 && (
-                              <span className="text-[11px] font-mono text-zinc-300 bg-[rgba(255,255,255,0.05)] px-2 py-0.5 rounded-full border border-white/[0.09] whitespace-nowrap shrink-0">
+                              <span className="text-[11px] font-sans text-zinc-300 bg-[rgba(255,255,255,0.05)] px-2 py-0.5 rounded-full border border-white/[0.09] whitespace-nowrap shrink-0">
                                 ({row.token_deltas.length} token delta
                                 {row.token_deltas.length === 1 ? "" : "s"})
                               </span>
                             )}
                           </div>
                         </td>
-                        <td className="tabular px-3 py-3.5 font-mono text-xs text-zinc-400">
+                        <td className="tabular px-3 py-3.5 font-sans text-xs text-zinc-400">
                           {formatTime(row.block_time)}
                         </td>
                         <td className="px-3 py-3.5">
                           <Badge
                             variant={status.variant}
                             className={cn(
-                              "rounded-full text-[10px] font-mono uppercase tracking-wider font-medium px-2.5",
+                              "rounded-full text-[10px] font-sans uppercase tracking-wider font-medium px-2.5",
                               row.status === "success" &&
-                                "bg-emerald-500/12 text-emerald-300 border-emerald-400/25 hover:bg-emerald-500/12",
+                                "bg-white/10 text-white border-white/20 hover:bg-white/10",
                               row.status === "failed" &&
-                                "bg-rose-500/12 text-rose-300 border-rose-400/30 hover:bg-rose-500/12",
+                                "bg-white/[0.04] text-zinc-400 border-white/10 hover:bg-white/[0.04]",
                             )}
                           >
                             {status.text}
@@ -557,7 +557,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                             <div className="mt-1">
                               <Badge
                                 variant="outline"
-                                className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-mono font-normal py-0"
+                                className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-sans font-normal py-0"
                               >
                                 Observed Only
                               </Badge>
@@ -567,14 +567,14 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                             <div className="mt-1">
                               <Badge
                                 variant="outline"
-                                className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-mono font-normal py-0"
+                                className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-sans font-normal py-0"
                               >
                                 Role Unknown
                               </Badge>
                             </div>
                           )}
                         </td>
-                        <td className="tabular hidden px-3 py-3.5 text-xs font-mono text-zinc-300 lg:table-cell">
+                        <td className="tabular hidden px-3 py-3.5 text-xs font-sans text-zinc-300 lg:table-cell">
                           {walletFee ?? "—"}
                         </td>
                         <td
@@ -584,7 +584,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                           <div className="inline-flex items-center justify-end gap-2.5">
                             <button
                               onClick={() => setForensicRow(row)}
-                              className="rounded-full px-2.5 py-1 bg-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.16)] border border-white/[0.22] text-[10px] font-mono text-zinc-100 hover:text-white uppercase tracking-wider transition-all cursor-pointer"
+                              className="rounded-full px-2.5 py-1 bg-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.16)] border border-white/[0.22] text-[10px] font-sans text-zinc-100 hover:text-white uppercase tracking-wider transition-all cursor-pointer"
                               title="Open Full Forensic Inspection"
                             >
                               Inspect
@@ -630,15 +630,15 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
 
                               <div className="grid grid-cols-2 gap-4 border-b border-zinc-800/60 pb-3 md:grid-cols-4">
                                 <div>
-                                  <span className="text-zinc-500 font-mono uppercase text-[10px] tracking-wider block">
+                                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
                                     Slot
                                   </span>
-                                  <p className="font-mono text-zinc-200 mt-0.5">
+                                  <p className="font-sans text-zinc-200 mt-0.5">
                                     {row.slot?.toLocaleString() ?? "—"}
                                   </p>
                                 </div>
                                 <div>
-                                  <span className="text-zinc-500 font-mono uppercase text-[10px] tracking-wider block">
+                                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
                                     Operation Category
                                   </span>
                                   <p className="text-zinc-200 mt-0.5">
@@ -647,14 +647,14 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                   </p>
                                 </div>
                                 <div>
-                                  <span className="text-zinc-500 font-mono uppercase text-[10px] tracking-wider block">
+                                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
                                     Native SOL Delta
                                   </span>
                                   <p
                                     className={cn(
-                                      "font-mono mt-0.5 font-medium tabular-nums break-all",
-                                      solDeltaRaw !== null && solDeltaRaw > 0n && "text-emerald-400",
-                                      solDeltaRaw !== null && solDeltaRaw < 0n && "text-rose-400",
+                                      "font-sans mt-0.5 font-medium tabular-nums break-all",
+                                      solDeltaRaw !== null && solDeltaRaw > 0n && "text-white font-semibold",
+                                      solDeltaRaw !== null && solDeltaRaw < 0n && "text-zinc-400",
                                       (solDeltaRaw === null || solDeltaRaw === 0n) && "text-zinc-300",
                                     )}
                                   >
@@ -667,10 +667,10 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                   </p>
                                 </div>
                                 <div>
-                                  <span className="text-zinc-500 font-mono uppercase text-[10px] tracking-wider block">
+                                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
                                     Fee Details
                                   </span>
-                                  <div className="font-mono mt-0.5 space-y-0.5 text-xs text-zinc-200">
+                                  <div className="font-sans mt-0.5 space-y-0.5 text-xs text-zinc-200">
                                     {row.wallet_fee_lamports !== null &&
                                     row.wallet_fee_lamports !== undefined ? (
                                       <>
@@ -735,10 +735,10 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                   </div>
                                 </div>
                                 <div>
-                                  <span className="text-zinc-500 font-mono uppercase text-[10px] tracking-wider block">
+                                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
                                     Full Signature
                                   </span>
-                                  <p className="font-mono break-all mt-0.5 text-[11px] select-all text-zinc-300">
+                                  <p className="font-sans break-all mt-0.5 text-[11px] select-all text-zinc-300">
                                     {row.signature}
                                   </p>
                                 </div>
@@ -750,11 +750,11 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                   row.intelligence?.failure,
                               ) && (
                                 <div className="rounded border border-rose-500/30 bg-rose-950/20 p-3 space-y-1 text-xs">
-                                  <span className="text-rose-400 font-mono uppercase text-[10px] tracking-wider font-semibold block">
+                                  <span className="text-rose-400 font-sans uppercase text-[10px] tracking-wider font-semibold block">
                                     Failure Details
                                   </span>
                                   {(row.failure_message || row.intelligence?.failure?.message) && (
-                                    <p className="text-rose-300 font-medium font-mono">
+                                    <p className="text-rose-300 font-medium font-sans">
                                       {row.failure_message || row.intelligence?.failure?.message}
                                     </p>
                                   )}
@@ -765,7 +765,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                       row.intelligence?.failure?.instruction_index !==
                                         undefined) ||
                                     row.intelligence?.failure?.program_id) && (
-                                    <div className="flex flex-wrap gap-4 text-zinc-400 font-mono text-[11px] pt-1">
+                                    <div className="flex flex-wrap gap-4 text-zinc-400 font-sans text-[11px] pt-1">
                                       {(row.failure_instruction_index !== null &&
                                         row.failure_instruction_index !== undefined) ||
                                       (row.intelligence?.failure?.instruction_index !== null &&
@@ -793,14 +793,14 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                               {row.mev_tip && (() => {
                                 const tipPres = mapTipPresentation(row.status, row.mev_tip);
                                 return (
-                                  <div className="rounded border border-amber-500/30 bg-amber-950/20 p-2.5 font-mono text-xs">
-                                    <span className="text-amber-400 font-mono uppercase text-[10px] tracking-wider block mb-1">
+                                  <div className="rounded border border-amber-500/30 bg-amber-950/20 p-2.5 font-sans text-xs">
+                                    <span className="text-amber-400 font-sans uppercase text-[10px] tracking-wider block mb-1">
                                       MEV Tip Details
                                     </span>
                                     <p className={tipPres.className}>
                                       {tipPres.text}
                                     </p>
-                                    <div className="pt-1 text-[11px] font-mono text-zinc-400 flex items-center justify-between">
+                                    <div className="pt-1 text-[11px] font-sans text-zinc-400 flex items-center justify-between">
                                       <span>Recipient: {shortAddress(row.mev_tip.recipient, 8)}</span>
                                       <span>Status: {tipPres.statusBadge}</span>
                                     </div>
@@ -810,12 +810,12 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
 
                               {row.token_deltas.length > 0 && (
                                 <div>
-                                  <h4 className="font-medium text-white mb-2 text-xs font-mono uppercase tracking-wider">
+                                  <h4 className="font-medium text-white mb-2 text-xs font-sans uppercase tracking-wider">
                                     Token Balance Deltas (Net)
                                   </h4>
                                   <div className="rounded-xl border border-white/[0.09] bg-black/45 overflow-x-auto">
                                     <table className="w-full text-xs">
-                                      <thead className="bg-[rgba(255,255,255,0.03)] text-zinc-400 text-[10px] font-mono uppercase tracking-wider border-b border-white/[0.07]">
+                                      <thead className="bg-[rgba(255,255,255,0.03)] text-zinc-400 text-[10px] font-sans uppercase tracking-wider border-b border-white/[0.07]">
                                         <tr>
                                           <th className="px-3 py-1.5 text-left font-normal">
                                             Token Mint
@@ -834,20 +834,20 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                             resolveTokenDeltaView(delta);
                                           return (
                                             <tr key={idx} className="hover:bg-zinc-900/40">
-                                              <td className="px-3 py-2 font-mono text-[11px] text-zinc-300">
+                                              <td className="px-3 py-2 font-sans text-[11px] text-zinc-300">
                                                 {shortAddress(delta.mint, 6)}
                                               </td>
                                               <td
                                                 className={cn(
-                                                  "tabular px-3 py-2 text-right font-mono font-medium",
-                                                  isPositive && "text-emerald-400",
-                                                  isNegative && "text-rose-400",
+                                                  "tabular px-3 py-2 text-right font-sans font-medium",
+                                                  isPositive && "text-white font-semibold",
+                                                  isNegative && "text-zinc-400",
                                                   !isPositive && !isNegative && "text-zinc-400",
                                                 )}
                                               >
                                                 {formatted}
                                               </td>
-                                              <td className="tabular px-3 py-2 text-right text-zinc-500 font-mono">
+                                              <td className="tabular px-3 py-2 text-right text-zinc-500 font-sans">
                                                 {delta.decimals}
                                               </td>
                                             </tr>
@@ -870,7 +870,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
           </div>
 
           {activity.data?.ok && activity.data.truncated && (
-            <p className="border-t border-white/[0.07] px-5 sm:px-6 py-2.5 text-xs font-mono text-zinc-500 bg-[rgba(255,255,255,0.015)]">
+            <p className="border-t border-white/[0.07] px-5 sm:px-6 py-2.5 text-xs font-sans text-zinc-500 bg-[rgba(255,255,255,0.015)]">
               Showing the most recent transactions only.
             </p>
           )}
