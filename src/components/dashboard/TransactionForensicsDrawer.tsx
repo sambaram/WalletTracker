@@ -31,6 +31,7 @@ import {
   resolveTokenDeltaView,
 } from "@/lib/solana-format";
 import type { ActivityRow } from "@/lib/activity.functions";
+import type { MevTipStatus } from "@/lib/solana-activity";
 import { cn } from "@/lib/utils";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
@@ -51,6 +52,61 @@ interface TransactionForensicsDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   walletAddress: string;
+}
+
+type TipPresentation = {
+  label: string;
+  sentencePrefix: string;
+  sentenceSuffix: string;
+  sentenceClassName: string;
+  statusText: string;
+  statusClassName: string;
+};
+
+/**
+ * WP-34 Gate A — single source of truth for MEV-tip presentation.
+ *
+ * The `never`-checked default guarantees that a future `MevTipStatus` member
+ * cannot silently fall through to the "Committed" presentation.
+ */
+function mapTipPresentation(status: MevTipStatus | null | undefined): TipPresentation | null {
+  if (status === null || status === undefined) return null;
+  switch (status) {
+    case "COMMITTED":
+      return {
+        label: "Committed",
+        sentencePrefix: "Committed MEV tip:",
+        sentenceSuffix: "",
+        sentenceClassName: "text-emerald-300 font-mono",
+        statusText: "COMMITTED",
+        statusClassName: "text-emerald-300",
+      };
+    case "ATTEMPTED_REVERTED":
+      return {
+        label: "Attempted",
+        sentencePrefix: "Attempted MEV tip:",
+        sentenceSuffix: " (reverted with transaction)",
+        sentenceClassName: "text-amber-300 font-mono",
+        statusText: "ATTEMPTED_REVERTED",
+        statusClassName: "text-amber-300",
+      };
+    case "UNKNOWN":
+      return {
+        label: "Unverified",
+        sentencePrefix: "Unverified MEV tip (UNVERIFIED):",
+        sentenceSuffix: " — not confirmed as paid",
+        sentenceClassName: "text-amber-200 font-mono",
+        statusText: "UNVERIFIED",
+        statusClassName: "text-amber-200",
+      };
+    default:
+      return assertNeverTipStatus(status);
+  }
+}
+
+/** Compile-time exhaustiveness guard for `MevTipStatus`. */
+function assertNeverTipStatus(value: never): never {
+  throw new Error(`Unexpected MEV tip status: ${String(value)}`);
 }
 
 export function TransactionForensicsDrawer({
@@ -87,6 +143,13 @@ export function TransactionForensicsDrawer({
   const isUnknownRole = !row.involvement || row.involvement === "UNKNOWN";
   const tokenMetadataStatus =
     row.token_metadata_status ?? row.intelligence?.token_metadata_status ?? null;
+
+  // WP-34 Gate A: exhaustive MEV-tip presentation. `row.status === "failed"`
+  // legitimately overrides the tip status (a reverted transaction cannot have
+  // paid a tip), but UNKNOWN must never be presented as Committed.
+  const tipPresentation = mapTipPresentation(
+    row.status === "failed" ? "ATTEMPTED_REVERTED" : row.mev_tip?.status,
+  );
   const solDeltaLamports = resolveSolDeltaLamports(row);
   const solDeltaRaw = parseIntegerBigInt(solDeltaLamports);
   const formattedSolDelta = formatSignedLamportsToSol(solDeltaLamports);
@@ -406,20 +469,20 @@ export function TransactionForensicsDrawer({
                   </Badge>
                 </div>
 
-                {row.status === "failed" || row.mev_tip.status === "ATTEMPTED_REVERTED" ? (
-                  <p className="text-amber-300 font-mono">
-                    Attempted MEV tip: {formatSolAmount(row.mev_tip.amount_lamports)} SOL to {row.mev_tip.provider} (reverted with transaction)
-                  </p>
-                ) : (
-                  <p className="text-emerald-300 font-mono">
-                    Committed MEV tip: {formatSolAmount(row.mev_tip.amount_lamports)} SOL to {row.mev_tip.provider}
-                  </p>
-                )}
+                {tipPresentation && (
+                  <>
+                    <p className={tipPresentation.sentenceClassName}>
+                      {tipPresentation.sentencePrefix} {formatSolAmount(row.mev_tip.amount_lamports)} SOL to {row.mev_tip.provider}{tipPresentation.sentenceSuffix}
+                    </p>
 
-                <div className="pt-1 text-[11px] font-mono text-zinc-400 flex items-center justify-between">
-                  <span>Recipient: {shortAddress(row.mev_tip.recipient, 8)}</span>
-                  <span>Status: {row.status === "failed" ? "ATTEMPTED_REVERTED" : row.mev_tip.status}</span>
-                </div>
+                    <div className="pt-1 text-[11px] font-mono text-zinc-400 flex items-center justify-between">
+                      <span>Recipient: {shortAddress(row.mev_tip.recipient, 8)}</span>
+                      <span className={tipPresentation.statusClassName}>
+                        Status: {tipPresentation.statusText}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -436,14 +499,22 @@ export function TransactionForensicsDrawer({
               </span>
             </div>
 
-            {row.token_deltas.length === 0 ? (
-              <p className="text-xs text-zinc-500 italic p-3 rounded-xl border border-white/[0.08] bg-[rgba(255,255,255,0.02)]">
+            {tokenMetadataStatus !== "complete" && (
+              <p className="text-xs text-amber-200 p-3 rounded-xl border border-amber-500/25 bg-amber-950/15">
                 {tokenMetadataStatus === "unavailable"
                   ? "Token balance metadata unavailable for this transaction."
                   : tokenMetadataStatus === "partial"
                     ? "Token balance metadata incomplete — some token accounts could not be attributed to this wallet."
-                    : "No token balance delta recorded for this tracked wallet in this transaction."}
+                    : "Token metadata completeness could not be confirmed for this transaction."}
               </p>
+            )}
+
+            {row.token_deltas.length === 0 ? (
+              tokenMetadataStatus !== "complete" ? null : (
+                <p className="text-xs text-zinc-500 italic p-3 rounded-xl border border-white/[0.08] bg-[rgba(255,255,255,0.02)]">
+                  No token balance delta recorded for this tracked wallet in this transaction.
+                </p>
+              )
             ) : (
               <div className="cadelyt-linear-panel rounded-xl overflow-x-auto">
                 <table className="w-full text-xs">

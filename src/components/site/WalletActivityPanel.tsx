@@ -23,6 +23,7 @@ import {
   type ActivityRow,
 } from "@/lib/activity.functions";
 import { explorerTxUrl, shortAddress } from "@/lib/solana";
+import type { MevTipStatus } from "@/lib/solana-activity";
 import {
   describeSolDeltaSemantics,
   formatClassificationLabel,
@@ -62,6 +63,53 @@ function formatFee(lamports: number | null | undefined) {
 function formatSolAmount(lamports: number): string {
   const sol = lamports / LAMPORTS_PER_SOL;
   return parseFloat(sol.toFixed(9)).toString();
+}
+
+type TipPresentation = {
+  sentencePrefix: string;
+  sentenceSuffix: string;
+  sentenceClassName: string;
+  statusText: string;
+};
+
+/**
+ * WP-34 Gate A — single source of truth for MEV-tip presentation.
+ * Mirrors the mapping used by TransactionForensicsDrawer so the two surfaces
+ * cannot disagree. The `never`-checked default stops a future `MevTipStatus`
+ * member from silently rendering as "Committed".
+ */
+function mapTipPresentation(status: MevTipStatus | null | undefined): TipPresentation | null {
+  if (status === null || status === undefined) return null;
+  switch (status) {
+    case "COMMITTED":
+      return {
+        sentencePrefix: "Committed MEV tip:",
+        sentenceSuffix: "",
+        sentenceClassName: "text-emerald-300",
+        statusText: "COMMITTED",
+      };
+    case "ATTEMPTED_REVERTED":
+      return {
+        sentencePrefix: "Attempted MEV tip:",
+        sentenceSuffix: " (reverted with transaction)",
+        sentenceClassName: "text-amber-300",
+        statusText: "ATTEMPTED_REVERTED",
+      };
+    case "UNKNOWN":
+      return {
+        sentencePrefix: "Unverified MEV tip (UNVERIFIED):",
+        sentenceSuffix: " — not confirmed as paid",
+        sentenceClassName: "text-amber-200",
+        statusText: "UNVERIFIED",
+      };
+    default:
+      return assertNeverTipStatus(status);
+  }
+}
+
+/** Compile-time exhaustiveness guard for `MevTipStatus`. */
+function assertNeverTipStatus(value: never): never {
+  throw new Error(`Unexpected MEV tip status: ${String(value)}`);
 }
 
 /**
@@ -492,8 +540,9 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                     row.involvement === "OBSERVED_ONLY" ||
                     row.status === "failed" ||
                     solDeltaLamports !== null ||
-                    tokenMetadataStatus === "unavailable" ||
-                    tokenMetadataStatus === "partial" ||
+                    // WP-34 Gate B: any non-complete metadata status renders a
+                    // warning, so the row must remain expandable to reach it.
+                    tokenMetadataStatus !== "complete" ||
                     Boolean(row.mev_tip) ||
                     Boolean(row.failure_message) ||
                     Boolean(row.intelligence);
@@ -622,15 +671,15 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                   Wallet role unavailable — transaction metadata could not be resolved.
                                 </div>
                               )}
-                              {row.token_deltas.length === 0 &&
-                                (tokenMetadataStatus === "unavailable" ||
-                                  tokenMetadataStatus === "partial") && (
-                                  <div className="rounded border border-amber-500/25 bg-amber-950/15 px-3.5 py-2.5 text-xs text-amber-200">
-                                    {tokenMetadataStatus === "unavailable"
-                                      ? "Token balance metadata unavailable for this transaction."
-                                      : "Token balance metadata incomplete — some token accounts could not be attributed to this wallet."}
-                                  </div>
-                                )}
+                              {tokenMetadataStatus !== "complete" && (
+                                <div className="rounded border border-amber-500/25 bg-amber-950/15 px-3.5 py-2.5 text-xs text-amber-200">
+                                  {tokenMetadataStatus === "unavailable"
+                                    ? "Token balance metadata unavailable for this transaction."
+                                    : tokenMetadataStatus === "partial"
+                                      ? "Token balance metadata incomplete — some token accounts could not be attributed to this wallet."
+                                      : "Token metadata completeness could not be confirmed for this transaction."}
+                                </div>
+                              )}
 
                               <div className="grid grid-cols-2 gap-4 border-b border-zinc-800/60 pb-3 md:grid-cols-4">
                                 <div>
@@ -794,27 +843,28 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                                 </div>
                               )}
 
-                              {row.mev_tip && (
-                                <div className="rounded border border-amber-500/30 bg-amber-950/20 p-2.5 font-mono text-xs">
-                                  <span className="text-amber-400 font-mono uppercase text-[10px] tracking-wider block mb-1">
-                                    MEV Tip Details
-                                  </span>
-                                  {row.status === "failed" ||
-                                  row.mev_tip.status === "ATTEMPTED_REVERTED" ? (
-                                    <p className="text-amber-300">
-                                      Attempted MEV tip:{" "}
-                                      {formatSolAmount(row.mev_tip.amount_lamports)} SOL to{" "}
-                                      {row.mev_tip.provider} (reverted with transaction)
-                                    </p>
-                                  ) : (
-                                    <p className="text-emerald-300">
-                                      Committed MEV tip:{" "}
+                              {row.mev_tip && (() => {
+                                const tipPresentation = mapTipPresentation(
+                                  row.status === "failed"
+                                    ? "ATTEMPTED_REVERTED"
+                                    : row.mev_tip.status,
+                                );
+                                return (
+                                  <div className="rounded border border-amber-500/30 bg-amber-950/20 p-2.5 font-mono text-xs">
+                                    <span className="text-amber-400 font-mono uppercase text-[10px] tracking-wider block mb-1">
+                                      MEV Tip Details
+                                    </span>
+                                    {tipPresentation && (
+                                    <p className={tipPresentation.sentenceClassName}>
+                                      {tipPresentation.sentencePrefix}{" "}
                                       {formatSolAmount(row.mev_tip.amount_lamports)} SOL to{" "}
                                       {row.mev_tip.provider}
+                                      {tipPresentation.sentenceSuffix}
                                     </p>
-                                  )}
-                                </div>
-                              )}
+                                    )}
+                                  </div>
+                                );
+                              })()}
 
                               {row.token_deltas.length > 0 && (
                                 <div>

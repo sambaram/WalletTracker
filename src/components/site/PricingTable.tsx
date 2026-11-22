@@ -1,7 +1,11 @@
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useSession } from "@/hooks/use-session";
+import { getUserEntitlement } from "@/lib/billing.functions";
 
 export interface PlanItem {
   id: string;
@@ -87,10 +91,38 @@ export const PRICING_PLANS: PlanItem[] = [
 ];
 
 export function PricingTable() {
+  const { session, loading: sessionLoading } = useSession();
+  const getEntitlement = useServerFn(getUserEntitlement);
+  const entitlementQuery = useQuery({
+    queryKey: ["user-entitlement"],
+    queryFn: async () => await getEntitlement(),
+    enabled: Boolean(session),
+    retry: false,
+  });
+  const isActivePro = Boolean(
+    entitlementQuery.data?.ok && entitlementQuery.data.entitlement?.isActivePro,
+  );
+  const planStatusLoading = sessionLoading || (Boolean(session) && entitlementQuery.isLoading);
+
+  function focusBillingCheckout(event: React.MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    const card = document.getElementById("billing-checkout");
+    if (!card) {
+      window.location.hash = "billing-checkout";
+      return;
+    }
+    window.history.replaceState(null, "", "#billing-checkout");
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.focus({ preventScroll: true });
+  }
+
   return (
     <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
       {PRICING_PLANS.map((plan) => {
         const isFeatured = plan.popular;
+        const isProPlan = plan.id === "pro";
+        const proBadge = isProPlan && isActivePro ? "Current Plan (Active)" : plan.badge;
+        const proCta = isProPlan && isActivePro ? "Manage billing" : plan.cta;
         return (
           <div
             key={plan.id}
@@ -105,16 +137,16 @@ export function PricingTable() {
             <div>
               <div className="flex items-center justify-between">
                 <h3 className="text-xl font-semibold tracking-tight">{plan.name}</h3>
-                {plan.badge && (
+                {proBadge && (
                   <span
                     className={cn(
                       "rounded-full px-2.5 py-0.5 text-xs font-medium",
-                      isFeatured
+                      isFeatured || (isProPlan && isActivePro)
                         ? "bg-primary/10 text-primary"
                         : "bg-muted text-muted-foreground",
                     )}
                   >
-                    {plan.badge}
+                    {proBadge}
                   </span>
                 )}
               </div>
@@ -137,7 +169,29 @@ export function PricingTable() {
             </div>
 
             <div className="mt-8">
-              {plan.disabled ? (
+              {isProPlan && !isActivePro ? (
+                planStatusLoading ? (
+                  <Button variant="default" disabled className="w-full">
+                    Checking plan...
+                  </Button>
+                ) : session ? (
+                  <Button asChild variant="default" className="w-full shadow-sm">
+                    <a href="#billing-checkout" onClick={focusBillingCheckout}>
+                      Upgrade to Pro Pilot
+                    </a>
+                  </Button>
+                ) : (
+                  <Button asChild variant="default" className="w-full shadow-sm">
+                    <Link to="/auth" search={{ mode: "signup" }}>
+                      Sign in to upgrade
+                    </Link>
+                  </Button>
+                )
+              ) : isProPlan && isActivePro ? (
+                <Button asChild variant="secondary" className="w-full shadow-sm">
+                  <Link to="/dashboard">{proCta}</Link>
+                </Button>
+              ) : plan.disabled ? (
                 <Button variant="outline" disabled className="w-full cursor-not-allowed opacity-60">
                   {plan.cta}
                 </Button>
@@ -148,17 +202,15 @@ export function PricingTable() {
               ) : plan.ctaLink.startsWith("/dashboard") ? (
                 <Button
                   asChild
-                  variant={isFeatured ? "default" : (plan.ctaVariant || "outline")}
+                  variant={isFeatured ? "default" : plan.ctaVariant || "outline"}
                   className={cn("w-full", isFeatured && "shadow-sm")}
                 >
-                  <Link to="/dashboard">
-                    {plan.cta}
-                  </Link>
+                  <Link to="/dashboard">{plan.cta}</Link>
                 </Button>
               ) : (
                 <Button
                   asChild
-                  variant={isFeatured ? "default" : (plan.ctaVariant || "outline")}
+                  variant={isFeatured ? "default" : plan.ctaVariant || "outline"}
                   className={cn("w-full", isFeatured && "shadow-sm")}
                 >
                   <Link to="/auth" search={{ mode: "signup" }}>

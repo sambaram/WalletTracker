@@ -1,10 +1,14 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MarketingLayout } from "@/components/site/MarketingLayout";
 import { ProductPreview } from "@/components/site/ProductPreview";
 import { PricingTable } from "@/components/site/PricingTable";
 import { Reveal } from "@/components/site/Reveal";
+import { useSession } from "@/hooks/use-session";
+import { WalletConnectModal } from "@/components/wallet/WalletConnectModal";
+import { HeroWalletSearch } from "@/components/site/HeroWalletSearch";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -23,7 +27,7 @@ export const Route = createFileRoute("/")({
 const capabilities = [
   ["Wallet tracking", "Add any public Solana address, label it, tag it, and keep a clean watchlist."],
   ["Smart money analytics", "Sample-size aware metrics with a transparent, documented methodology."],
-  ["Live activity alerts", "Real-time notifications and streaming telemetry for qualifying on-chain activity."],
+  ["Transaction alerts", "In-app notifications for new qualifying activity, with optional Telegram."],
   ["Token intelligence", "See which tokens a wallet touches, classified from token-flow evidence."],
   ["Historical activity", "Browse prior transactions with explorer links and classification confidence."],
 ];
@@ -32,10 +36,14 @@ const steps = [
   ["Add a wallet", "Paste a public address. No keys, no seed phrases — ever."],
   ["Monitor activity", "A monitoring checkpoint is set so only new activity counts."],
   ["Investigate evidence", "Inspect swaps, transfers and tokens with confidence labels."],
-  ["Stream live updates", "Monitor real-time wallet moves directly inside the CADELYT terminal."],
+  ["Receive alerts", "Get notified in-app, and optionally on Telegram."],
 ];
 
 function Home() {
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
+  const { session } = useSession();
+  const navigate = useNavigate();
+
   return (
     <MarketingLayout>
       <section className="mx-auto max-w-7xl px-6 pb-20 pt-20 md:pt-28">
@@ -45,8 +53,16 @@ function Home() {
             Track on-chain activity, investigate wallet behavior, and receive alerts when the wallets you follow make a move.
           </p>
           <div className="rise mt-10 flex justify-center gap-3" style={{ animationDelay: "200ms" }}>
-            <Button asChild size="lg" className="press"><Link to="/auth" search={{ mode: "signup" }}>Start Tracking</Link></Button>
+            {session ? (
+              <Button asChild size="lg" className="press"><Link to="/dashboard">Open dashboard</Link></Button>
+            ) : (
+              <Button size="lg" className="press" onClick={() => setWalletModalOpen(true)}>Start Tracking</Button>
+            )}
             <Button asChild size="lg" variant="outline" className="press"><Link to="/wallet-intelligence">Explore Features</Link></Button>
+          </div>
+
+          <div className="rise mt-8" style={{ animationDelay: "260ms" }}>
+            <HeroWalletSearch onStartTracking={() => setWalletModalOpen(true)} />
           </div>
         </div>
         <div className="rise mx-auto mt-20 max-w-5xl" style={{ animationDelay: "320ms" }}>
@@ -89,7 +105,7 @@ function Home() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-7xl px-6 py-24">
+      <section className="mx-auto max-w-5xl px-6 py-24">
         <Reveal className="text-center">
           <h2 className="text-4xl font-semibold md:text-5xl">Simple pricing</h2>
           <p className="mt-4 text-muted-foreground">Start free. Upgrade when your watchlist grows.</p>
@@ -111,10 +127,20 @@ function Home() {
       <section className="mx-auto max-w-4xl px-6 py-28 text-center">
         <Reveal>
           <h2 className="text-5xl font-semibold">Start following the evidence.</h2>
-          <Button asChild size="lg" className="press mt-10"><Link to="/auth" search={{ mode: "signup" }}>Start Tracking</Link></Button>
+          {session ? (
+            <Button asChild size="lg" className="press mt-10"><Link to="/dashboard">Open dashboard</Link></Button>
+          ) : (
+            <Button size="lg" className="press mt-10" onClick={() => setWalletModalOpen(true)}>Start Tracking</Button>
+          )}
         </Reveal>
       </section>
+
+      <WalletConnectModal
+        open={walletModalOpen}
+        onOpenChange={setWalletModalOpen}
+        isSignInFlow={true}
+        onSuccess={() => navigate({ to: "/dashboard" })}
+      />
     </MarketingLayout>
   );
 }
-
