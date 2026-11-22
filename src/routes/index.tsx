@@ -8,6 +8,7 @@ import { PricingTable } from "@/components/site/PricingTable";
 import { Reveal } from "@/components/site/Reveal";
 import { useSession } from "@/hooks/use-session";
 import { WalletConnectModal } from "@/components/wallet/WalletConnectModal";
+import { HeroWalletSearch } from "@/components/site/HeroWalletSearch";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -58,6 +59,10 @@ function Home() {
               <Button size="lg" className="press" onClick={() => setWalletModalOpen(true)}>Start Tracking</Button>
             )}
             <Button asChild size="lg" variant="outline" className="press"><Link to="/wallet-intelligence">Explore Features</Link></Button>
+          </div>
+
+          <div className="rise mt-8" style={{ animationDelay: "260ms" }}>
+            <HeroWalletSearch onStartTracking={() => setWalletModalOpen(true)} />
           </div>
         </div>
         <div className="rise mx-auto mt-20 max-w-5xl" style={{ animationDelay: "320ms" }}>

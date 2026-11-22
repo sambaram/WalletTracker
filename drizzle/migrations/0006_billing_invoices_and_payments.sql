@@ -1,5 +1,13 @@
 -- Migration 0006: Invoices and Solana Billing Tables
 --
+-- Depends on: 0000_migration.sql — public.plans (FK target below) and
+--             public.touch_updated_at().
+--
+-- TRIGGER DEPENDENCY: the `invoices_touch` trigger at the end of this file
+--   executes public.touch_updated_at(), which is created by 0000_migration.sql
+--   (0000:81-82). This migration MUST run after 0000. Applying it to a database
+--   where public.touch_updated_at() does not exist fails at CREATE TRIGGER.
+--
 -- Pure DDL + RLS for native SOL subscription billing on Solana Mainnet.
 -- Safe, offline migration script.
 --

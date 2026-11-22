@@ -1,13 +1,36 @@
-import React, { useState } from "react";
-import { Copy, Check, LogOut } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { Check, Copy, ExternalLink, Link2, Loader2, LogOut, Send, Unlink } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  generateTelegramLinkToken,
+  getTelegramLinkStatus,
+  sendTelegramTestAlert,
+  unlinkTelegram,
+} from "@/lib/telegram-settings.functions";
 
 interface DashboardSettingsViewProps {
   userId?: string | null | undefined;
   userEmail?: string | null | undefined;
   onSignOut: () => Promise<void>;
+}
+
+type GeneratedTelegramLink = {
+  linkUrl: string;
+  expiresAt: number;
+};
+
+function formatCountdown(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function readableError(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 export function DashboardSettingsView({
@@ -16,6 +39,42 @@ export function DashboardSettingsView({
   onSignOut,
 }: DashboardSettingsViewProps) {
   const [copied, setCopied] = useState(false);
+  const [generatedLink, setGeneratedLink] = useState<GeneratedTelegramLink | null>(null);
+  const [telegramCopied, setTelegramCopied] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [isSendingTest, setIsSendingTest] = useState(false);
+  const [isDisconnecting, setIsDisconnecting] = useState(false);
+
+  const getStatus = useServerFn(getTelegramLinkStatus);
+  const generateLink = useServerFn(generateTelegramLinkToken);
+  const sendTestAlert = useServerFn(sendTelegramTestAlert);
+  const disconnectTelegram = useServerFn(unlinkTelegram);
+
+  const statusQuery = useQuery({
+    queryKey: ["telegram-link-status", userId],
+    queryFn: async () => getStatus(),
+    enabled: Boolean(userId),
+    retry: false,
+  });
+
+  const telegramStatus = statusQuery.data;
+  const statusTokenLink =
+    telegramStatus?.activeToken && telegramStatus.botUsername
+      ? `https://t.me/${encodeURIComponent(telegramStatus.botUsername)}?start=${telegramStatus.activeToken}`
+      : null;
+  const telegramLink = generatedLink?.linkUrl ?? statusTokenLink;
+  const telegramExpiresAt = generatedLink?.expiresAt ?? telegramStatus?.tokenExpiresAt ?? null;
+  const secondsRemaining =
+    telegramExpiresAt === null ? 0 : Math.max(0, Math.ceil((telegramExpiresAt - clock) / 1000));
+  const hasActiveTelegramLink = Boolean(telegramLink && secondsRemaining > 0);
+
+  useEffect(() => {
+    if (telegramExpiresAt === null) return;
+    setClock(Date.now());
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [telegramExpiresAt]);
 
   const copyUserId = () => {
     if (!userId) return;
@@ -23,6 +82,61 @@ export function DashboardSettingsView({
     setCopied(true);
     toast.success("User ID copied to clipboard");
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleGenerateTelegramLink = async () => {
+    setIsGenerating(true);
+    try {
+      const result = await generateLink();
+      setGeneratedLink({ linkUrl: result.linkUrl, expiresAt: result.expiresAt });
+      setClock(Date.now());
+      setTelegramCopied(false);
+      toast.success("Telegram connection link generated");
+    } catch (error) {
+      toast.error(readableError(error, "Could not generate a Telegram connection link"));
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleCopyTelegramLink = async () => {
+    if (!telegramLink) return;
+    try {
+      await navigator.clipboard.writeText(telegramLink);
+      setTelegramCopied(true);
+      toast.success("Telegram link copied to clipboard");
+      window.setTimeout(() => setTelegramCopied(false), 2000);
+    } catch {
+      toast.error("Could not copy the Telegram link");
+    }
+  };
+
+  const handleSendTelegramTest = async () => {
+    setIsSendingTest(true);
+    try {
+      await sendTestAlert();
+      toast.success("Test alert sent to Telegram");
+      await statusQuery.refetch();
+    } catch (error) {
+      toast.error(readableError(error, "Could not send a Telegram test alert"));
+    } finally {
+      setIsSendingTest(false);
+    }
+  };
+
+  const handleDisconnectTelegram = async () => {
+    setIsDisconnecting(true);
+    try {
+      await disconnectTelegram();
+      setGeneratedLink(null);
+      setTelegramCopied(false);
+      await statusQuery.refetch();
+      toast.success("Telegram disconnected");
+    } catch (error) {
+      toast.error(readableError(error, "Could not disconnect Telegram"));
+    } finally {
+      setIsDisconnecting(false);
+    }
   };
 
   return (
@@ -42,7 +156,9 @@ export function DashboardSettingsView({
               <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
                 Authenticated Email
               </span>
-              <span className="text-white text-xs break-all mt-0.5 block">{userEmail || "Session Active"}</span>
+              <span className="text-white text-xs break-all mt-0.5 block">
+                {userEmail || "Session Active"}
+              </span>
             </div>
             <Badge
               variant="outline"
@@ -78,8 +194,172 @@ export function DashboardSettingsView({
         </div>
       </div>
 
+      {/* Telegram Alerts */}
+      <div className="cadelyt-linear-panel cadelyt-enter cadelyt-delay-1 rounded-[20px] p-5 sm:p-6">
+        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold tracking-tight text-white">
+              <Link2 className="h-4 w-4 text-sky-300" />
+              Telegram Alerts
+            </h2>
+            <p className="text-xs leading-relaxed text-zinc-400">
+              Link a private Telegram chat to receive transaction alerts from your tracked wallets.
+            </p>
+          </div>
+          {telegramStatus?.isLinked && (
+            <Badge
+              variant="outline"
+              className="rounded-full border-emerald-400/30 bg-emerald-500/12 px-2.5 text-[10px] text-emerald-300"
+            >
+              <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              Connected
+            </Badge>
+          )}
+        </div>
+
+        {!userId ? (
+          <p className="text-xs text-zinc-400">Sign in to connect Telegram alerts.</p>
+        ) : statusQuery.isLoading ? (
+          <div className="flex items-center gap-2 text-xs text-zinc-400">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Checking Telegram connection status...
+          </div>
+        ) : statusQuery.isError ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-400/20 bg-rose-500/[0.06] p-3.5">
+            <span className="text-xs text-rose-200">Telegram status is unavailable.</span>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void statusQuery.refetch()}
+              className="h-8 rounded-full border border-white/[0.08] px-3 text-xs text-white"
+            >
+              Retry
+            </Button>
+          </div>
+        ) : telegramStatus?.isLinked ? (
+          <div className="space-y-3">
+            <div className="cadelyt-linear-row flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5 text-xs font-mono">
+              <div>
+                <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
+                  Linked Chat ID
+                </span>
+                <span className="mt-1 block text-emerald-300">
+                  {telegramStatus.chatIdMasked ?? "Connected"}
+                </span>
+              </div>
+              <span className="text-[10px] uppercase tracking-[0.16em] text-zinc-500">
+                Private DM
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                onClick={handleSendTelegramTest}
+                disabled={isSendingTest || !telegramStatus.isConfigured}
+                className="h-9 rounded-full px-4 text-xs"
+              >
+                {isSendingTest ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
+                {isSendingTest ? "Sending..." : "Send Test Alert"}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={handleDisconnectTelegram}
+                disabled={isDisconnecting}
+                className="h-9 rounded-full border border-rose-400/25 px-4 text-xs text-rose-200 hover:bg-rose-500/10 hover:text-rose-100"
+              >
+                {isDisconnecting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Unlink className="h-3.5 w-3.5" />
+                )}
+                {isDisconnecting ? "Disconnecting..." : "Disconnect"}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-zinc-300">
+              Open the CADELYT bot in Telegram and confirm the start link. Each link is single-use
+              and expires after 15 minutes.
+            </p>
+
+            {!telegramStatus?.isConfigured && (
+              <p className="rounded-xl border border-amber-400/20 bg-amber-500/[0.06] p-3 text-xs text-amber-200">
+                Telegram bot configuration is incomplete. Contact the workspace administrator.
+              </p>
+            )}
+
+            <Button
+              size="sm"
+              onClick={handleGenerateTelegramLink}
+              disabled={isGenerating || !telegramStatus?.isConfigured}
+              className="h-9 rounded-full px-4 text-xs"
+            >
+              {isGenerating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Link2 className="h-3.5 w-3.5" />
+              )}
+              {isGenerating ? "Generating..." : "Connect Telegram"}
+            </Button>
+
+            {hasActiveTelegramLink && telegramLink && (
+              <div className="space-y-3 rounded-xl border border-sky-400/20 bg-sky-500/[0.05] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10px] uppercase tracking-[0.16em] text-sky-200/80">
+                    Single-use link ready
+                  </span>
+                  <span
+                    className="font-mono text-xs text-white"
+                    aria-label="Telegram link time remaining"
+                  >
+                    Expires in {formatCountdown(secondsRemaining)}
+                  </span>
+                </div>
+
+                <a
+                  href={telegramLink}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-2 break-all text-xs font-medium text-sky-300 underline decoration-sky-400/40 underline-offset-4 hover:text-sky-200"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                  Open Telegram connection
+                </a>
+
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={handleCopyTelegramLink}
+                  className="h-8 rounded-full border border-white/[0.08] px-3 text-xs text-zinc-200"
+                >
+                  {telegramCopied ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {telegramCopied ? "Copied" : "Copy Link"}
+                </Button>
+              </div>
+            )}
+
+            {!hasActiveTelegramLink && telegramLink && (
+              <p className="text-xs text-amber-200">
+                This connection link expired. Generate a fresh link to continue.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Infrastructure & RPC Connection Status */}
-      <div className="cadelyt-prism cadelyt-enter cadelyt-delay-1 rounded-[20px] p-5 sm:p-6">
+      <div className="cadelyt-prism cadelyt-enter cadelyt-delay-2 rounded-[20px] p-5 sm:p-6">
         <h2 className="text-sm font-semibold tracking-tight text-white mb-1">
           RPC Telemetry &amp; Node Health
         </h2>
@@ -112,7 +392,9 @@ export function DashboardSettingsView({
               Resilience Layer
             </span>
             <span className="text-white font-semibold block">Exponential Backoff</span>
-            <span className="text-[10px] text-zinc-400 block">Full jitter + Retry-After RFC 7231</span>
+            <span className="text-[10px] text-zinc-400 block">
+              Full jitter + Retry-After RFC 7231
+            </span>
           </div>
 
           <div className="cadelyt-linear-row p-4 rounded-xl space-y-1">
@@ -126,10 +408,8 @@ export function DashboardSettingsView({
       </div>
 
       {/* Session Termination */}
-      <div className="cadelyt-enter cadelyt-delay-2 rounded-[20px] border border-rose-500/25 bg-gradient-to-br from-rose-950/30 via-[#15080f]/80 to-[#0a060c]/85 backdrop-blur-2xl shadow-[0_18px_44px_-18px_rgba(244,63,94,0.28),inset_0_1px_0_rgba(255,255,255,0.1)] p-5 sm:p-6">
-        <h2 className="text-sm font-semibold tracking-tight text-white mb-1">
-          Terminate Session
-        </h2>
+      <div className="cadelyt-enter cadelyt-delay-3 rounded-[20px] border border-rose-500/25 bg-gradient-to-br from-rose-950/30 via-[#15080f]/80 to-[#0a060c]/85 backdrop-blur-2xl shadow-[0_18px_44px_-18px_rgba(244,63,94,0.28),inset_0_1px_0_rgba(255,255,255,0.1)] p-5 sm:p-6">
+        <h2 className="text-sm font-semibold tracking-tight text-white mb-1">Terminate Session</h2>
         <p className="text-xs text-zinc-400 mb-4 leading-relaxed">
           Safely invalidate your current authentication token and exit the CADELYT terminal.
         </p>
