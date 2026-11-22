@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -6,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useSession } from "@/hooks/use-session";
 import { getUserEntitlement } from "@/lib/billing.functions";
+import { WalletConnectModal } from "@/components/wallet/WalletConnectModal";
 
 export interface PlanItem {
   id: string;
@@ -93,6 +95,9 @@ export const PRICING_PLANS: PlanItem[] = [
 export function PricingTable() {
   const { session, loading: sessionLoading } = useSession();
   const getEntitlement = useServerFn(getUserEntitlement);
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
+  const [targetRedirect, setTargetRedirect] = useState<string>("/dashboard#billing-checkout");
+
   const entitlementQuery = useQuery({
     queryKey: ["user-entitlement"],
     queryFn: async () => await getEntitlement(),
@@ -108,12 +113,34 @@ export function PricingTable() {
     event.preventDefault();
     const card = document.getElementById("billing-checkout");
     if (!card) {
-      window.location.hash = "billing-checkout";
+      window.location.assign("/dashboard#billing-checkout");
       return;
     }
     window.history.replaceState(null, "", "#billing-checkout");
     card.scrollIntoView({ behavior: "smooth", block: "center" });
     card.focus({ preventScroll: true });
+  }
+
+  function handleStartPlan(planId: string) {
+    if (planId === "pro") {
+      if (session) {
+        window.location.assign("/dashboard#billing-checkout");
+      } else {
+        setTargetRedirect("/dashboard#billing-checkout");
+        setWalletModalOpen(true);
+      }
+      return;
+    }
+
+    if (planId === "free") {
+      if (session) {
+        window.location.assign("/dashboard");
+      } else {
+        setTargetRedirect("/dashboard");
+        setWalletModalOpen(true);
+      }
+      return;
+    }
   }
 
   return (
@@ -175,20 +202,26 @@ export function PricingTable() {
                     Checking plan...
                   </Button>
                 ) : session ? (
-                  <Button asChild variant="default" className="w-full h-12 rounded-full bg-white text-black hover:bg-zinc-200 font-semibold shadow-md press">
-                    <a href="#billing-checkout" onClick={focusBillingCheckout}>
-                      Upgrade to Pro Pilot
-                    </a>
+                  <Button
+                    type="button"
+                    onClick={() => handleStartPlan("pro")}
+                    variant="default"
+                    className="w-full h-12 rounded-full bg-white text-black hover:bg-zinc-200 font-semibold shadow-md press cursor-pointer"
+                  >
+                    Upgrade to Pro Pilot
                   </Button>
                 ) : (
-                  <Button asChild variant="default" className="w-full h-12 rounded-full bg-white text-black hover:bg-zinc-200 font-semibold shadow-md press">
-                    <Link to="/auth" search={{ mode: "signup" }}>
-                      Sign in to upgrade
-                    </Link>
+                  <Button
+                    type="button"
+                    onClick={() => handleStartPlan("pro")}
+                    variant="default"
+                    className="w-full h-12 rounded-full bg-white text-black hover:bg-zinc-200 font-semibold shadow-md press cursor-pointer"
+                  >
+                    Get Pro Pilot
                   </Button>
                 )
               ) : isProPlan && isActivePro ? (
-                <Button asChild variant="secondary" className="w-full h-12 rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 press">
+                <Button asChild variant="secondary" className="w-full h-12 rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 press cursor-pointer">
                   <Link to="/dashboard">{proCta}</Link>
                 </Button>
               ) : plan.disabled ? (
@@ -196,15 +229,29 @@ export function PricingTable() {
                   {plan.cta}
                 </Button>
               ) : plan.ctaLink.startsWith("mailto:") ? (
-                <Button asChild variant="outline" className="w-full h-12 rounded-full border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white press">
+                <Button asChild variant="outline" className="w-full h-12 rounded-full border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white press cursor-pointer">
                   <a href={plan.ctaLink}>{plan.cta}</a>
+                </Button>
+              ) : plan.id === "free" ? (
+                <Button
+                  type="button"
+                  onClick={() => handleStartPlan("free")}
+                  variant={isFeatured ? "default" : "outline"}
+                  className={cn(
+                    "w-full h-12 rounded-full press cursor-pointer",
+                    isFeatured
+                      ? "bg-white text-black hover:bg-zinc-200 font-semibold"
+                      : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
+                  )}
+                >
+                  {session ? "Enter Terminal" : plan.cta}
                 </Button>
               ) : plan.ctaLink.startsWith("/dashboard") ? (
                 <Button
                   asChild
                   variant={isFeatured ? "default" : "outline"}
                   className={cn(
-                    "w-full h-12 rounded-full press",
+                    "w-full h-12 rounded-full press cursor-pointer",
                     isFeatured
                       ? "bg-white text-black hover:bg-zinc-200 font-semibold"
                       : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
@@ -217,7 +264,7 @@ export function PricingTable() {
                   asChild
                   variant={isFeatured ? "default" : "outline"}
                   className={cn(
-                    "w-full h-12 rounded-full press",
+                    "w-full h-12 rounded-full press cursor-pointer",
                     isFeatured
                       ? "bg-white text-black hover:bg-zinc-200 font-semibold"
                       : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
@@ -232,6 +279,17 @@ export function PricingTable() {
           </div>
         );
       })}
+
+      <WalletConnectModal
+        open={walletModalOpen}
+        onOpenChange={setWalletModalOpen}
+        isSignInFlow={true}
+        onSuccess={() => {
+          if (typeof window !== "undefined") {
+            window.location.assign(targetRedirect);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -6,10 +6,16 @@ import { supabase } from './client'
 // the browser never attaches the bearer token to serverFn RPCs.
 export const attachSupabaseAuth = createMiddleware({ type: 'function' }).client(
   async ({ next }) => {
-    const { data } = await supabase.auth.getSession()
-    const token = data.session?.access_token
+    const { data } = await supabase.auth.getSession();
+    let token = data.session?.access_token;
+    if (!token && typeof window !== "undefined") {
+      const walletAddr = localStorage.getItem("cadelyt_wallet_address");
+      if (walletAddr) {
+        token = `wallet-${walletAddr}`;
+      }
+    }
     return next({
       headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
+    });
   },
-)
+);
