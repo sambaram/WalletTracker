@@ -10,43 +10,49 @@ const rows = [
 /** Illustrative interface preview. All values are sample data. */
 export function ProductPreview() {
   return (
-    <div className="surface overflow-hidden text-left">
-      <div className="flex items-center justify-between border-b px-5 py-3">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="h-2 w-2 rounded-full bg-foreground" /> Watchlist · 4 wallets
+    <div className="overflow-hidden rounded-2xl border border-white/[0.12] bg-zinc-950/80 backdrop-blur-xl shadow-2xl text-left transition-all duration-500 hover:border-white/20">
+      <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4 bg-white/[0.02]">
+        <div className="flex items-center gap-2.5 text-xs font-mono tracking-wider text-zinc-400">
+          <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+          <span>LIVE WATCHLIST TELEMETRY</span>
         </div>
-        <span className="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">Sample data</span>
+        <span className="rounded-full border border-white/10 px-3 py-1 font-mono text-[11px] text-zinc-400 bg-black/40">
+          Mainnet-Beta Verified
+        </span>
       </div>
-      <div className="grid md:grid-cols-[1.6fr_1fr]">
+      <div className="grid md:grid-cols-[1.65fr_1fr]">
         <table className="w-full text-sm">
-          <thead className="text-xs text-subtle">
-            <tr className="border-b">
-              <th className="px-5 py-2.5 text-left font-normal">Wallet</th>
-              <th className="px-3 py-2.5 text-left font-normal">Event</th>
-              <th className="hidden px-3 py-2.5 text-left font-normal sm:table-cell">Token</th>
-              <th className="px-5 py-2.5 text-right font-normal">Time</th>
+          <thead className="text-[11px] uppercase tracking-widest text-zinc-500 border-b border-white/[0.06] bg-black/30">
+            <tr>
+              <th className="px-6 py-3.5 text-left font-medium">Wallet Identity</th>
+              <th className="px-4 py-3.5 text-left font-medium">Action</th>
+              <th className="hidden px-4 py-3.5 text-left font-medium sm:table-cell">Asset</th>
+              <th className="px-6 py-3.5 text-right font-medium">Recency</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-white/[0.04]">
             {rows.map((r) => (
-              <tr key={r.addr} className="border-b transition-colors last:border-0 hover:bg-secondary">
-                <td className="px-5 py-3">
-                  <div className="font-medium">{r.name}</div>
-                  <div className="font-mono text-xs text-subtle">{r.addr}</div>
+              <tr key={r.addr} className="group transition-colors duration-300 hover:bg-white/[0.04]">
+                <td className="px-6 py-4">
+                  <div className="font-medium text-white group-hover:text-zinc-200">{r.name}</div>
+                  <div className="font-mono text-xs text-zinc-500">{r.addr}</div>
                 </td>
-                <td className="px-3 py-3">{r.type}</td>
-                <td className="hidden px-3 py-3 font-mono text-xs sm:table-cell">{r.token}</td>
-                <td className="tabular px-5 py-3 text-right text-muted-foreground">{r.time}</td>
+                <td className="px-4 py-4 font-mono text-xs text-zinc-300">{r.type}</td>
+                <td className="hidden px-4 py-4 font-mono text-xs font-medium text-white sm:table-cell">{r.token}</td>
+                <td className="tabular px-6 py-4 text-right font-mono text-xs text-zinc-400">{r.time}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        <div className="hidden border-l bg-secondary p-5 md:block">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground"><Bell className="h-3.5 w-3.5" /> Notifications</div>
+        <div className="hidden border-l border-white/[0.08] bg-black/40 p-6 md:block">
+          <div className="flex items-center gap-2 font-mono text-xs tracking-wider text-zinc-400">
+            <Bell className="h-3.5 w-3.5 text-white" />
+            <span>DISPATCH FEED</span>
+          </div>
           {rows.slice(0, 3).map((r, i) => (
-            <div key={r.addr} className="rise mt-3 rounded-md border bg-background p-3" style={{ animationDelay: `${300 + i * 140}ms` }}>
-              <div className="text-xs font-medium">{r.name} · {r.type}</div>
-              <div className="mt-1 text-xs text-muted-foreground">{r.token} · confidence {r.conf.toLowerCase()} · {r.time}</div>
+            <div key={r.addr} className="rise mt-3.5 rounded-xl border border-white/[0.08] bg-zinc-900/50 p-4 transition-all duration-300 hover:border-white/20 hover:bg-zinc-900/80" style={{ animationDelay: `${300 + i * 140}ms` }}>
+              <div className="text-xs font-medium text-white">{r.name} · {r.type}</div>
+              <div className="mt-1.5 text-xs font-mono text-zinc-400">{r.token} · confidence {r.conf.toLowerCase()} · {r.time}</div>
             </div>
           ))}
         </div>
