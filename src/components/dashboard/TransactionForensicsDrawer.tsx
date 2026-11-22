@@ -197,7 +197,7 @@ export function TransactionForensicsDrawer({
                 const tweetText = encodeURIComponent(
                   `🚨 Solana On-Chain Alpha Detected by @cadelyt:\n\n` +
                   `Wallet: ${walletAddress ? shortAddress(walletAddress, 6) : "Insider"}\n` +
-                  `Action: ${classificationLabel} on Solana\n` +
+                  `Action: ${classificationText} on Solana\n` +
                   `Sig: ${shortAddress(row.signature, 8)}\n\n` +
                   `Track wallets & insider snipers in real-time on Solana: https://entire-page-pixel-catcher.vercel.app`
                 );

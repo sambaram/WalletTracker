@@ -16,7 +16,7 @@ function PricingPage() {
         <PricingTable />
         {session ? (
           <div className="mx-auto mt-12 max-w-5xl">
-            <p className="mb-3 text-center font-mono text-[11px] uppercase tracking-[0.16em] text-zinc-500">
+            <p className="mb-3 text-center font-sans text-[11px] uppercase tracking-[0.16em] text-zinc-500">
               Secure checkout
             </p>
             <BillingStatusCard />

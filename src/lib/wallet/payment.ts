@@ -377,20 +377,34 @@ function rawWalletLooksConnected(walletName: string): boolean {
 export async function getConnectedWallet(): Promise<WalletProvider | null> {
   if (typeof window === "undefined") return null;
 
-  for (const wallet of getAvailableWallets()) {
-    if (!rawWalletLooksConnected(wallet.name)) continue;
+  const available = getAvailableWallets();
 
-    if (wallet.adapter.account && wallet.adapter.isConnected()) {
-      return wallet.adapter;
+  // 1. First prioritize wallets that already report connected
+  for (const wallet of available) {
+    if (rawWalletLooksConnected(wallet.name)) {
+      if (wallet.adapter.account && wallet.adapter.isConnected()) {
+        return wallet.adapter;
+      }
+      try {
+        await wallet.adapter.connect();
+        if (wallet.adapter.account && wallet.adapter.isConnected()) {
+          return wallet.adapter;
+        }
+      } catch {
+        // try next
+      }
     }
+  }
 
+  // 2. Fallback: prompt connect on any available installed wallet adapter
+  for (const wallet of available) {
     try {
       await wallet.adapter.connect();
       if (wallet.adapter.account && wallet.adapter.isConnected()) {
         return wallet.adapter;
       }
     } catch {
-      // A provider can report connected while refusing account access. Try the next one.
+      // try next
     }
   }
 

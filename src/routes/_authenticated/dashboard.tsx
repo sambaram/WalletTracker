@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { addWallet, removeWallet, updateWallet } from "@/lib/wallets.functions";
@@ -39,6 +39,31 @@ function Dashboard() {
   const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
   const [selectedWalletId, setSelectedWalletId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Automatically switch tabs if navigating via hash (#billing, #billing-checkout) or search query (?tab=...)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const checkTab = () => {
+      const hash = window.location.hash.toLowerCase();
+      if (hash.includes("billing")) {
+        setActiveTab("billing");
+        return;
+      }
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get("tab") as DashboardTab | null;
+      if (
+        tabParam &&
+        ["overview", "wallets", "activity", "intelligence", "billing", "settings"].includes(tabParam)
+      ) {
+        setActiveTab(tabParam);
+      }
+    };
+
+    checkTab();
+    window.addEventListener("hashchange", checkTab);
+    return () => window.removeEventListener("hashchange", checkTab);
+  }, []);
 
   // Authenticated user query
   const userQuery = useQuery({
