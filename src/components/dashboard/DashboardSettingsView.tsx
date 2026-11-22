@@ -140,18 +140,18 @@ export function DashboardSettingsView({
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-8 max-w-4xl">
       {/* Account Identity */}
-      <div className="cadelyt-linear-panel cadelyt-enter rounded-[20px] p-5 sm:p-6">
+      <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 p-6 sm:p-8 backdrop-blur-xl">
         <h2 className="text-sm font-semibold tracking-tight text-white mb-1">
           Account &amp; Authentication
         </h2>
-        <p className="text-xs text-zinc-400 mb-5 leading-relaxed">
+        <p className="text-xs text-zinc-400 mb-6 leading-relaxed">
           Cryptographically signed session authenticated via Supabase Auth &amp; Row Level Security.
         </p>
 
         <div className="space-y-3 text-xs font-mono">
-          <div className="cadelyt-linear-row flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-4 rounded-2xl border border-white/[0.06] bg-black/40">
             <div className="min-w-0">
               <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
                 Authenticated Email

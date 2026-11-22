@@ -73,30 +73,30 @@ export function WalletTrackerForm({
   }
 
   return (
-    <div className="cadelyt-prism-violet cadelyt-enter rounded-[20px] overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.10] px-5 sm:px-6 py-4 bg-[rgba(255,255,255,0.03)]">
+    <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 p-6 sm:p-8 backdrop-blur-xl relative overflow-hidden transition-all duration-300">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-white/[0.06]">
         <div className="flex items-center gap-3.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.18] bg-[rgba(255,255,255,0.08)] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
-            <Wallet className="h-4 w-4 text-zinc-100" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white/[0.12] bg-white/[0.04]">
+            <Wallet className="h-4 w-4 text-white" />
           </div>
           <div>
             <h2 className="text-sm font-semibold tracking-tight text-white">
               Track New Solana Wallet
             </h2>
-            <p className="text-xs text-zinc-300/75 mt-0.5">
+            <p className="text-xs text-zinc-400 mt-0.5">
               Live transaction indexing begins immediately upon registration.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-mono text-zinc-400 uppercase tracking-wider">Capacity</span>
+          <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Capacity</span>
           <Badge
             variant="outline"
             className={
               isAtCapacity
-                ? "rounded-full border-zinc-500 bg-zinc-800 text-zinc-200 font-mono text-[10px] px-2.5 py-0.5 tabular-nums"
-                : "rounded-full border-white/[0.24] bg-[rgba(255,255,255,0.09)] text-zinc-100 font-mono text-[10px] px-2.5 py-0.5 tabular-nums"
+                ? "rounded-full border-zinc-700 bg-zinc-900 text-zinc-300 font-mono text-[10px] px-3 py-0.5 tabular-nums"
+                : "rounded-full border-white/[0.12] bg-white/[0.05] text-zinc-200 font-mono text-[10px] px-3 py-0.5 tabular-nums"
             }
           >
             {walletCount} / {walletLimit} Wallets
@@ -104,7 +104,7 @@ export function WalletTrackerForm({
         </div>
       </div>
 
-      <div className="p-5 sm:p-6">
+      <div className="pt-6">
         {isAtCapacity && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/20 bg-zinc-900 p-4 text-xs text-zinc-200">
             <div className="flex items-center gap-2.5">
@@ -157,7 +157,7 @@ export function WalletTrackerForm({
                 onChange={(e) => setAddress(e.target.value)}
                 disabled={submitting || isAtCapacity}
                 aria-invalid={!isValid}
-                className="font-mono text-xs h-10 rounded-xl bg-black/35 border-white/[0.11] text-white placeholder-zinc-500 focus:border-white/45 focus:ring-1 focus:ring-white/25 transition-all"
+                className="font-mono text-xs h-11 rounded-2xl bg-black/60 border-white/[0.08] text-white placeholder-zinc-600 focus:border-white/30 focus:ring-1 focus:ring-white/20 transition-all px-4"
                 autoComplete="off"
                 spellCheck="false"
               />
@@ -200,7 +200,7 @@ export function WalletTrackerForm({
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 disabled={submitting || isAtCapacity}
-                className="text-xs h-10 rounded-xl bg-black/35 border-white/[0.11] text-white placeholder-zinc-500 focus:border-white/45 focus:ring-1 focus:ring-white/25 transition-all"
+                className="text-xs h-11 rounded-2xl bg-black/60 border-white/[0.08] text-white placeholder-zinc-600 focus:border-white/30 focus:ring-1 focus:ring-white/20 transition-all px-4"
               />
             </div>
           </div>
@@ -215,14 +215,14 @@ export function WalletTrackerForm({
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
                 disabled={submitting || isAtCapacity}
-                className="text-xs h-9 rounded-xl bg-black/35 border-white/[0.11] text-white placeholder-zinc-500 focus:border-white/45 focus:ring-1 focus:ring-white/25 transition-all"
+                className="text-xs h-11 rounded-2xl bg-black/60 border-white/[0.08] text-white placeholder-zinc-600 focus:border-white/30 focus:ring-1 focus:ring-white/20 transition-all px-4"
               />
             </div>
 
             <Button
               type="submit"
               disabled={submitting || isAtCapacity || !hasInput || !isValid}
-              className="h-9 px-5 rounded-full bg-primary text-primary-foreground hover:opacity-95 shadow-[0_10px_28px_-6px_rgba(255,255,255,0.45)] text-xs font-semibold press shrink-0 w-full sm:w-auto transition-all active:scale-[0.98] cursor-pointer"
+              className="h-11 px-7 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold press shrink-0 w-full sm:w-auto transition-all cursor-pointer"
             >
               <Plus className="mr-1.5 h-3.5 w-3.5" />
               {submitting ? "Adding Wallet..." : "Track Wallet"}

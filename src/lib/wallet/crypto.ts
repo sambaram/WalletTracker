@@ -59,7 +59,7 @@ export const DEFAULT_STATEMENT = "Sign in to CADELYT - Solana Wallet Monitoring 
 /** Formats a standardized SIWS (Sign In With Solana) plaintext message. */
 export function formatSiwsMessage(params: SiwsMessageParams): string {
   const version = params.version || "1";
-  const chainId = params.chainId || "mainnet-beta";
+  const chainId = params.chainId || "solana:mainnet";
   const statement = params.statement || DEFAULT_STATEMENT;
 
   let msg = `${params.domain} wants you to sign in with your Solana account:\n${params.address}\n\n${statement}\n\n`;

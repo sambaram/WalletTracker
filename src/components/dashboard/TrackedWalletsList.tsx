@@ -49,9 +49,9 @@ export function TrackedWalletsList({
   };
 
   return (
-    <div className="cadelyt-linear-panel cadelyt-enter cadelyt-delay-1 rounded-[20px] overflow-hidden mt-6">
+    <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 overflow-hidden mt-8 backdrop-blur-xl transition-all duration-300">
       {/* Header with Command Search */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] px-5 sm:px-6 py-4 bg-[rgba(255,255,255,0.02)]">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.06] px-6 sm:px-8 py-5">
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-white">Watchlist</h2>
           <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
@@ -59,15 +59,15 @@ export function TrackedWalletsList({
           </p>
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-400" />
+        <div className="relative w-full sm:w-72">
+          <Search className="absolute left-3.5 top-3 h-3.5 w-3.5 text-zinc-400" />
           <input
             type="text"
             placeholder="Search watchlist..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search watchlist"
-            className="w-full pl-9 pr-3 py-1.5 rounded-full border border-white/[0.11] bg-black/35 text-xs font-mono text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/45 transition-colors"
+            className="w-full pl-10 pr-4 py-2 rounded-full border border-white/[0.08] bg-black/60 text-xs font-mono text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/30 transition-colors"
           />
         </div>
       </div>
