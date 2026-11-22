@@ -20,6 +20,7 @@ import {
   getUserEntitlement,
   createBillingInvoice,
   submitPaymentSignature,
+  getSolanaRecentBlockhash,
   type CreateInvoiceResult,
 } from "@/lib/billing.functions";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const getEntitlement = useServerFn(getUserEntitlement);
   const createInvoice = useServerFn(createBillingInvoice);
   const submitPayment = useServerFn(submitPaymentSignature);
+  const getBlockhash = useServerFn(getSolanaRecentBlockhash);
 
   const [activeInvoice, setActiveInvoice] = useState<
     Extract<CreateInvoiceResult, { ok: true }>["invoice"] | null
@@ -183,6 +185,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
       const txSignature = await payInvoiceWithWallet({
         invoice,
         wallet,
+        getBlockhash,
         onSubmitted: (submittedSignature: string) => {
           setSignature(submittedSignature);
           setWalletCheckoutMessage("Verifying transaction on-chain...");

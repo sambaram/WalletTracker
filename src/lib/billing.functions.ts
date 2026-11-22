@@ -519,6 +519,59 @@ export async function executeSubmitPaymentSignature(
 // Server Functions exposed to UI
 // ---------------------------------------------------------------------------
 
+export const getSolanaRecentBlockhash = createServerFn({ method: "GET" })
+  .handler(async (): Promise<{ ok: true; blockhash: string } | { ok: false; error: string }> => {
+    try {
+      const rpcConfig = readRpcConfig();
+      const targetUrl = rpcConfig?.url || "https://api.mainnet-beta.solana.com";
+
+      const res = await fetch(targetUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getLatestBlockhash",
+          params: [{ commitment: "confirmed" }],
+        }),
+      });
+
+      if (res.ok) {
+        const json = (await res.json()) as { result?: { value?: { blockhash?: string } } };
+        const blockhash = json?.result?.value?.blockhash;
+        if (typeof blockhash === "string" && blockhash.length > 20) {
+          return { ok: true, blockhash };
+        }
+      }
+    } catch (err) {
+      console.warn("[getSolanaRecentBlockhash] server rpc error:", err);
+    }
+
+    try {
+      const res = await fetch("https://api.mainnet-beta.solana.com", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getLatestBlockhash",
+          params: [{ commitment: "confirmed" }],
+        }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { result?: { value?: { blockhash?: string } } };
+        const blockhash = json?.result?.value?.blockhash;
+        if (typeof blockhash === "string" && blockhash.length > 20) {
+          return { ok: true, blockhash };
+        }
+      }
+    } catch (fallbackErr) {
+      console.warn("[getSolanaRecentBlockhash] fallback error:", fallbackErr);
+    }
+
+    return { ok: false, error: "Failed to retrieve recent Solana blockhash" };
+  });
+
 export const getUserEntitlement = createServerFn({ method: "GET" })
   .middleware([optionalSupabaseAuth])
   .handler(async ({ context }): Promise<{ ok: true; entitlement: UserEntitlement } | { ok: false; error: string }> => {
