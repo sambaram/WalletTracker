@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MarketingLayout } from "@/components/site/MarketingLayout";
 import { ProductPreview } from "@/components/site/ProductPreview";
@@ -13,9 +13,9 @@ import { HeroWalletSearch } from "@/components/site/HeroWalletSearch";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "CADELYT — See the wallets moving Solana" },
+      { title: "CADELYT — See Wallets Moving Solana" },
       { name: "description", content: "Track Solana wallets, investigate on-chain behavior, and get alerts when the wallets you follow make a move." },
-      { property: "og:title", content: "CADELYT — See the wallets moving Solana" },
+      { property: "og:title", content: "CADELYT — See Wallets Moving Solana" },
       { property: "og:description", content: "Solana wallet tracking, smart money research and transaction alerts." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -25,18 +25,59 @@ export const Route = createFileRoute("/")({
 });
 
 const capabilities = [
-  ["Wallet tracking", "Add any public Solana address, label it, tag it, and keep a clean watchlist."],
-  ["Smart money analytics", "Sample-size aware metrics with a transparent, documented methodology."],
-  ["Transaction alerts", "In-app notifications for new qualifying activity, with optional Telegram."],
-  ["Token intelligence", "See which tokens a wallet touches, classified from token-flow evidence."],
-  ["Historical activity", "Browse prior transactions with explorer links and classification confidence."],
+  {
+    num: "01",
+    tag: "SURVEILLANCE",
+    title: "Wallet Tracking",
+    desc: "Index any public Solana address instantly. Real-time telemetry monitoring starts the exact microsecond you register.",
+  },
+  {
+    num: "02",
+    tag: "ISOLATION",
+    title: "Observed-Only MEV Forensics",
+    desc: "Multi-pass transaction heuristics filter out noise, arbitrage bots, and liquidations with 0 SOL debit attribution.",
+  },
+  {
+    num: "03",
+    tag: "DISPATCH",
+    title: "Instant Transaction Alerts",
+    desc: "High-conviction alerts delivered straight to your Telegram and private dashboard drawer without latency.",
+  },
+  {
+    num: "04",
+    tag: "ACCOUNTING",
+    title: "SPL Balance Deltas",
+    desc: "Track precision token mint flows, LP pool entries, and whale token migrations directly across all Solana DEXes.",
+  },
+  {
+    num: "05",
+    tag: "ROADMAP",
+    title: "Smart Money Index (Q1 2027)",
+    desc: "Rigorous quantitative wallet profiling backed by verifiable statistical sample sizes and transparent methodology.",
+  },
 ];
 
-const steps = [
-  ["Add a wallet", "Paste a public address. No keys, no seed phrases — ever."],
-  ["Monitor activity", "A monitoring checkpoint is set so only new activity counts."],
-  ["Investigate evidence", "Inspect swaps, transfers and tokens with confidence labels."],
-  ["Receive alerts", "Get notified in-app, and optionally on Telegram."],
+const pillars = [
+  {
+    step: "PHASE I",
+    title: "Zero-Knowledge Ingestion",
+    desc: "Connect any Solana wallet or paste a public key. Non-custodial, no private keys, zero password friction.",
+  },
+  {
+    step: "PHASE II",
+    title: "Checkpoint Isolation",
+    desc: "A verifiable slot checkpoint isolates genuine forward actions, preventing misleading retroactive history fees.",
+  },
+  {
+    step: "PHASE III",
+    title: "Forensics Audit",
+    desc: "10-section deep forensic extraction: compute units, instruction logs, MEV tips, and net lamport delta.",
+  },
+  {
+    step: "PHASE IV",
+    title: "Targeted Dispatch",
+    desc: "Sub-second notifications via encrypted Telegram outbox and real-time WebSocket dashboard streaming.",
+  },
 ];
 
 function Home() {
@@ -46,30 +87,46 @@ function Home() {
 
   return (
     <MarketingLayout>
-      <section className="relative mx-auto max-w-7xl px-6 pb-24 pt-24 md:pt-36">
-        <div className="mx-auto max-w-5xl text-center">
-          <div className="rise editorial-eyebrow mb-6 inline-flex items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.03] px-4 py-1.5 backdrop-blur-md">
-            <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-            <span>SOLANA INTELLIGENCE TERMINAL</span>
+      {/* Dulcedo-Inspired Full-Screen Editorial Hero */}
+      <section className="relative mx-auto max-w-7xl px-8 pt-28 pb-20 md:px-12 md:pt-40 md:pb-32">
+        <div className="mx-auto max-w-5xl">
+          {/* Eyebrow badge */}
+          <div className="rise mb-8 inline-flex items-center gap-3 rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-2 backdrop-blur-xl">
+            <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+            <span className="font-mono text-xs uppercase tracking-[0.25em] text-zinc-300">
+              SOLANA INTELLIGENCE SYSTEM
+            </span>
           </div>
-          
-          <h1 className="display rise tracking-[-0.05em] font-semibold text-white">
-            See Wallets Moving Solana.
+
+          {/* Canonical Slogan in Massive Dulcedo Editorial Typography */}
+          <h1 className="display rise text-white tracking-[-0.055em] font-normal leading-[0.92]">
+            See Wallets <br className="hidden md:block" />
+            <span className="editorial-serif italic font-light text-zinc-300">Moving</span> Solana.
           </h1>
-          
-          <p className="rise mx-auto mt-8 max-w-2xl text-lg font-light leading-relaxed text-zinc-400 md:text-xl" style={{ animationDelay: "120ms" }}>
+
+          <p
+            className="rise mt-10 max-w-2xl text-lg md:text-xl font-light leading-relaxed text-zinc-400"
+            style={{ animationDelay: "140ms" }}
+          >
             Real-time on-chain surveillance, capital rotation telemetry, and immediate execution alerts when influential wallets make a move.
           </p>
 
-          <div className="rise mt-10 flex flex-wrap items-center justify-center gap-4" style={{ animationDelay: "220ms" }}>
+          <div
+            className="rise mt-12 flex flex-wrap items-center gap-5"
+            style={{ animationDelay: "240ms" }}
+          >
             {session ? (
-              <Button asChild size="lg" className="press h-12 rounded-full bg-white px-8 text-sm font-medium text-black hover:bg-zinc-200">
-                <Link to="/dashboard">Open dashboard</Link>
+              <Button
+                asChild
+                size="lg"
+                className="h-14 px-10 rounded-full bg-white text-black hover:bg-zinc-200 text-sm font-semibold tracking-wide transition-all cursor-pointer shadow-[0_10px_35px_-10px_rgba(255,255,255,0.4)]"
+              >
+                <Link to="/dashboard">Enter Terminal</Link>
               </Button>
             ) : (
               <Button
                 size="lg"
-                className="press h-12 rounded-full bg-white px-8 text-sm font-medium text-black hover:bg-zinc-200"
+                className="h-14 px-10 rounded-full bg-white text-black hover:bg-zinc-200 text-sm font-semibold tracking-wide transition-all cursor-pointer shadow-[0_10px_35px_-10px_rgba(255,255,255,0.4)]"
                 onClick={() => setWalletModalOpen(true)}
               >
                 Start Tracking
@@ -79,108 +136,174 @@ function Home() {
               asChild
               size="lg"
               variant="outline"
-              className="press h-12 rounded-full border-white/20 bg-transparent px-8 text-sm font-medium text-white hover:border-white hover:bg-white/5"
+              className="h-14 px-10 rounded-full border-white/20 bg-transparent text-sm font-medium text-white hover:border-white hover:bg-white/5 transition-all"
             >
-              <Link to="/wallet-intelligence">Explore Features</Link>
+              <Link to="/wallet-intelligence" className="flex items-center gap-2">
+                Explore Platform <ArrowUpRight className="h-4 w-4" />
+              </Link>
             </Button>
           </div>
 
-          <div className="rise mt-12" style={{ animationDelay: "300ms" }}>
+          {/* Quick Wallet Search Bar */}
+          <div className="rise mt-16" style={{ animationDelay: "320ms" }}>
             <HeroWalletSearch onStartTracking={() => setWalletModalOpen(true)} />
           </div>
         </div>
 
-        <div className="rise mx-auto mt-24 max-w-5xl" style={{ animationDelay: "380ms" }}>
+        {/* Live Interface Preview */}
+        <div className="rise mt-28 md:mt-36" style={{ animationDelay: "400ms" }}>
           <ProductPreview />
         </div>
       </section>
 
+      {/* Editorial Capabilities Grid */}
       <section className="border-t border-white/[0.08] bg-black">
-        <div className="mx-auto max-w-7xl px-6 py-28 md:py-36">
+        <div className="mx-auto max-w-7xl px-8 py-32 md:px-12 md:py-44">
           <Reveal>
-            <div className="editorial-eyebrow mb-4">CAPABILITIES</div>
-            <h2 className="max-w-3xl text-4xl font-semibold tracking-tight md:text-6xl text-white">
-              Everything you need to follow a wallet. Nothing you don't.
+            <div className="editorial-eyebrow mb-6">CAPABILITIES // 01</div>
+            <h2 className="max-w-4xl text-4xl md:text-6xl font-normal tracking-tight text-white leading-tight">
+              Everything you need to follow high-conviction capital.{" "}
+              <span className="editorial-serif italic text-zinc-400">Nothing you don't.</span>
             </h2>
           </Reveal>
-          <div className="mt-20 grid gap-px overflow-hidden rounded-2xl border border-white/[0.1] bg-white/[0.08] md:grid-cols-3">
-            {capabilities.map(([t, d], i) => (
-              <Reveal key={t} delay={i * 80} className="group bg-black p-10 transition-colors duration-500 hover:bg-zinc-950">
-                <div className="tabular text-xs font-mono tracking-widest text-zinc-500">0{i + 1} // ARCHITECTURE</div>
-                <h3 className="mt-8 text-xl font-medium tracking-tight text-white">{t}</h3>
-                <p className="mt-3 text-sm font-light leading-relaxed text-zinc-400">{d}</p>
+
+          <div className="mt-20 grid gap-px overflow-hidden rounded-3xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3">
+            {capabilities.map((c, i) => (
+              <Reveal
+                key={c.num}
+                delay={i * 80}
+                className="group bg-black p-10 md:p-12 transition-all duration-500 hover:bg-zinc-950 flex flex-col justify-between min-h-[300px]"
+              >
+                <div>
+                  <div className="flex items-center justify-between text-xs font-mono text-zinc-500">
+                    <span>{c.num}</span>
+                    <span className="tracking-widest uppercase">{c.tag}</span>
+                  </div>
+                  <h3 className="mt-8 text-2xl font-medium tracking-tight text-white group-hover:text-zinc-200 transition-colors">
+                    {c.title}
+                  </h3>
+                  <p className="mt-4 text-sm font-light leading-relaxed text-zinc-400">
+                    {c.desc}
+                  </p>
+                </div>
+                <div className="pt-8">
+                  <span className="h-1 w-8 bg-zinc-800 group-hover:w-16 group-hover:bg-white transition-all duration-500 block" />
+                </div>
               </Reveal>
             ))}
-            <div className="flex items-end bg-black p-10">
-              <Link to="/smart-money" className="group flex items-center gap-3 text-sm font-medium tracking-wide text-white hover:text-zinc-300">
-                Read the methodology <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1.5" />
-              </Link>
+
+            <div className="flex flex-col justify-between bg-black p-10 md:p-12">
+              <div>
+                <span className="text-xs font-mono text-zinc-500">06 // RESEARCH</span>
+                <h3 className="mt-8 text-2xl font-medium text-white">Continuous Innovation</h3>
+                <p className="mt-4 text-sm font-light leading-relaxed text-zinc-400">
+                  Read our published technical whitepapers and forensic evaluation frameworks.
+                </p>
+              </div>
+              <div className="pt-8">
+                <Link
+                  to="/smart-money"
+                  className="group flex items-center gap-3 text-sm font-medium tracking-wide text-white hover:text-zinc-300"
+                >
+                  Read Roadmap <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-2" />
+                </Link>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      <section className="border-t border-white/[0.08] bg-black text-white">
-        <div className="mx-auto max-w-7xl px-6 py-28 md:py-36">
+      {/* Editorial Execution Pipeline */}
+      <section className="border-t border-white/[0.08] bg-black">
+        <div className="mx-auto max-w-7xl px-8 py-32 md:px-12 md:py-44">
           <Reveal>
-            <div className="editorial-eyebrow mb-4">EXECUTION PIPELINE</div>
-            <h2 className="text-4xl font-semibold tracking-tight md:text-6xl text-white">How it works</h2>
+            <div className="editorial-eyebrow mb-6">ARCHITECTURE // 02</div>
+            <h2 className="text-4xl md:text-6xl font-normal tracking-tight text-white">
+              The Forensic Pipeline
+            </h2>
           </Reveal>
+
           <div className="mt-20 grid gap-12 md:grid-cols-4">
-            {steps.map(([t, d], i) => (
-              <Reveal key={t} delay={i * 100} className="group border-t border-white/[0.15] pt-8 transition-colors duration-500 hover:border-white">
-                <div className="tabular text-xs font-mono tracking-widest text-zinc-500">PHASE 0{i + 1}</div>
-                <h3 className="mt-4 text-xl font-medium tracking-tight text-white">{t}</h3>
-                <p className="mt-3 text-sm font-light leading-relaxed text-zinc-400">{d}</p>
+            {pillars.map((p, i) => (
+              <Reveal
+                key={p.step}
+                delay={i * 90}
+                className="group border-t border-white/[0.12] pt-8 transition-colors duration-500 hover:border-white space-y-4"
+              >
+                <div className="text-xs font-mono tracking-widest text-zinc-500">{p.step}</div>
+                <h3 className="text-xl font-medium tracking-tight text-white">{p.title}</h3>
+                <p className="text-sm font-light leading-relaxed text-zinc-400">{p.desc}</p>
               </Reveal>
             ))}
           </div>
         </div>
       </section>
 
-      <section className="border-t border-white/[0.08] bg-black px-6 py-28 md:py-36">
+      {/* Membership & Subscription Section */}
+      <section className="border-t border-white/[0.08] bg-black px-8 py-32 md:px-12 md:py-44">
         <div className="mx-auto max-w-5xl">
           <Reveal className="text-center">
-            <div className="editorial-eyebrow mb-4">SUBSCRIPTION TIERS</div>
-            <h2 className="text-4xl font-semibold tracking-tight md:text-6xl text-white">Simple, transparent pricing</h2>
-            <p className="mt-5 text-lg font-light text-zinc-400">Start free. Upgrade when your watchlist grows.</p>
+            <div className="editorial-eyebrow mb-6">MEMBERSHIP // 03</div>
+            <h2 className="text-4xl md:text-6xl font-normal tracking-tight text-white">
+              Simple, transparent access
+            </h2>
+            <p className="mt-6 text-lg font-light text-zinc-400">
+              Start free. Upgrade as your high-conviction portfolio expands.
+            </p>
           </Reveal>
-          <div className="mt-16"><PricingTable /></div>
+          <div className="mt-20">
+            <PricingTable />
+          </div>
         </div>
       </section>
 
+      {/* Verifiability & Manifesto Section */}
       <section className="border-t border-white/[0.08] bg-zinc-950">
-        <div className="mx-auto grid max-w-7xl gap-16 px-6 py-28 md:grid-cols-2 md:py-36">
+        <div className="mx-auto grid max-w-7xl gap-16 px-8 py-32 md:grid-cols-2 md:px-12 md:py-44">
           <Reveal>
-            <div className="editorial-eyebrow mb-4">VERIFIABILITY</div>
-            <h2 className="text-4xl font-semibold tracking-tight md:text-5xl text-white">Evidence first. Always labeled.</h2>
+            <div className="editorial-eyebrow mb-6">INTEGRITY // 04</div>
+            <h2 className="text-4xl md:text-5xl font-normal tracking-tight text-white leading-tight">
+              Evidence first. <br />
+              <span className="editorial-serif italic text-zinc-400">Always verified.</span>
+            </h2>
           </Reveal>
           <Reveal delay={120} className="space-y-6 text-base font-light leading-relaxed text-zinc-400">
-            <p>Data comes directly from Solana RPC validators and high-throughput websocket pipelines. Every metric is strictly labeled as an observed fact, an estimate, or a heuristic score.</p>
-            <p>A token transfer is never assumed to be an automated buy or sell without cryptographic proof. When evidence is insufficient, CADELYT displays "Unknown".</p>
-            <p>Wallet scores evaluate verifiable transaction telemetry and sample size. Historical performance on-chain does not guarantee future results.</p>
+            <p>
+              All telemetry feeds directly from verified Solana RPC nodes and sub-millisecond websocket streams. Every transaction is labeled as an observed on-chain fact or a deterministic rule verdict.
+            </p>
+            <p>
+              When a transaction lacks explicit program evidence, CADELYT refuses to guess, classifying it as "Unlabeled" rather than fabricating artificial volume.
+            </p>
+            <p>
+              Zero compromises on cryptographic integrity. Your keys never leave your device.
+            </p>
           </Reveal>
         </div>
       </section>
 
-      <section className="border-t border-white/[0.08] bg-black px-6 py-32 md:py-44 text-center">
+      {/* Final Editorial Call to Action */}
+      <section className="border-t border-white/[0.08] bg-black px-8 py-36 md:py-52 text-center">
         <Reveal>
-          <div className="editorial-eyebrow mb-4">GET STARTED</div>
-          <h2 className="text-5xl font-semibold tracking-tight md:text-7xl text-white">
-            See Wallets Moving Solana.
+          <div className="editorial-eyebrow mb-6">GET STARTED</div>
+          <h2 className="display text-white tracking-[-0.055em] font-normal">
+            See Wallets <span className="editorial-serif italic text-zinc-400">Moving</span> Solana.
           </h2>
-          <p className="mx-auto mt-6 max-w-xl text-lg font-light text-zinc-400">
-            Connect your wallet to begin tracking the most influential wallets on Solana today.
+          <p className="mx-auto mt-8 max-w-xl text-lg font-light text-zinc-400">
+            Connect your wallet to observe and track influential Solana capital rotations today.
           </p>
           <div className="mt-12 flex justify-center">
             {session ? (
-              <Button asChild size="lg" className="press h-12 rounded-full bg-white px-10 text-sm font-medium text-black hover:bg-zinc-200">
-                <Link to="/dashboard">Open dashboard</Link>
+              <Button
+                asChild
+                size="lg"
+                className="h-14 px-12 rounded-full bg-white text-black hover:bg-zinc-200 text-sm font-semibold tracking-wide transition-all cursor-pointer shadow-[0_10px_35px_-10px_rgba(255,255,255,0.4)]"
+              >
+                <Link to="/dashboard">Enter Terminal</Link>
               </Button>
             ) : (
               <Button
                 size="lg"
-                className="press h-12 rounded-full bg-white px-10 text-sm font-medium text-black hover:bg-zinc-200"
+                className="h-14 px-12 rounded-full bg-white text-black hover:bg-zinc-200 text-sm font-semibold tracking-wide transition-all cursor-pointer shadow-[0_10px_35px_-10px_rgba(255,255,255,0.4)]"
                 onClick={() => setWalletModalOpen(true)}
               >
                 Start Tracking
@@ -198,4 +321,5 @@ function Home() {
       />
     </MarketingLayout>
   );
+}
 }
