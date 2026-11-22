@@ -213,12 +213,12 @@ export function HeroWalletSearch({ onStartTracking }: HeroWalletSearchProps) {
     <div className="w-full max-w-3xl mx-auto text-left">
       {/* Editorial Search Bar */}
       <div className="relative rounded-2xl border border-white/[0.12] bg-[#070709]/95 p-2 backdrop-blur-2xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] transition-all duration-500 hover:border-white/25 focus-within:border-white/40">
-        <div className="flex items-center justify-between px-3 pt-1 pb-1.5 border-b border-white/[0.05] text-[10px] font-mono tracking-widest text-zinc-500 uppercase">
+        <div className="flex items-center justify-between px-3 pt-1 pb-1.5 border-b border-white/[0.05] text-xs font-sans text-zinc-400">
           <span className="flex items-center gap-2">
             <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-            SOLANA ADDR RECONNAISSANCE
+            Address Reconnaissance
           </span>
-          <span className="hidden sm:inline">NON-CUSTODIAL // INSTANT FORENSICS</span>
+          <span className="hidden sm:inline text-zinc-500">Non-Custodial · Instant Forensics</span>
         </div>
 
         <form onSubmit={handleSubmit} className="flex items-center gap-2 pt-2 px-1">
@@ -232,7 +232,7 @@ export function HeroWalletSearch({ onStartTracking }: HeroWalletSearchProps) {
               if (error) setError(null);
             }}
             placeholder="Paste public address (e.g. 7xKXtg2CW8...)"
-            className="border-0 bg-transparent text-sm text-white placeholder:text-zinc-600 focus-visible:ring-0 focus-visible:ring-offset-0 px-2 h-11 font-mono tracking-wide selection:bg-white selection:text-black"
+            className="border-0 bg-transparent text-sm text-white placeholder:text-zinc-600 focus-visible:ring-0 focus-visible:ring-offset-0 px-2 h-11 font-sans selection:bg-white selection:text-black"
           />
           <Button
             type="submit"
@@ -247,7 +247,7 @@ export function HeroWalletSearch({ onStartTracking }: HeroWalletSearchProps) {
 
       {/* Validation Error Message */}
       {error && (
-        <div className="flex items-center gap-2 mt-3 px-4 py-2 rounded-lg bg-zinc-900/80 border border-white/10 text-xs text-zinc-300 font-mono animate-in fade-in slide-in-from-top-1">
+        <div className="flex items-center gap-2 mt-3 px-4 py-2 rounded-lg bg-zinc-900/80 border border-white/10 text-xs text-zinc-300 font-sans animate-in fade-in slide-in-from-top-1">
           <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 text-white" />
           <span>{error}</span>
         </div>
@@ -255,8 +255,8 @@ export function HeroWalletSearch({ onStartTracking }: HeroWalletSearchProps) {
 
       {/* Curated Intelligence Samples */}
       <div className="mt-5 flex flex-wrap items-center gap-2.5 px-1">
-        <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-500 mr-1 flex items-center gap-1.5">
-          SAMPLE DOSSIERS:
+        <span className="text-xs font-sans text-zinc-500 mr-1 flex items-center gap-1.5">
+          Sample Dossiers:
         </span>
         {SAMPLE_WALLETS.map((sample, idx) => (
           <button
@@ -266,11 +266,11 @@ export function HeroWalletSearch({ onStartTracking }: HeroWalletSearchProps) {
               setAddressInput(sample.address);
               handleInspectAddress(sample.address, sample.sampleActivity);
             }}
-            className="group flex items-center gap-2 text-xs font-mono bg-white/[0.02] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/30 text-zinc-300 hover:text-white px-3.5 py-1.5 rounded-full transition-all duration-300 cursor-pointer active:scale-95"
+            className="group flex items-center gap-2 text-xs font-sans bg-white/[0.02] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/30 text-zinc-300 hover:text-white px-3.5 py-1.5 rounded-full transition-all duration-300 cursor-pointer active:scale-95"
           >
-            <span className="text-[10px] text-zinc-500">0{idx + 1}</span>
+            <span className="text-[11px] text-zinc-500 font-medium">0{idx + 1}</span>
             <span className="font-medium text-white">{sample.label}</span>
-            <span className="text-[11px] text-zinc-500 font-mono">({shortAddress(sample.address)})</span>
+            <span className="text-[11px] text-zinc-500">({shortAddress(sample.address)})</span>
             <ArrowRight className="w-3 h-3 text-zinc-500 group-hover:text-white group-hover:translate-x-0.5 transition-all" />
           </button>
         ))}

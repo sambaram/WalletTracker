@@ -13,7 +13,7 @@ export function SiteFooter() {
             <p className="max-w-md text-sm font-light leading-relaxed text-zinc-400">
               The culture-defining Solana surveillance terminal. Built for capital allocators, on-chain investigators, and high-conviction traders observing real-time ledger velocity.
             </p>
-            <div className="pt-2 flex items-center gap-2 text-xs font-mono text-zinc-500">
+            <div className="pt-2 flex items-center gap-2 text-xs font-sans text-zinc-500">
               <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
               <span>SOLANA MAINNET · REAL-TIME TELEMETRY</span>
             </div>
@@ -21,7 +21,7 @@ export function SiteFooter() {
 
           {/* Directory Navigation Columns */}
           <div className="md:col-span-2 space-y-4">
-            <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-zinc-500 block">
+            <span className="text-[11px] font-sans uppercase tracking-[0.2em] text-zinc-500 block">
               PLATFORM
             </span>
             <ul className="space-y-3 text-sm font-light text-zinc-400">
@@ -33,7 +33,7 @@ export function SiteFooter() {
           </div>
 
           <div className="md:col-span-2 space-y-4">
-            <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-zinc-500 block">
+            <span className="text-[11px] font-sans uppercase tracking-[0.2em] text-zinc-500 block">
               RESEARCH
             </span>
             <ul className="space-y-3 text-sm font-light text-zinc-400">
@@ -45,10 +45,10 @@ export function SiteFooter() {
           </div>
 
           <div className="md:col-span-3 space-y-4">
-            <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-zinc-500 block">
+            <span className="text-[11px] font-sans uppercase tracking-[0.2em] text-zinc-500 block">
               HEADQUARTERS
             </span>
-            <div className="text-xs font-mono text-zinc-400 space-y-1.5 leading-relaxed">
+            <div className="text-xs font-sans text-zinc-400 space-y-1.5 leading-relaxed">
               <div>SINGAPORE // TOKYO // REMOTE</div>
               <div className="text-zinc-500">Decentralized Solana Validator Nodes</div>
               <div className="pt-4 text-zinc-400 font-sans text-xs">
@@ -59,7 +59,7 @@ export function SiteFooter() {
         </div>
 
         {/* Bottom Editorial Bar */}
-        <div className="mt-24 pt-8 border-t border-white/[0.06] flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-xs font-mono text-zinc-500">
+        <div className="mt-24 pt-8 border-t border-white/[0.06] flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-xs font-sans text-zinc-500">
           <div>© {new Date().getFullYear()} CADELYT MANAGEMENT. ALL RIGHTS RESERVED.</div>
           <div className="flex items-center gap-6">
             <Link to="/privacy" className="hover:text-zinc-300 transition-colors">PRIVACY POLICY</Link>

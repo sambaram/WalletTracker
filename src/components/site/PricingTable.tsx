@@ -140,7 +140,7 @@ export function PricingTable() {
                 {proBadge && (
                   <span
                     className={cn(
-                      "rounded-full px-3 py-1 text-[11px] font-mono tracking-wider uppercase",
+                      "rounded-full px-3 py-1 text-[11px] font-sans tracking-wider uppercase",
                       isFeatured || (isProPlan && isActivePro)
                         ? "bg-white text-black font-semibold"
                         : "border border-white/10 text-zinc-400 bg-white/[0.02]",
@@ -154,7 +154,7 @@ export function PricingTable() {
               <div className="mt-6 flex items-baseline gap-1.5">
                 <span className="tabular text-4xl font-normal tracking-tight text-white">{plan.price}</span>
                 {plan.period && (
-                  <span className="text-xs font-mono text-zinc-500">{plan.period}</span>
+                  <span className="text-xs font-sans text-zinc-500">{plan.period}</span>
                 )}
               </div>
 

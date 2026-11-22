@@ -44,14 +44,8 @@ export function SiteHeader() {
       )}
     >
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-8 md:px-12">
-        <div className="flex items-center gap-10">
-          <div className="flex items-center gap-3">
-            <Wordmark />
-            <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[10px] tracking-widest text-zinc-400 uppercase px-2.5 py-0.5 rounded-full border border-white/[0.10] bg-white/[0.03]">
-              <span className="h-1 w-1 rounded-full bg-white animate-pulse" />
-              SOLANA RADAR
-            </span>
-          </div>
+        <div className="flex items-center gap-12">
+          <Wordmark />
           <nav className="hidden items-center gap-8 text-[13px] tracking-wide text-zinc-400 md:flex">
             <Link to="/wallet-intelligence" className="transition-colors hover:text-white">Wallet Intelligence</Link>
             <Link to="/smart-money" className="transition-colors hover:text-white">Smart Money (Q1 2027)</Link>

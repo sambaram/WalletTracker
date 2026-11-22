@@ -51,7 +51,7 @@ const capabilities = [
   },
   {
     num: "05",
-    tag: "SMART_MONEY_RADAR",
+    tag: "SMART_MONEY_INDEX",
     title: "Conviction Profiling (Q1 2027)",
     desc: "Rigorous quantitative wallet profiling backed by verifiable statistical sample sizes and transparent, reproducible methodology.",
   },
@@ -108,18 +108,18 @@ function Home() {
     <MarketingLayout>
       {/* Editorial Header Status Strip */}
       <div className="border-b border-white/[0.06] bg-black/60 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-8 py-2.5 text-[11px] font-mono tracking-widest text-zinc-500 md:px-12">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-8 py-2.5 text-xs font-sans text-zinc-400 md:px-12">
           <div className="flex items-center gap-4">
-            <span className="flex items-center gap-2 text-zinc-400">
+            <span className="flex items-center gap-2 text-zinc-300">
               <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-              CADELYT // SOLANA TELEMETRY TERMINAL
+              CADELYT // SOLANA TELEMETRY
             </span>
             <span className="hidden sm:inline text-zinc-600">·</span>
-            <span className="hidden sm:inline">NETWORK: MAINNET-BETA</span>
+            <span className="hidden sm:inline text-zinc-400">Network: Solana Mainnet</span>
           </div>
           <div className="flex items-center gap-4 text-zinc-400">
-            <span className="hidden md:inline text-zinc-500">DISPATCH: &lt;340MS</span>
-            <span className="text-white font-medium">SLOT SYNCED</span>
+            <span className="hidden md:inline text-zinc-500">Dispatch: &lt;340ms</span>
+            <span className="text-white font-medium">Slot Synced</span>
           </div>
         </div>
       </div>
@@ -130,8 +130,8 @@ function Home() {
           {/* Eyebrow badge */}
           <div className="rise mb-8 inline-flex items-center gap-3 rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-2 backdrop-blur-xl">
             <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-            <span className="font-mono text-xs uppercase tracking-[0.25em] text-zinc-300">
-              SOLANA CAPITAL ROTATION RADAR
+            <span className="font-sans text-xs uppercase tracking-[0.16em] text-zinc-300 font-medium">
+              SOLANA CAPITAL INTELLIGENCE
             </span>
           </div>
 
@@ -196,7 +196,7 @@ function Home() {
       {/* Infinite Horizontal Telemetry Ticker */}
       <section className="relative overflow-hidden border-y border-white/[0.08] bg-black py-4">
         <div className="animate-marquee whitespace-nowrap">
-          <div className="flex items-center gap-12 font-mono text-xs tracking-wider text-zinc-400 uppercase">
+          <div className="flex items-center gap-12 font-sans text-xs tracking-wide text-zinc-300 uppercase font-light">
             {tickerEvents.map((evt, idx) => (
               <span key={`ticker-1-${idx}`} className="flex items-center gap-4">
                 <span className="text-white font-medium">{evt}</span>
@@ -204,7 +204,7 @@ function Home() {
               </span>
             ))}
           </div>
-          <div className="flex items-center gap-12 font-mono text-xs tracking-wider text-zinc-400 uppercase ml-12">
+          <div className="flex items-center gap-12 font-sans text-xs tracking-wide text-zinc-300 uppercase font-light ml-12">
             {tickerEvents.map((evt, idx) => (
               <span key={`ticker-2-${idx}`} className="flex items-center gap-4">
                 <span className="text-white font-medium">{evt}</span>
@@ -234,9 +234,9 @@ function Home() {
                 className="group bg-black p-10 md:p-12 transition-all duration-500 hover:bg-[#070709] flex flex-col justify-between min-h-[320px]"
               >
                 <div>
-                  <div className="flex items-center justify-between text-xs font-mono text-zinc-500">
-                    <span className="text-zinc-400 font-semibold">{c.num}</span>
-                    <span className="tracking-widest uppercase">{c.tag}</span>
+                  <div className="flex items-center justify-between text-xs font-sans text-zinc-400">
+                    <span className="text-white font-medium">{c.num}</span>
+                    <span className="tracking-wide uppercase font-medium">{c.tag}</span>
                   </div>
                   <h3 className="mt-8 text-2xl font-medium tracking-tight text-white group-hover:text-zinc-200 transition-colors">
                     {c.title}
@@ -274,9 +274,9 @@ function Home() {
                 delay={i * 90}
                 className="group border-t border-white/[0.12] pt-8 transition-all duration-500 hover:border-white space-y-4"
               >
-                <div className="flex items-center justify-between text-xs font-mono tracking-widest text-zinc-500">
-                  <span>{p.step}</span>
-                  <span className="text-zinc-600">// {p.subtitle}</span>
+                <div className="flex items-center justify-between text-xs font-sans tracking-wide text-zinc-400 font-medium">
+                  <span className="text-white">{p.step}</span>
+                  <span className="text-zinc-500">// {p.subtitle}</span>
                 </div>
                 <h3 className="text-xl font-medium tracking-tight text-white">{p.title}</h3>
                 <p className="text-sm font-light leading-relaxed text-zinc-400">{p.desc}</p>
