@@ -34,12 +34,12 @@ import { CADELYT_BILLING_ADDRESS } from "./solana-payment.server";
 
 /**
  * Explicit Fixed Lamport Pricing for the Pilot Pro Plan:
- * 0.05 SOL (50,000,000 lamports) for 30 days of Pro tier monitoring.
+ * 0.0001 SOL (100,000 lamports) - Temporary test rate for immediate verification.
  *
  * Can be overridden via validated server environment variable `PILOT_PRO_LAMPORTS`.
  * Integer-safe monetary calculations only. Zero or negative amounts are rejected.
  */
-export const DEFAULT_PRO_LAMPORTS = 50_000_000n; // 0.05 SOL
+export const DEFAULT_PRO_LAMPORTS = 100_000n; // 0.0001 SOL (Test pricing)
 
 export interface BillingPlanInfo {
   id: string;

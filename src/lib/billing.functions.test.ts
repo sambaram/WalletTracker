@@ -140,7 +140,7 @@ describe("billing.functions server operations", () => {
     it("computes explicit plan lamports and rejects non-positive overrides", () => {
       const def = computePlanLamports("pro", {});
       expect(def.ok).toBe(true);
-      if (def.ok) expect(def.lamports).toBe(50_000_000n);
+      if (def.ok) expect(def.lamports).toBe(100_000n);
 
       const custom = computePlanLamports("pro", { PILOT_PRO_LAMPORTS: "60000000" });
       expect(custom.ok).toBe(true);
