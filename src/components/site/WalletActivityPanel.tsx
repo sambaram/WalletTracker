@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import React, { useState } from "react";
-import { ChevronDown, ChevronRight, ExternalLink, RefreshCw, Search, Terminal } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, RefreshCw, Search, Terminal, Zap } from "lucide-react";
 import { toast } from "sonner";
 import {
   CHECKPOINT_SAVE_FAILED_MESSAGE,
@@ -602,6 +602,25 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div className="inline-flex items-center justify-end gap-2.5">
+                            {row.token_deltas?.find(
+                              (t) => t.mint && t.mint !== "So11111111111111111111111111111111111111112",
+                            )?.mint && (
+                              <a
+                                href={`https://jup.ag/swap/SOL-${
+                                  row.token_deltas.find(
+                                    (t) => t.mint && t.mint !== "So11111111111111111111111111111111111111112",
+                                  )?.mint
+                                }?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-[10px] font-sans font-semibold text-emerald-300 uppercase tracking-wider transition-all cursor-pointer shadow-[0_0_10px_rgba(16,185,129,0.2)]"
+                                title="1-Click Quick Snipe via Jupiter"
+                              >
+                                <Zap className="h-3 w-3 fill-emerald-400 text-emerald-400" />
+                                <span>Snipe</span>
+                              </a>
+                            )}
                             <button
                               onClick={() => setForensicRow(row)}
                               className="rounded-full px-2.5 py-1 bg-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.16)] border border-white/[0.22] text-[10px] font-sans text-zinc-100 hover:text-white uppercase tracking-wider transition-all cursor-pointer"

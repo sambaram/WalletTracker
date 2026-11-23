@@ -21,6 +21,7 @@ import { Route as WalletIntelligenceRouteImport } from './routes/wallet-intellig
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as ApiTelegramWebhookRouteImport } from './routes/api/telegram-webhook'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
+import { Route as ApiCronSyncWalletsRouteImport } from './routes/api/cron/sync-wallets'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -81,6 +82,11 @@ const AuthCallbackRoute = AuthCallbackRouteImport.update({
   path: '/callback',
   getParentRoute: () => AuthRoute,
 } as any)
+const ApiCronSyncWalletsRoute = ApiCronSyncWalletsRouteImport.update({
+  id: '/api/cron/sync-wallets',
+  path: '/api/cron/sync-wallets',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -94,6 +100,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/api/telegram-webhook': typeof ApiTelegramWebhookRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/api/cron/sync-wallets': typeof ApiCronSyncWalletsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -107,6 +114,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/api/telegram-webhook': typeof ApiTelegramWebhookRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/api/cron/sync-wallets': typeof ApiCronSyncWalletsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -122,6 +130,7 @@ export interface FileRoutesById {
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/api/telegram-webhook': typeof ApiTelegramWebhookRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/api/cron/sync-wallets': typeof ApiCronSyncWalletsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -137,6 +146,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/api/telegram-webhook'
     | '/auth/callback'
+    | '/api/cron/sync-wallets'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -150,6 +160,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/api/telegram-webhook'
     | '/auth/callback'
+    | '/api/cron/sync-wallets'
   id:
     | '__root__'
     | '/'
@@ -164,6 +175,7 @@ export interface FileRouteTypes {
     | '/_authenticated/dashboard'
     | '/api/telegram-webhook'
     | '/auth/callback'
+    | '/api/cron/sync-wallets'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -177,6 +189,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   WalletIntelligenceRoute: typeof WalletIntelligenceRoute
   ApiTelegramWebhookRoute: typeof ApiTelegramWebhookRoute
+  ApiCronSyncWalletsRoute: typeof ApiCronSyncWalletsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -265,6 +278,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthCallbackRouteImport
       parentRoute: typeof AuthRoute
     }
+    '/api/cron/sync-wallets': {
+      id: '/api/cron/sync-wallets'
+      path: '/api/cron/sync-wallets'
+      fullPath: '/api/cron/sync-wallets'
+      preLoaderRoute: typeof ApiCronSyncWalletsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -300,6 +320,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   WalletIntelligenceRoute: WalletIntelligenceRoute,
   ApiTelegramWebhookRoute: ApiTelegramWebhookRoute,
+  ApiCronSyncWalletsRoute: ApiCronSyncWalletsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
