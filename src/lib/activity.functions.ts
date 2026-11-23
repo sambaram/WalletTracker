@@ -409,8 +409,8 @@ export async function runSync(
       return { ok: false, error: "Could not load that wallet.", code: "unknown" };
     }
   }
-  if (!wallet) {
-    if (targetAddress && isValidSolanaAddress(targetAddress)) {
+  if (!wallet || (userId && (wallet as any).user_id && (wallet as any).user_id !== userId)) {
+    if (!wallet && targetAddress && isValidSolanaAddress(targetAddress)) {
       wallet = {
         id: formatWalletUuid(`${userId}:${targetAddress}`),
         user_id: userId,
