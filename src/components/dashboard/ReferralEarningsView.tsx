@@ -148,26 +148,39 @@ export function ReferralEarningsView({
           </div>
         </CardHeader>
         <CardContent className="space-y-6">
-          <div className="space-y-2">
+          <div className="space-y-3">
             <div className="flex justify-between items-center text-sm">
               <span className="text-zinc-400">Monthly Referee Trade Volume:</span>
-              <span className="text-white font-mono font-semibold text-base">
-                {simulatedVolume.toLocaleString()} SOL
-              </span>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-white font-mono font-semibold text-lg">
+                  {simulatedVolume.toLocaleString()}
+                </span>
+                <span className="text-xs font-mono text-zinc-400">SOL</span>
+              </div>
             </div>
-            <input
-              type="range"
-              min="50"
-              max="5000"
-              step="50"
-              value={simulatedVolume}
-              onChange={(e) => setSimulatedVolume(Number(e.target.value))}
-              className="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
-            />
-            <div className="flex justify-between text-[11px] font-mono text-zinc-500">
-              <span>50 SOL</span>
-              <span>1,000 SOL</span>
+            <div className="relative">
+              <input
+                type="range"
+                min="0"
+                max="5000"
+                step="50"
+                value={simulatedVolume}
+                onChange={(e) => setSimulatedVolume(Number(e.target.value))}
+                className="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+              />
+              {/* Dynamic current value indicator marker above slider */}
+              <div 
+                className="absolute -top-6 -translate-x-1/2 pointer-events-none transition-all duration-75 text-[10px] font-mono text-emerald-400 bg-zinc-900 border border-emerald-500/30 px-1.5 py-0.5 rounded shadow-sm"
+                style={{ left: `${Math.min(Math.max((simulatedVolume / 5000) * 100, 4), 96)}%` }}
+              >
+                {simulatedVolume.toLocaleString()} SOL
+              </div>
+            </div>
+            <div className="flex justify-between text-[11px] font-mono text-zinc-500 pt-1">
+              <span>0 SOL</span>
+              <span>1,250 SOL</span>
               <span>2,500 SOL</span>
+              <span>3,750 SOL</span>
               <span>5,000 SOL</span>
             </div>
           </div>
