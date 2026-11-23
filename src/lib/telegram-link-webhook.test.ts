@@ -130,6 +130,48 @@ describe("parseTelegramActionUpdate", () => {
     });
   });
 
+  it("parses callback_query with custom snipe action", () => {
+    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const cbPayload = {
+      update_id: 99,
+      callback_query: {
+        id: "cb_snipe_custom_102",
+        data: `snipe:${mint}:custom`,
+        message: {
+          chat: { id: 778899 },
+        },
+      },
+    };
+
+    const res = parseTelegramActionUpdate(cbPayload);
+    expect(res).toEqual({
+      kind: "callback_snipe_custom",
+      id: "cb_snipe_custom_102",
+      chatId: "778899",
+      tokenMint: mint,
+    });
+  });
+
+  it("parses /snipe <mint> <amount> custom command", () => {
+    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const snipePayload = {
+      update_id: 103,
+      message: {
+        text: `/snipe ${mint} 3.75`,
+        chat: { id: 778899, type: "private" },
+        from: { id: 778899, is_bot: false },
+      },
+    };
+
+    const res = parseTelegramActionUpdate(snipePayload);
+    expect(res).toEqual({
+      kind: "snipe_command",
+      chatId: "778899",
+      tokenMint: mint,
+      amountSol: 3.75,
+    });
+  });
+
   it("parses referral onboarding from /start ref_<code>", () => {
     const refPayload = {
       update_id: 100,

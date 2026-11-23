@@ -253,7 +253,7 @@ describe("formatTelegramAlert", () => {
 });
 
 describe("buildTelegramSnipeKeyboard", () => {
-  it("generates 1-click Snipe buttons (0.5 SOL & 2.0 SOL) and DexScreener/Solscan links for traded token", () => {
+  it("generates 1-click Snipe buttons (0.5 SOL, 2.0 SOL, Custom) and DexScreener/Solscan links for traded token", () => {
     const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
     const kb = buildTelegramSnipeKeyboard({
       tokenMint: mint,
@@ -266,6 +266,7 @@ describe("buildTelegramSnipeKeyboard", () => {
     const row1 = kb!.inline_keyboard[0]!;
     expect(row1[0]).toEqual({ text: "⚡ Snipe 0.5 SOL", callback_data: `snipe:${mint}:0.5` });
     expect(row1[1]).toEqual({ text: "⚡ Snipe 2 SOL", callback_data: `snipe:${mint}:2.0` });
+    expect(row1[2]).toEqual({ text: "⚡ Custom SOL", callback_data: `snipe:${mint}:custom` });
 
     const row2 = kb!.inline_keyboard[1]!;
     expect(row2[0]).toEqual({ text: "📊 DexScreener", url: `https://dexscreener.com/solana/${mint}` });

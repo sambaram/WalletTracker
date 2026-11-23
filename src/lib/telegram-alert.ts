@@ -274,6 +274,7 @@ export function buildTelegramSnipeKeyboard(
     buttons.push([
       { text: "⚡ Snipe 0.5 SOL", callback_data: `snipe:${mint}:0.5` },
       { text: "⚡ Snipe 2 SOL", callback_data: `snipe:${mint}:2.0` },
+      { text: "⚡ Custom SOL", callback_data: `snipe:${mint}:custom` },
     ]);
 
     const row2: Array<{ text: string; callback_data?: string; url?: string }> = [

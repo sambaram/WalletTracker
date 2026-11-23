@@ -106,6 +106,7 @@ export function TransactionForensicsDrawer({
 }: TransactionForensicsDrawerProps) {
   const [copiedField, setCopiedField] = React.useState<string | null>(null);
   const [showRawJson, setShowRawJson] = React.useState(false);
+  const [customSnipeSol, setCustomSnipeSol] = React.useState<string>("1.0");
 
   function copyText(text: string, fieldName: string) {
     navigator.clipboard.writeText(text);
@@ -311,6 +312,39 @@ export function TransactionForensicsDrawer({
                 >
                   <span>Photon</span>
                   <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+
+              {/* Custom SOL Snipe Input */}
+              <div className="flex items-center gap-2 pt-1 font-sans">
+                <div className="relative flex-1">
+                  <input
+                    type="number"
+                    min="0.01"
+                    max="1000"
+                    step="0.1"
+                    value={customSnipeSol}
+                    onChange={(e) => setCustomSnipeSol(e.target.value)}
+                    placeholder="Custom SOL (e.g. 1.5)"
+                    aria-label="Custom Snipe Amount in SOL"
+                    className="w-full h-8 px-2.5 rounded-lg border border-zinc-800 bg-zinc-900/80 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/40 focus:ring-1 focus:ring-white/20 transition-all font-mono"
+                  />
+                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-zinc-500 pointer-events-none font-medium">
+                    SOL
+                  </span>
+                </div>
+                <a
+                  href={
+                    isPro
+                      ? `https://jup.ag/swap/SOL-${tradedTokenMint}`
+                      : `https://jup.ag/swap/SOL-${tradedTokenMint}?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 font-medium text-xs transition-colors shrink-0"
+                >
+                  <Zap className="h-3 w-3" />
+                  <span>Snipe {customSnipeSol && Number(customSnipeSol) > 0 ? `${customSnipeSol} SOL` : "Custom"}</span>
                 </a>
               </div>
             </div>

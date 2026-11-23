@@ -89,12 +89,60 @@ export async function handleTelegramWebhookRequest(
   const parsed = parseTelegramActionUpdate(body);
   const botToken = process.env["TELEGRAM_BOT_TOKEN"]?.trim() || null;
 
-  // 1. Handle Snipe Callback Queries from Inline Keyboards
-  if (parsed.kind === "callback_snipe") {
+  // 1. Handle Snipe Callback Queries & Custom Snipe Commands
+  if (
+    parsed.kind === "callback_snipe" ||
+    parsed.kind === "callback_snipe_custom" ||
+    parsed.kind === "snipe_command"
+  ) {
     if (botToken) {
-      await answerTelegramCallbackQuery(parsed.id, botToken, {
-        text: `⚡ Preparing ${parsed.amountSol} SOL Snipe...`,
-      });
+      if (parsed.kind === "callback_snipe_custom") {
+        await answerTelegramCallbackQuery(parsed.id, botToken, {
+          text: "⚡ Enter custom SOL amount...",
+        });
+
+        const promptText = [
+          "⚡ <b>CADELYT Custom Snipe Amount</b>",
+          "",
+          `🎯 <b>Target Mint:</b> <code>${parsed.tokenMint}</code>`,
+          "",
+          "To snipe with a custom SOL amount, reply with:",
+          `<code>/snipe ${parsed.tokenMint} &lt;amount&gt;</code>`,
+          "",
+          `<i>Example:</i> <code>/snipe ${parsed.tokenMint} 1.5</code>`,
+          `<i>Example:</i> <code>/snipe ${parsed.tokenMint} 5</code>`,
+        ].join("\n");
+
+        await sendTelegramMessage(
+          promptText,
+          { botToken, chatId: parsed.chatId, timeoutMs: 8000 },
+          fetch,
+          {
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  { text: "⚡ 0.5 SOL", callback_data: `snipe:${parsed.tokenMint}:0.5` },
+                  { text: "⚡ 1.0 SOL", callback_data: `snipe:${parsed.tokenMint}:1.0` },
+                  { text: "⚡ 2.0 SOL", callback_data: `snipe:${parsed.tokenMint}:2.0` },
+                  { text: "⚡ 5.0 SOL", callback_data: `snipe:${parsed.tokenMint}:5.0` },
+                ],
+              ],
+            },
+          },
+        );
+
+        return new Response(JSON.stringify({ ok: true, action: "snipe_custom_prompt" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+
+      if (parsed.kind === "callback_snipe") {
+        await answerTelegramCallbackQuery(parsed.id, botToken, {
+          text: `⚡ Preparing ${parsed.amountSol} SOL Snipe...`,
+        });
+      }
 
       let isProUser = false;
       try {

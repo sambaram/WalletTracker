@@ -120,6 +120,8 @@ export type TelegramActionUpdate =
   | { kind: "link"; chatId: string; token: string }
   | { kind: "direct_link"; chatId: string; walletAddress: string }
   | { kind: "callback_snipe"; id: string; chatId: string; tokenMint: string; amountSol: number }
+  | { kind: "callback_snipe_custom"; id: string; chatId: string; tokenMint: string }
+  | { kind: "snipe_command"; chatId: string; tokenMint: string; amountSol: number }
   | { kind: "referral"; chatId: string; referrerCode: string }
   | { kind: "command"; chatId: string; command: string }
   | { kind: "ignored"; reason: string }
@@ -171,16 +173,27 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
       const parts = rawData.split(":");
       const mint = parts[1]?.trim() ?? "";
       const amountStr = parts[2]?.trim() ?? "";
-      const amountSol = Number(amountStr);
 
-      if (BASE58_MINT_RE.test(mint) && Number.isFinite(amountSol) && amountSol > 0) {
-        return {
-          kind: "callback_snipe",
-          id: queryId,
-          chatId,
-          tokenMint: mint,
-          amountSol,
-        };
+      if (BASE58_MINT_RE.test(mint)) {
+        if (amountStr === "custom") {
+          return {
+            kind: "callback_snipe_custom",
+            id: queryId,
+            chatId,
+            tokenMint: mint,
+          };
+        }
+
+        const amountSol = Number(amountStr);
+        if (Number.isFinite(amountSol) && amountSol > 0) {
+          return {
+            kind: "callback_snipe",
+            id: queryId,
+            chatId,
+            tokenMint: mint,
+            amountSol,
+          };
+        }
       }
     }
 
@@ -215,6 +228,20 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
           chatId,
           walletAddress: linkMatch[1],
         };
+      }
+
+      // Check for /snipe <mint> <amount>
+      const snipeMatch = /^\/snipe(?:@\w+)?(?:\s+([1-9A-HJ-NP-Za-km-z]{32,44}))(?:\s+([0-9]+(?:\.[0-9]+)?))\s*$/.exec(text);
+      if (snipeMatch && snipeMatch[1] && snipeMatch[2]) {
+        const parsedAmount = Number(snipeMatch[2]);
+        if (Number.isFinite(parsedAmount) && parsedAmount > 0 && parsedAmount <= 1000) {
+          return {
+            kind: "snipe_command",
+            chatId,
+            tokenMint: snipeMatch[1],
+            amountSol: parsedAmount,
+          };
+        }
       }
 
       // Check for /start ref_<code_or_wallet>
