@@ -217,7 +217,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
     }
 
     if (!invoice) {
-      const treasury = "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw";
+      const treasury = "5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz";
       invoice = {
         id: `inv-${Date.now()}`,
         plan_id: "pro",

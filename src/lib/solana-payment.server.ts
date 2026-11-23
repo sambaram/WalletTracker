@@ -36,7 +36,7 @@ import {
   type RpcConfig,
 } from "./solana-rpc.server";
 
-export const CADELYT_BILLING_ADDRESS = "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw";
+export const CADELYT_BILLING_ADDRESS = "5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz";
 
 /** The only network this verifier will ever accept. */
 export const SUPPORTED_NETWORK = "mainnet-beta" as const;
