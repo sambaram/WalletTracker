@@ -32,7 +32,7 @@ export const PRICING_PLANS: PlanItem[] = [
     features: [
       "Up to 3 tracked wallets",
       "Core activity monitoring",
-      "Daily sync sweep",
+      "Standard telemetry stream",
       "No credit card required",
     ],
     cta: "Start free",
@@ -42,9 +42,9 @@ export const PRICING_PLANS: PlanItem[] = [
   {
     id: "pro",
     name: "Pro Pilot",
-    price: "0.05 SOL",
-    period: "/ 30 days",
-    badge: "Live Pilot",
+    price: "$49",
+    period: "/ month (or $149 w/ Dedicated Node)",
+    badge: "Popular",
     popular: true,
     features: [
       "Up to 25 tracked wallets",
@@ -54,6 +54,7 @@ export const PRICING_PLANS: PlanItem[] = [
       "MEV & circular bot noise quarantining",
       "True net balance delta (SPL accounting)",
       "Deep address forensics & fund genealogy",
+      "Optional Dedicated High-TPS Node ($149/mo)",
       "On-chain Solana payment settlement",
       "30-day activity history",
     ],

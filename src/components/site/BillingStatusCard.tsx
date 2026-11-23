@@ -441,7 +441,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
               </div>
 
               <p className="mt-2.5 text-xs text-zinc-300 leading-relaxed font-light">
-                Unlock high-velocity telemetry: <strong className="text-white font-medium">Sub-340ms Telegram dispatch</strong>, <strong className="text-white font-medium">MEV noise quarantining</strong>, and deep address forensics across up to 25 priority targets. Fixed rate pilot: <strong className="text-white font-semibold">0.05 SOL</strong> for 30 days.
+                Unlock high-velocity telemetry: <strong className="text-white font-medium">Sub-340ms Telegram dispatch</strong>, <strong className="text-white font-medium">MEV noise quarantining</strong>, and deep address forensics across up to 25 priority targets. Pro Pilot: <strong className="text-white font-semibold">$49 / month</strong> (or $149 with Dedicated High-TPS Node).
               </p>
 
               {/* Renewal Permissions & Model */}

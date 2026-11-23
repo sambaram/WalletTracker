@@ -232,7 +232,7 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
         // fallback
       }
       if (planId === "pro") {
-        return { id: "pro", name: "Pro Pilot", price_cents: 2900, wallet_limit: 25 };
+        return { id: "pro", name: "Pro Pilot", price_cents: 4900, wallet_limit: 25 };
       }
       if (planId === "free") {
         return { id: "free", name: "Free", price_cents: 0, wallet_limit: 3 };
