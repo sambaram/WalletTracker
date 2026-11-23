@@ -291,7 +291,7 @@ export type SyncParams = {
   /** Wallet id or address from the (schema-validated) request. Never an owner id. */
   walletId: string;
   /** Optional address if known from the caller. */
-  address?: string;
+  address?: string | undefined;
   /** Requested page size, clamped inside the flow. */
   limit: number | undefined;
   /** Verified identity from the auth middleware; never taken from the client. */
@@ -299,7 +299,7 @@ export type SyncParams = {
   /** Caller's RLS-scoped client (publishable key + verified JWT). */
   supabase: SyncClient;
   /** Optional concurrency bound for detail fetching. Defaults to 5 in production, 1 in test runner. */
-  concurrency?: number;
+  concurrency?: number | undefined;
 };
 
 export async function runSync(

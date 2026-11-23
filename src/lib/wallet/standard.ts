@@ -137,9 +137,10 @@ function createInjectedWalletAdapter(
 
       // Phantom, Solflare, and Backpack expect a Transaction duck-type with .serialize() method
       const messageBytes = transactionBytes.slice(65);
-      const feePayer = raw.publicKey || (activeAccount?.address ? {
-        toBase58: () => activeAccount.address,
-        toBytes: () => base58Decode(activeAccount.address) || new Uint8Array(32),
+      const currentAddress = activeAccount?.address;
+      const feePayer = raw.publicKey || (currentAddress ? {
+        toBase58: () => currentAddress,
+        toBytes: () => base58Decode(currentAddress) || new Uint8Array(32),
       } : null);
 
       // Note: Do NOT set `version` property on legacy duckTypeTx!
@@ -247,9 +248,10 @@ function createInjectedWalletAdapter(
         throw new Error(`${name} does not support signTransaction.`);
       }
       const messageBytes = transactionBytes.slice(65);
-      const feePayer = raw.publicKey || (activeAccount?.address ? {
-        toBase58: () => activeAccount.address,
-        toBytes: () => base58Decode(activeAccount.address) || new Uint8Array(32),
+      const activeAddress = activeAccount?.address;
+      const feePayer = raw.publicKey || (activeAddress ? {
+        toBase58: () => activeAddress,
+        toBytes: () => base58Decode(activeAddress) || new Uint8Array(32),
       } : null);
       const duckTypeTx = {
         serialize: () => transactionBytes,

@@ -105,9 +105,9 @@ export const requireSupabaseAuth = createMiddleware({ type: 'function' }).server
 
       return next({
         context: {
-          supabase: supabaseClient,
+          supabase: supabaseClient as any,
           userId,
-          walletAddress,
+          walletAddress: walletAddress as string | undefined,
           isWalletAuth: true,
           claims: {
             sub: userId,
@@ -154,8 +154,10 @@ export const requireSupabaseAuth = createMiddleware({ type: 'function' }).server
 
     return next({
       context: {
-        supabase,
+        supabase: supabase as any,
         userId: data.claims.sub,
+        walletAddress: undefined as string | undefined,
+        isWalletAuth: false,
         claims: data.claims,
       },
     });
@@ -207,9 +209,9 @@ export const optionalSupabaseAuth = createMiddleware({ type: 'function' }).serve
 
           return next({
             context: {
-              supabase: supabaseClient,
-              userId,
-              walletAddress,
+              supabase: supabaseClient as any,
+              userId: userId as string | null,
+              walletAddress: walletAddress as string | undefined,
               isWalletAuth: true,
               claims: {
                 sub: userId,
@@ -246,8 +248,10 @@ export const optionalSupabaseAuth = createMiddleware({ type: 'function' }).serve
           if (!error && data?.claims?.sub) {
             return next({
               context: {
-                supabase,
-                userId: data.claims.sub,
+                supabase: supabase as any,
+                userId: data.claims.sub as string | null,
+                walletAddress: undefined as string | undefined,
+                isWalletAuth: false,
                 claims: data.claims,
               },
             });
@@ -260,8 +264,10 @@ export const optionalSupabaseAuth = createMiddleware({ type: 'function' }).serve
 
     return next({
       context: {
-        supabase: defaultClient,
-        userId: null,
+        supabase: defaultClient as any,
+        userId: null as string | null,
+        walletAddress: undefined as string | undefined,
+        isWalletAuth: false,
         claims: null,
       },
     });

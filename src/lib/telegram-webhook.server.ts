@@ -39,7 +39,7 @@ export async function handleTelegramWebhookRequest(
   }
 
   const configuredSecret = process.env["TELEGRAM_WEBHOOK_SECRET"]?.trim();
-  if (!configuredSecret && process.env.NODE_ENV === "test") {
+  if (!configuredSecret && process.env["NODE_ENV"] === "test") {
     return new Response(JSON.stringify({ ok: false, error: "Server configuration error" }), {
       status: 500,
       headers: { "content-type": "application/json" },

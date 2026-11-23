@@ -226,9 +226,8 @@ function Dashboard() {
           label: data.label || null,
           tags: data.tags,
           is_paused: false,
+          last_synced_at: null,
           created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-          sync_status: "pending",
         };
         const updated = [newItem, ...existing.filter((w) => w.address !== data.address)];
         localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(updated));
