@@ -23,22 +23,22 @@ export function ActivityIntelligenceView({
   return (
     <div className="space-y-8">
       {/* Header Engine Spotlight Card */}
-      <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 p-6 sm:p-8 backdrop-blur-xl relative overflow-hidden transition-all duration-300">
+      <div className="luxury-panel rounded-3xl p-6 sm:p-8 relative overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/[0.12] bg-white/[0.04]">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/[0.14] bg-white/[0.04]">
               <Cpu className="h-5 w-5 text-white" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-3">
-                <h2 className="text-base sm:text-lg font-semibold tracking-tight text-white">
-                  Activity Intelligence &amp; Forensics Engine
+                <h2 className="text-base sm:text-xl font-medium tracking-tight text-white font-display">
+                  Activity Intelligence &amp; <span className="luxury-serif-accent italic font-normal">Forensics Engine</span>
                 </h2>
                 <Badge className="rounded-full bg-white/10 text-white border border-white/20 font-sans text-[10px] tracking-wide px-3 py-0.5">
                   Real-time Enriched
                 </Badge>
               </div>
-              <p className="text-xs sm:text-sm text-zinc-400 mt-1 leading-relaxed">
+              <p className="text-xs sm:text-sm text-zinc-400 mt-1 leading-relaxed font-light max-w-[65ch]">
                 Multi-pass Solana transaction analysis separating genuine wallet action from passive observation.
               </p>
             </div>

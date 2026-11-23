@@ -156,7 +156,7 @@ export function DashboardSidebar({
 
       {/* Main Navigation */}
       <nav aria-label="Dashboard Navigation" className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto">
-        <div className="px-3 pb-3 text-[10px] font-sans uppercase tracking-[0.24em] text-zinc-500 font-medium">
+        <div className="px-3 pb-3 luxury-eyebrow text-zinc-500 font-medium">
           TERMINAL // NAVIGATION
         </div>
         {navItems.map((item) => {
@@ -182,7 +182,7 @@ export function DashboardSidebar({
                       : "text-zinc-500 group-hover:text-white",
                   )}
                 />
-                <span>{item.label}</span>
+                <span className={isActive ? "font-semibold tracking-tight" : "tracking-normal"}>{item.label}</span>
               </div>
               {item.badge}
             </button>

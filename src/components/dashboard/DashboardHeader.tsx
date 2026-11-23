@@ -59,13 +59,13 @@ export function DashboardHeader({
 
         <div className="hidden md:flex flex-col min-w-0">
           <div className="flex items-center gap-2 text-xs font-sans">
-            <span className="text-zinc-500 font-medium text-xs">Terminal</span>
-            <span className="text-zinc-700">/</span>
-            <span className="text-white font-medium truncate">
+            <span className="luxury-eyebrow text-zinc-500">TERMINAL</span>
+            <span className="text-zinc-700 font-light">/</span>
+            <span className="text-white font-medium tracking-tight font-display text-sm truncate">
               {current.title}
             </span>
           </div>
-          <span className="text-xs font-light text-zinc-400 truncate mt-0.5">
+          <span className="text-[11px] font-light text-zinc-400 truncate mt-0.5 tracking-wide">
             {current.subtitle}
           </span>
         </div>
