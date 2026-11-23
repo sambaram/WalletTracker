@@ -189,6 +189,22 @@ export function buildNativeSolTransferTransaction(
   txOffset += placeholderSignature.length;
   txBytes.set(message, txOffset);
 
+  // Attach web3.js duck-type properties and methods so any wallet extension
+  // (Phantom, Solflare, Backpack) expecting a Transaction instance with .serialize() succeeds
+  const feePayerObj = {
+    toBase58: () => fromPubkey,
+    toBytes: () => fromBytes,
+  };
+  Object.assign(txBytes, {
+    serialize: (_config?: unknown) => txBytes,
+    serializeMessage: () => message,
+    signatures: [{ publicKey: feePayerObj, signature: null }],
+    feePayer: feePayerObj,
+    instructions: [],
+    recentBlockhash,
+    version: undefined,
+  });
+
   return txBytes;
 }
 
