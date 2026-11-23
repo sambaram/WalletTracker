@@ -33,7 +33,6 @@ import {
 } from "@/lib/solana-format";
 import type { ActivityRow } from "@/lib/activity.functions";
 import { cn } from "@/lib/utils";
-import { ViralShareModal } from "@/components/site/ViralShareModal";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 
@@ -107,7 +106,6 @@ export function TransactionForensicsDrawer({
 }: TransactionForensicsDrawerProps) {
   const [copiedField, setCopiedField] = React.useState<string | null>(null);
   const [showRawJson, setShowRawJson] = React.useState(false);
-  const [showShareModal, setShowShareModal] = React.useState(false);
 
   function copyText(text: string, fieldName: string) {
     navigator.clipboard.writeText(text);
@@ -157,8 +155,7 @@ export function TransactionForensicsDrawer({
       : row.fee_lamports;
 
   return (
-    <>
-      <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
         className="w-full sm:max-w-2xl bg-gradient-to-b from-[#0b0b0d]/96 via-[#070709]/98 to-[#030304]/99 backdrop-blur-3xl border-l border-white/[0.14] text-zinc-100 p-0 flex flex-col h-full shadow-[-28px_0_72px_-16px_rgba(0,0,0,0.9)]"
@@ -198,16 +195,6 @@ export function TransactionForensicsDrawer({
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 rounded-full border-[#34d399]/30 bg-[#34d399]/10 hover:bg-[#34d399]/15 text-[#34d399] text-xs gap-1.5 cursor-pointer font-medium"
-              onClick={() => setShowShareModal(true)}
-              title="Create a branded PnL share card"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-              <span>Share PnL</span>
-            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -742,20 +729,6 @@ export function TransactionForensicsDrawer({
           </div>
         </div>
       </SheetContent>
-      </Sheet>
-
-      <ViralShareModal
-        open={showShareModal}
-        onOpenChange={setShowShareModal}
-        data={{
-          walletLabel: `${classificationText} Wallet`,
-          walletAddress,
-          pnlSol:
-            solDeltaRaw !== null
-              ? Number(solDeltaRaw < 0n ? -solDeltaRaw : solDeltaRaw) / LAMPORTS_PER_SOL
-              : 0,
-        }}
-      />
-    </>
+    </Sheet>
   );
 }

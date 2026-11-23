@@ -50,15 +50,14 @@ const CANONICAL_SUPABASE_URL = 'https://zafbemoqtnhtbccubfgu.supabase.co';
 const CANONICAL_SUPABASE_KEY = 'sb_publishable_VOQHao9sFPLHi06xqnwssQ_LqcVN_Kh';
 
 function createSupabaseClient() {
-  const CANONICAL_URL = 'https://zafbemoqtnhtbccubfgu.supabase.co';
-  const CANONICAL_KEY = 'sb_publishable_VOQHao9sFPLHi06xqnwssQ_LqcVN_Kh';
+  // Use import.meta.env for client-side (Vite build-time replacement)
+  // Fall back to process.env for SSR (server-side rendering)
+  const envUrl = import.meta.env['VITE_SUPABASE_URL'] || (typeof process !== 'undefined' ? (process.env['VITE_SUPABASE_URL'] || process.env['SUPABASE_URL']) : undefined);
+  const envKey = import.meta.env['VITE_SUPABASE_PUBLISHABLE_KEY'] || (typeof process !== 'undefined' ? (process.env['VITE_SUPABASE_PUBLISHABLE_KEY'] || process.env['SUPABASE_PUBLISHABLE_KEY']) : undefined);
 
-  const envUrl = import.meta.env['VITE_SUPABASE_URL'] ?? (typeof process !== 'undefined' ? (process.env['VITE_SUPABASE_URL'] ?? process.env['SUPABASE_URL']) : undefined);
-  const envKey = import.meta.env['VITE_SUPABASE_PUBLISHABLE_KEY'] ?? (typeof process !== 'undefined' ? (process.env['VITE_SUPABASE_PUBLISHABLE_KEY'] ?? process.env['SUPABASE_PUBLISHABLE_KEY']) : undefined);
-
-  const isCompletelyUnset = envUrl === undefined && envKey === undefined;
-  const effectiveUrl = (isCompletelyUnset ? CANONICAL_URL : (envUrl || '')).trim();
-  const effectiveKey = (isCompletelyUnset ? CANONICAL_KEY : (envKey || '')).trim();
+  const isVitest = typeof process !== 'undefined' && process.env['VITEST'] === 'true';
+  const effectiveUrl = (!isVitest && !envUrl ? CANONICAL_SUPABASE_URL : (envUrl || '')).trim();
+  const effectiveKey = (!isVitest && !envKey ? CANONICAL_SUPABASE_KEY : (envKey || '')).trim();
 
   if (!effectiveUrl || !effectiveKey) {
     const missing = [

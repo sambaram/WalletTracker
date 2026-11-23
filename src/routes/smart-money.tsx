@@ -1,144 +1,68 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowUpRight, Bot, ShieldCheck, Sparkles, Zap } from "lucide-react";
-import { MarketingLayout } from "@/components/site/MarketingLayout";
-import { SmartMoneyLeaderboard } from "@/components/site/SmartMoneyLeaderboard";
-import { PricingTable } from "@/components/site/PricingTable";
-import { Button } from "@/components/ui/button";
+import { createFileRoute } from "@tanstack/react-router";
+import { MarketingLayout, PageIntro } from "@/components/site/MarketingLayout";
+import { Reveal } from "@/components/site/Reveal";
 
 export const Route = createFileRoute("/smart-money")({
   head: () => ({
     meta: [
-      { title: "Smart Money Leaderboard — CADELYT" },
-      {
-        name: "description",
-        content:
-          "Track the top 0.1% of Solana traders, their 7-day realized PnL, win rates, top tokens, and latest high-conviction activity.",
-      },
-      { property: "og:title", content: "Smart Money Leaderboard — CADELYT" },
-      {
-        property: "og:description",
-        content:
-          "Follow the highest win-rate Solana wallets and receive sub-second Telegram alerts.",
-      },
+      { title: "Smart Money Research & Roadmap — CADELYT" },
+      { name: "description", content: "Transparent, evidence-based research methodology on Solana wallets — planned for the Q1 2027 roadmap." },
+      { property: "og:title", content: "Smart Money Research & Roadmap — CADELYT" },
+      { property: "og:description", content: "Evidence-based Solana wallet research methodology (Q1 2027 roadmap)." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: SmartMoneyPage,
+  component: Page,
 });
 
-const proofPoints = [
-  { value: "20", label: "Ranked operators" },
-  { value: "7D", label: "Realized window" },
-  { value: "<1s", label: "Telegram signal" },
-  { value: "0%", label: "Pro platform fee" },
+const labels = [
+  ["Insufficient Data", "Too few classifiable trades or too short a history to say anything meaningful."],
+  ["Candidate", "Enough activity to analyze, with early signals worth watching."],
+  ["Monitored", "Under active observation as more evidence accumulates."],
+  ["Strong Historical Evidence", "Consistent observed results across a meaningful sample. Still not a prediction."],
 ];
 
-function SmartMoneyPage() {
+const metrics = ["Number of classifiable trades", "Observation history", "Estimated realized PnL (FIFO cost basis)", "Win rate on eligible closed positions", "Consistency across observations", "Estimated holding duration", "Concentration and risk indicators", "Data completeness and confidence"];
+
+function Page() {
   return (
     <MarketingLayout>
-      <section className="relative overflow-hidden border-b border-white/[0.07]">
-        <div className="pointer-events-none absolute left-1/2 top-[-28rem] h-[52rem] w-[52rem] -translate-x-1/2 rounded-full bg-[#34d399]/[0.075] blur-[150px]" />
-        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.025)_1px,transparent_1px)] bg-[size:72px_72px] [mask-image:linear-gradient(to_bottom,black,transparent_78%)]" />
-
-        <div className="relative mx-auto max-w-7xl px-6 pb-20 pt-24 md:px-12 md:pb-28 md:pt-32">
-          <div className="max-w-5xl">
-            <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.24em] text-[#34d399]">
-              <Sparkles className="h-3.5 w-3.5" />
-              Solana smart money terminal
-            </div>
-            <h1 className="mt-6 max-w-5xl text-4xl font-medium leading-[0.96] tracking-[-0.045em] text-white sm:text-6xl md:text-7xl">
-              TRACK THE TOP 0.1% OF SOLANA TRADERS IN REAL TIME.
-            </h1>
-            <p className="mt-7 max-w-2xl text-sm font-light leading-7 text-zinc-400 sm:text-base">
-              Instant sub-second Telegram alerts when the highest-win-rate wallets buy. 0% platform
-              fees for Pro members.
-            </p>
-
-            <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-              <Button
-                asChild
-                className="h-12 rounded-full bg-[#f4f4f5] px-7 text-xs font-semibold text-black hover:bg-[#d4d4d8]"
-              >
-                <Link to="/dashboard">
-                  Launch Terminal
-                  <ArrowUpRight className="h-4 w-4" />
-                </Link>
-              </Button>
-              <Button
-                asChild
-                variant="outline"
-                className="h-12 rounded-full border-white/[0.15] bg-transparent px-7 text-xs font-medium text-white hover:bg-[rgba(255,255,255,0.06)]"
-              >
-                <a href="https://t.me/cadelyt_bot" target="_blank" rel="noopener noreferrer">
-                  <Bot className="h-4 w-4 text-[#34d399]" />
-                  Join Telegram Bot
-                </a>
-              </Button>
-            </div>
-          </div>
-
-          <div className="mt-16 grid grid-cols-2 overflow-hidden rounded-[22px] border border-white/[0.09] bg-[rgba(255,255,255,0.018)] md:grid-cols-4">
-            {proofPoints.map((point, index) => (
-              <div
-                key={point.label}
-                className={`px-5 py-5 md:px-6 ${index > 0 ? "border-l border-white/[0.07]" : ""} ${index >= 2 ? "border-t border-white/[0.07] md:border-t-0" : ""}`}
-              >
-                <div className="font-mono text-2xl font-medium tabular-nums text-white">
-                  {point.value}
-                </div>
-                <div className="mt-1 text-[9px] uppercase tracking-[0.16em] text-zinc-500">
-                  {point.label}
-                </div>
-              </div>
-            ))}
-          </div>
+      <PageIntro eyebrow="Research Methodology & Roadmap (Q1 2027)" title="Skill is a claim. We look for evidence.">
+        A methodology preview only. Smart Money discovery is in development and targeted for Q1 2027, after the December 2026 MVP.
+      </PageIntro>
+      <section className="border-b border-border/40 bg-zinc-950/60 px-6 py-4">
+        <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-zinc-400">
+          <span className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+            <span>Status: Roadmap — In Development · Q1 2027 Target</span>
+          </span>
+          <span className="text-zinc-500">December 2026 MVP focuses on real-time wallet tracking &amp; forensics</span>
         </div>
       </section>
-
-      <section className="mx-auto max-w-7xl px-6 py-16 md:px-12 md:py-24">
-        <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <div className="text-[10px] uppercase tracking-[0.2em] text-zinc-500">
-              Leaderboard / 7D
+      <section className="bg-ink text-ink-foreground">
+        <div className="mx-auto grid max-w-7xl gap-14 px-6 py-24 md:grid-cols-2">
+          <Reveal>
+            <h2 className="text-3xl font-semibold">What we measure</h2>
+            <ul className="mt-8 divide-y divide-ink-border border-y border-ink-border">
+              {metrics.map((m) => <li key={m} className="py-3.5 text-sm">{m}</li>)}
+            </ul>
+          </Reveal>
+          <Reveal delay={100}>
+            <h2 className="text-3xl font-semibold">How we label wallets</h2>
+            <div className="mt-8 space-y-6">
+              {labels.map(([t, d]) => (
+                <div key={t}><div className="font-medium">{t}</div><p className="mt-1 text-sm text-ink-muted">{d}</p></div>
+              ))}
             </div>
-            <h2 className="mt-2 text-3xl font-medium tracking-tight text-white">
-              Follow the wallets already winning.
-            </h2>
-          </div>
-          <div className="flex items-center gap-2 text-[10px] text-zinc-500">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#34d399]" />
-            Server-verified wallet limits. Non-custodial execution.
-          </div>
-        </div>
-        <SmartMoneyLeaderboard />
-      </section>
-
-      <section className="border-t border-white/[0.07] bg-[#030303]">
-        <div className="mx-auto max-w-7xl px-6 py-16 md:px-12 md:py-24">
-          <div className="mb-9 flex flex-col justify-between gap-5 md:flex-row md:items-end">
-            <div>
-              <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-[#34d399]">
-                <Zap className="h-3.5 w-3.5" />
-                Upgrade the signal
-              </div>
-              <h2 className="mt-3 text-3xl font-medium tracking-tight text-white">
-                Track more. Pay zero platform fees.
-              </h2>
-            </div>
-            <p className="max-w-md text-xs leading-relaxed text-zinc-500">
-              Pro Pilot unlocks 25 wallet targets, priority Telegram dispatch, and 0% Jupiter
-              execution fees. Pro will never be charged the Free-tier platform fee.
-            </p>
-          </div>
-          <PricingTable />
+          </Reveal>
         </div>
       </section>
-
-      <div className="border-t border-white/[0.06] px-6 py-6 text-center text-[10px] leading-relaxed text-zinc-600">
-        Smart Money rankings are research signals, not financial advice. Past performance does not
-        guarantee future returns.
-      </div>
+      <section className="mx-auto max-w-3xl px-6 py-24 text-muted-foreground">
+        <Reveal>
+          <p>PnL uses first-in-first-out cost basis and accounts for partial exits and fees where data allows. Transfers, missing prices and incomplete history reduce confidence and are shown as such. Smart money discovery is currently in development and scheduled for post-MVP release in Q1 2027. It is not an active feature in the current December 2026 MVP.</p>
+        </Reveal>
+      </section>
     </MarketingLayout>
   );
 }

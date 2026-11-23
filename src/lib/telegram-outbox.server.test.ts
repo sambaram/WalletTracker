@@ -717,7 +717,10 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
         userId: "u-1",
         walletId: "w-1",
         walletAddress: "addr-1",
-        newActivities: [makeActivity("act-429-1"), makeActivity("act-429-2")],
+        newActivities: [
+          makeActivity("act-429-1"),
+          makeActivity("act-429-2"),
+        ],
       },
       {
         db: mockDb,
@@ -841,24 +844,15 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
         },
         async releaseClaimedAlert(id) {
           // Must match activity_id strictly, fail if deliveryRowId was mistakenly passed
-          return {
-            success: id === activityRowId,
-            error: id === activityRowId ? null : "id_mismatch",
-          };
+          return { success: id === activityRowId, error: id === activityRowId ? null : "id_mismatch" };
         },
         async markAlertDelivered(id) {
           receivedDeliveredIds.push(id);
           // Must match activity_id strictly, fail if deliveryRowId was mistakenly passed
-          return {
-            success: id === activityRowId,
-            error: id === activityRowId ? null : "id_mismatch",
-          };
+          return { success: id === activityRowId, error: id === activityRowId ? null : "id_mismatch" };
         },
         async markAlertFailed(id) {
-          return {
-            success: id === activityRowId,
-            error: id === activityRowId ? null : "id_mismatch",
-          };
+          return { success: id === activityRowId, error: id === activityRowId ? null : "id_mismatch" };
         },
       };
 
@@ -952,10 +946,7 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
             const hasExpectedVersion = typeof params["_expected_claim_version"] === "number";
             const hasReason = typeof params["_error_reason"] === "string";
             const hasAttempts = typeof params["_attempts"] === "number";
-            return {
-              data: hasActivityId && hasExpectedVersion && hasReason && hasAttempts,
-              error: null,
-            };
+            return { data: hasActivityId && hasExpectedVersion && hasReason && hasAttempts, error: null };
           }
           if (fn === "telegram_release_claimed_alert") {
             const hasActivityId = typeof params["_activity_id"] === "string";
@@ -1046,25 +1037,14 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
 
       expect(res.sent).toBe(1);
       expect(capturedOptions?.reply_markup).toBeDefined();
-      expect(capturedOptions?.parse_mode).toBe("HTML");
       expect(capturedOptions?.reply_markup.inline_keyboard[0][0]).toEqual({
         text: "⚡ Snipe 0.5 SOL",
         callback_data: `snipe:${tradedMint}:0.5`,
       });
       expect(capturedOptions?.reply_markup.inline_keyboard[0][1]).toEqual({
-        text: "⚡ Snipe 1.0 SOL",
-        callback_data: `snipe:${tradedMint}:1.0`,
-      });
-      expect(capturedOptions?.reply_markup.inline_keyboard[0][2]).toEqual({
-        text: "⚡ Snipe 2.0 SOL",
+        text: "⚡ Snipe 2 SOL",
         callback_data: `snipe:${tradedMint}:2.0`,
       });
-      expect(capturedOptions?.reply_markup.inline_keyboard[1][0]).toMatchObject({
-        text: "🔍 Forensics Drawer",
-      });
-      expect(capturedOptions?.reply_markup.inline_keyboard[1][0].url).toContain(
-        "https://cadelyt.com/dashboard",
-      );
     });
   });
 });

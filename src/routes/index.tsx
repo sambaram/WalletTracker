@@ -9,7 +9,6 @@ import { Reveal } from "@/components/site/Reveal";
 import { useSession } from "@/hooks/use-session";
 import { WalletConnectModal } from "@/components/wallet/WalletConnectModal";
 import { HeroWalletSearch } from "@/components/site/HeroWalletSearch";
-import { ScaleBentoGrid } from "@/components/site/ScaleBentoGrid";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -25,38 +24,44 @@ export const Route = createFileRoute("/")({
   component: Home,
 });
 
-function CadelytGridBackground() {
-  return (
-    <div className="absolute inset-0 pointer-events-none overflow-hidden -z-10 select-none">
-      {/* 48px Cartesian Grid Pattern */}
-      <div
-        className="absolute inset-0 opacity-[0.045]"
-        style={{
-          backgroundImage: `
-            linear-gradient(to right, #ffffff 1px, transparent 1px),
-            linear-gradient(to bottom, #ffffff 1px, transparent 1px)
-          `,
-          backgroundSize: "48px 48px",
-          maskImage: "radial-gradient(ellipse 75% 65% at 50% 20%, black 20%, transparent 85%)",
-          WebkitMaskImage: "radial-gradient(ellipse 75% 65% at 50% 20%, black 20%, transparent 85%)",
-        }}
-      />
-
-      {/* Coordinate Crosshairs (+) at Grid Nodes */}
-      <svg className="absolute inset-0 w-full h-full opacity-[0.07]" xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <pattern id="scale-crosshair-pattern" width="96" height="96" patternUnits="userSpaceOnUse">
-            <path d="M 48 42 L 48 54 M 42 48 L 54 48" stroke="#ffffff" strokeWidth="1" strokeLinecap="round" />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="url(#scale-crosshair-pattern)" />
-      </svg>
-
-      {/* Ambient Top Spotlight Cone */}
-      <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[1100px] h-[550px] bg-gradient-to-b from-white/[0.12] via-zinc-400/[0.03] to-transparent blur-3xl pointer-events-none" />
-    </div>
-  );
-}
+const capabilities = [
+  {
+    num: "01",
+    tag: "PRIORITY_DISPATCH",
+    title: "Sub-340ms Telegram Pipeline",
+    desc: "Direct QuickNode WSS stream fires instant encrypted alerts straight to your Telegram before copy-trade bots flood the mempool. Catch Pump.fun insider moves at block zero.",
+  },
+  {
+    num: "02",
+    tag: "NOISE_QUARANTINE",
+    title: "MEV & Noise Quarantining",
+    desc: "Multi-pass deterministic filtering purges circular sandwich arbitrage, bot wash pings, and dust liquidations. Alert only on high-conviction clean capital moves ($500+).",
+  },
+  {
+    num: "03",
+    tag: "ADDRESS_FORENSICS",
+    title: "On-Chain Reconnaissance",
+    desc: "Trace wallet fund genealogy back to CEX withdrawal origins, unmask coordinated insider dev clusters, and analyze net win-rates after Jito MEV tips.",
+  },
+  {
+    num: "04",
+    tag: "SPL_ACCOUNTING",
+    title: "True Net Balance Deltas",
+    desc: "Exact lamport-level token math across Raydium, Pump.fun, and Orca CPMM pools. Never get deceived by multi-hop inner instruction volume spoofing.",
+  },
+  {
+    num: "05",
+    tag: "SMART_MONEY_RADAR",
+    title: "Insider Accumulation Radar",
+    desc: "Real-time detection of high-conviction pre-launch buys and smart money rotations across Solana with zero retroactive fee distortion.",
+  },
+  {
+    num: "06",
+    tag: "CRYPTOGRAPHIC_PROOF",
+    title: "Zero-Knowledge Non-Custodial",
+    desc: "Surveillance requires zero private keys, zero signature permissions, and zero tracking cookies. Pure verifiable on-chain telemetry.",
+  },
+];
 
 const pillars = [
   {
@@ -102,44 +107,35 @@ function Home() {
   return (
     <MarketingLayout>
       {/* Editorial Header Status Strip */}
-      <div className="border-b border-white/[0.06] bg-black/60 backdrop-blur-xl relative z-20">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-8 py-2.5 text-xs font-mono text-zinc-400 md:px-12">
+      <div className="border-b border-white/[0.06] bg-black/60 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-8 py-2.5 text-xs font-sans text-zinc-400 md:px-12">
           <div className="flex items-center gap-4">
             <span className="flex items-center gap-2 text-zinc-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
               CADELYT // SOLANA TELEMETRY
             </span>
             <span className="hidden sm:inline text-zinc-600">·</span>
-            <span className="hidden sm:inline text-zinc-400">NETWORK: SOLANA MAINNET</span>
+            <span className="hidden sm:inline text-zinc-400">Network: Solana Mainnet</span>
           </div>
           <div className="flex items-center gap-4 text-zinc-400">
-            <span className="hidden md:inline text-zinc-500">DISPATCH: &lt;340MS</span>
-            <span className="text-white font-medium">SLOT SYNCED</span>
+            <span className="hidden md:inline text-zinc-500">Dispatch: &lt;340ms</span>
+            <span className="text-white font-medium">Slot Synced</span>
           </div>
         </div>
       </div>
 
-      {/* Scale AI Monumental Hero Section */}
-      <section className="relative mx-auto max-w-7xl px-8 pt-24 pb-20 md:px-12 md:pt-36 md:pb-32 overflow-hidden">
-        {/* Scale AI Cartesian Matrix Grid & Spotlight */}
-        <CadelytGridBackground />
-
-        {/* Technical Coordinate Stamps */}
-        <div className="hidden lg:flex items-center justify-between font-mono text-[11px] text-zinc-600 tracking-wider mb-8 select-none">
-          <span>// 37.7749° N, 122.4194° W · SOLANA MAINNET-BETA</span>
-          <span>QUICKNODE WSS · 2,840 TPS · ZERO-KNOWLEDGE NON-CUSTODIAL</span>
-        </div>
-
+      {/* Dulcedo-Inspired Full-Screen Editorial Hero */}
+      <section className="relative mx-auto max-w-7xl px-8 pt-24 pb-20 md:px-12 md:pt-36 md:pb-32">
         <div className="mx-auto max-w-5xl text-center md:text-left">
-          {/* Scale AI Eyebrow Badge with Slogan Anchor */}
-          <div className="rise mb-8 inline-flex items-center gap-3 rounded-full border border-white/[0.14] bg-white/[0.04] px-5 py-2 backdrop-blur-xl">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 scale-live-pulse" />
-            <span className="font-mono text-xs uppercase tracking-[0.18em] text-zinc-300 font-medium">
-              SOLANA CAPITAL INTELLIGENCE // SEE WALLETS, NOT NOISE
+          {/* Eyebrow badge */}
+          <div className="rise mb-8 inline-flex items-center gap-3 rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-2 backdrop-blur-xl">
+            <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+            <span className="font-sans text-xs uppercase tracking-[0.16em] text-zinc-300 font-medium">
+              SOLANA CAPITAL INTELLIGENCE
             </span>
           </div>
 
-          {/* Canonical Slogan in Monumental Dulcedo Typography */}
+          {/* Canonical Slogan in Monumental Dulcedo Editorial Typography */}
           <h1 className="display rise text-white tracking-[-0.055em] font-normal leading-[0.92]">
             See Wallets <br className="hidden md:block" />
             <span className="editorial-serif italic font-light text-zinc-300">Moving</span> Solana.
@@ -179,7 +175,7 @@ function Home() {
               variant="outline"
               className="h-14 px-10 rounded-full border border-white/20 bg-white/[0.02] hover:bg-white/[0.08] hover:border-white/40 text-sm font-medium text-white transition-all"
             >
-              <Link to="/wallet-intelligence" className="flex items-center gap-2 font-sans">
+              <Link to="/wallet-intelligence" className="flex items-center gap-2">
                 Explore Intelligence <ArrowUpRight className="h-4 w-4" />
               </Link>
             </Button>
@@ -191,7 +187,7 @@ function Home() {
           </div>
         </div>
 
-        {/* Live Interface Preview Console */}
+        {/* Live Interface Preview */}
         <div className="rise mt-24 md:mt-32" style={{ animationDelay: "400ms" }}>
           <ProductPreview />
         </div>
@@ -200,7 +196,7 @@ function Home() {
       {/* Infinite Horizontal Telemetry Ticker */}
       <section className="relative overflow-hidden border-y border-white/[0.08] bg-black py-4">
         <div className="animate-marquee whitespace-nowrap">
-          <div className="flex items-center gap-12 font-mono text-xs tracking-wide text-zinc-300 uppercase font-light">
+          <div className="flex items-center gap-12 font-sans text-xs tracking-wide text-zinc-300 uppercase font-light">
             {tickerEvents.map((evt, idx) => (
               <span key={`ticker-1-${idx}`} className="flex items-center gap-4">
                 <span className="text-white font-medium">{evt}</span>
@@ -208,7 +204,7 @@ function Home() {
               </span>
             ))}
           </div>
-          <div className="flex items-center gap-12 font-mono text-xs tracking-wide text-zinc-300 uppercase font-light ml-12">
+          <div className="flex items-center gap-12 font-sans text-xs tracking-wide text-zinc-300 uppercase font-light ml-12">
             {tickerEvents.map((evt, idx) => (
               <span key={`ticker-2-${idx}`} className="flex items-center gap-4">
                 <span className="text-white font-medium">{evt}</span>
@@ -219,12 +215,46 @@ function Home() {
         </div>
       </section>
 
-      {/* Scale AI 4-Card Master Bento Grid Section */}
-      <section className="border-b border-white/[0.08] bg-black relative">
-        <ScaleBentoGrid />
+      {/* Editorial Capabilities Comp-Card Grid */}
+      <section className="border-b border-white/[0.08] bg-black">
+        <div className="mx-auto max-w-7xl px-8 py-32 md:px-12 md:py-44">
+          <Reveal>
+            <div className="editorial-eyebrow mb-6">CAPABILITIES // 01</div>
+            <h2 className="max-w-4xl text-4xl md:text-6xl font-normal tracking-tight text-white leading-tight">
+              Everything you need to follow high-conviction capital.{" "}
+              <span className="editorial-serif italic text-zinc-400">Nothing you don't.</span>
+            </h2>
+          </Reveal>
+
+          <div className="mt-20 grid gap-px overflow-hidden rounded-3xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3">
+            {capabilities.map((c, i) => (
+              <Reveal
+                key={c.num}
+                delay={i * 80}
+                className="group bg-black p-10 md:p-12 transition-all duration-500 hover:bg-[#070709] flex flex-col justify-between min-h-[320px]"
+              >
+                <div>
+                  <div className="flex items-center justify-between text-xs font-sans text-zinc-400">
+                    <span className="text-white font-medium">{c.num}</span>
+                    <span className="tracking-wide uppercase font-medium">{c.tag}</span>
+                  </div>
+                  <h3 className="mt-8 text-2xl font-medium tracking-tight text-white group-hover:text-zinc-200 transition-colors">
+                    {c.title}
+                  </h3>
+                  <p className="mt-4 text-sm font-light leading-relaxed text-zinc-400">
+                    {c.desc}
+                  </p>
+                </div>
+                <div className="pt-8">
+                  <span className="h-0.5 w-8 bg-zinc-800 group-hover:w-16 group-hover:bg-white transition-all duration-500 block" />
+                </div>
+              </Reveal>
+            ))}
+          </div>
+        </div>
       </section>
 
-      {/* Scale AI Technical Isolation Gates Pipeline */}
+      {/* Editorial Execution Pipeline */}
       <section className="border-b border-white/[0.08] bg-black">
         <div className="mx-auto max-w-7xl px-8 py-32 md:px-12 md:py-44">
           <Reveal>
@@ -242,9 +272,9 @@ function Home() {
               <Reveal
                 key={p.step}
                 delay={i * 90}
-                className="group border-t border-white/[0.12] pt-8 transition-all duration-500 hover:border-white space-y-4 text-left"
+                className="group border-t border-white/[0.12] pt-8 transition-all duration-500 hover:border-white space-y-4"
               >
-                <div className="flex items-center justify-between text-xs font-mono tracking-wide text-zinc-400 font-medium">
+                <div className="flex items-center justify-between text-xs font-sans tracking-wide text-zinc-400 font-medium">
                   <span className="text-white">{p.step}</span>
                   <span className="text-zinc-500">// {p.subtitle}</span>
                 </div>
@@ -274,9 +304,9 @@ function Home() {
         </div>
       </section>
 
-      {/* Verifiability & Integrity Section */}
+      {/* Verifiability & Manifesto Section */}
       <section className="border-b border-white/[0.08] bg-[#050507]">
-        <div className="mx-auto grid max-w-7xl gap-16 px-8 py-32 md:grid-cols-2 md:px-12 md:py-44 text-left">
+        <div className="mx-auto grid max-w-7xl gap-16 px-8 py-32 md:grid-cols-2 md:px-12 md:py-44">
           <Reveal>
             <div className="editorial-eyebrow mb-6">INTEGRITY // 04</div>
             <h2 className="text-4xl md:text-5xl font-normal tracking-tight text-white leading-tight">

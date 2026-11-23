@@ -16,7 +16,7 @@ export function Wordmark({ className }: { className?: string }) {
 
 const product = [
   { to: "/wallet-intelligence", title: "Wallet Intelligence", desc: "Track wallets and inspect every move." },
-  { to: "/smart-money", title: "Smart Money", desc: "Top Solana wallets, PnL signals, and 1-click tracking." },
+  { to: "/smart-money", title: "Smart Money (Q1 2027 Roadmap)", desc: "Research methodology & Q1 2027 roadmap." },
 ] as const;
 
 export function SiteHeader() {
@@ -48,7 +48,7 @@ export function SiteHeader() {
           <Wordmark />
           <nav className="hidden items-center gap-8 text-[13px] tracking-wide text-zinc-400 md:flex">
             <Link to="/wallet-intelligence" className="transition-colors hover:text-white">Wallet Intelligence</Link>
-            <Link to="/smart-money" className="transition-colors hover:text-white">Smart Money</Link>
+            <Link to="/smart-money" className="transition-colors hover:text-white">Smart Money (Q1 2027)</Link>
             <Link to="/pricing" className="transition-colors hover:text-white">Pricing</Link>
             <Link to="/docs" className="transition-colors hover:text-white">Documentation</Link>
           </nav>
@@ -76,7 +76,7 @@ export function SiteHeader() {
       <div className={cn("overflow-hidden border-t transition-[max-height] duration-300 md:hidden", open ? "max-h-96" : "max-h-0 border-transparent")}>
         <nav className="flex flex-col gap-1 px-6 py-4 text-sm" onClick={() => setOpen(false)}>
           <Link to="/wallet-intelligence" className="py-2">Wallet Intelligence</Link>
-          <Link to="/smart-money" className="py-2">Smart Money</Link>
+          <Link to="/smart-money" className="py-2">Smart Money (Q1 2027 Roadmap)</Link>
           <Link to="/pricing" className="py-2">Pricing</Link>
           <Link to="/docs" className="py-2">Documentation</Link>
           <div className="mt-3">
