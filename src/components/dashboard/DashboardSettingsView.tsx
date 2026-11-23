@@ -142,18 +142,18 @@ export function DashboardSettingsView({
   return (
     <div className="space-y-8 max-w-4xl">
       {/* Account Identity */}
-      <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 p-6 sm:p-8 backdrop-blur-xl">
-        <h2 className="text-sm font-semibold tracking-tight text-white mb-1">
+      <div className="rounded-2xl border border-zinc-900 bg-zinc-950 p-6 sm:p-8">
+        <h2 className="text-sm font-semibold tracking-tight text-white mb-1 font-display">
           Account &amp; Authentication
         </h2>
-        <p className="text-xs text-zinc-400 mb-6 leading-relaxed">
+        <p className="text-xs text-zinc-400 mb-6 leading-relaxed font-light">
           Cryptographically signed session authenticated via Supabase Auth &amp; Row Level Security.
         </p>
 
         <div className="space-y-3 text-xs font-sans">
-          <div className="flex flex-wrap items-center justify-between gap-2 p-4 rounded-2xl border border-white/[0.06] bg-black/40">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-4 rounded-xl border border-zinc-900 bg-black">
             <div className="min-w-0">
-              <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
+              <span className="text-zinc-500 block text-[10px] luxury-eyebrow">
                 Authenticated Email
               </span>
               <span className="text-white text-xs break-all mt-0.5 block">
@@ -162,15 +162,15 @@ export function DashboardSettingsView({
             </div>
             <Badge
               variant="outline"
-              className="rounded-full border-white/20 bg-white/10 text-white text-[10px] px-2.5"
+              className="rounded-full border-zinc-800 bg-zinc-900 text-zinc-300 text-[10px] px-2.5"
             >
               Verified
             </Badge>
           </div>
 
-          <div className="cadelyt-linear-row flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl border border-zinc-900 bg-black">
             <div className="min-w-0 flex-1">
-              <span className="text-zinc-500 block text-[10px] uppercase tracking-wider">
+              <span className="text-zinc-500 block text-[10px] luxury-eyebrow">
                 Internal User ID
               </span>
               <span className="text-zinc-300 text-xs break-all mt-0.5 block">{userId || "—"}</span>
@@ -180,7 +180,7 @@ export function DashboardSettingsView({
                 size="sm"
                 variant="ghost"
                 onClick={copyUserId}
-                className="h-7 rounded-full text-xs text-zinc-300 hover:text-white hover:bg-[rgba(255,255,255,0.08)] border border-white/[0.08] px-3 shrink-0 cursor-pointer"
+                className="h-7 rounded-full text-xs text-zinc-300 hover:text-white hover:bg-zinc-900 border border-zinc-800 px-3 shrink-0 cursor-pointer"
               >
                 {copied ? (
                   <Check className="h-3 w-3 text-white mr-1" />

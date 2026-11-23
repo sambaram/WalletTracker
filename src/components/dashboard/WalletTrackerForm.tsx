@@ -73,30 +73,30 @@ export function WalletTrackerForm({
   }
 
   return (
-    <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 p-6 sm:p-8 backdrop-blur-xl relative overflow-hidden transition-all duration-300">
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-white/[0.06]">
+    <div className="rounded-2xl border border-zinc-900 bg-zinc-950 p-6 sm:p-8 relative overflow-hidden transition-colors">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-zinc-900">
         <div className="flex items-center gap-3.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white/[0.12] bg-white/[0.04]">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/50">
             <Wallet className="h-4 w-4 text-white" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold tracking-tight text-white">
+            <h2 className="text-sm font-semibold tracking-tight text-white font-display">
               Track New Solana Wallet
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
+            <p className="text-xs text-zinc-400 mt-0.5 font-light">
               Live transaction indexing begins immediately upon registration.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-[10px] font-sans text-zinc-500 uppercase tracking-widest">Capacity</span>
+          <span className="text-[10px] luxury-eyebrow text-zinc-500">Capacity</span>
           <Badge
             variant="outline"
             className={
               isAtCapacity
                 ? "rounded-full border-zinc-700 bg-zinc-900 text-zinc-300 font-sans text-[10px] px-3 py-0.5 tabular-nums"
-                : "rounded-full border-white/[0.12] bg-white/[0.05] text-zinc-200 font-sans text-[10px] px-3 py-0.5 tabular-nums"
+                : "rounded-full border-zinc-800 bg-zinc-900/40 text-zinc-300 font-sans text-[10px] px-3 py-0.5 tabular-nums"
             }
           >
             {walletCount} / {walletLimit} Wallets

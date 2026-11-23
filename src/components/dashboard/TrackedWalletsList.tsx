@@ -49,9 +49,9 @@ export function TrackedWalletsList({
   };
 
   return (
-    <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 overflow-hidden mt-8 backdrop-blur-xl transition-all duration-300">
+    <div className="rounded-2xl border border-zinc-900 bg-zinc-950 overflow-hidden mt-8 transition-colors">
       {/* Header with Command Search */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.06] px-6 sm:px-8 py-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-900 px-6 sm:px-8 py-5">
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-white">Watchlist</h2>
           <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
