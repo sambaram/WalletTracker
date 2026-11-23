@@ -382,7 +382,7 @@ export async function runSync(
 
     if (!wallet) {
       wallet = {
-        id: formatWalletUuid(targetAddress),
+        id: formatWalletUuid(`${userId}:${targetAddress}`),
         user_id: userId,
         address: targetAddress,
         label: "Tracked Wallet",
@@ -808,7 +808,12 @@ export const syncWalletActivity = createServerFn({ method: "POST" })
   .validator((d: unknown) => syncSchema.parse(d))
   .handler(async ({ data, context }): Promise<SyncResult> => {
     let db = context.supabase as unknown as SyncClient;
-    if ((context as any).isWalletAuth) {
+    const isWalletAuth = Boolean(
+      (context as any).isWalletAuth ||
+      (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
+      Boolean((context as any).walletAddress)
+    );
+    if (isWalletAuth) {
       try {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         if (supabaseAdmin) {
@@ -823,7 +828,7 @@ export const syncWalletActivity = createServerFn({ method: "POST" })
       walletId: data.walletId,
       address: data.address,
       limit: data.limit,
-      userId: formatWalletUuid(context.userId),
+      userId: formatWalletUuid((context as any).walletAddress || context.userId),
       supabase: db,
     });
   });
@@ -943,6 +948,7 @@ export function getMockActivityRows(walletId: string): ActivityRow[] {
 
 const listSchema = z.object({
   walletId: z.string().min(1),
+  address: z.string().optional(),
   limit: z.number().int().min(1).max(MAX_ACTIVITY_LIMIT).optional(),
 });
 
@@ -994,17 +1000,40 @@ export async function executeListWalletActivity(
   supabase: { from: (table: any) => any },
   walletId: string,
   limit: number = DEFAULT_ACTIVITY_LIMIT,
-  env: Record<string, string | undefined> = process.env,
+  addressOrEnv?: string | Record<string, string | undefined>,
+  envParam?: Record<string, string | undefined>,
 ): Promise<ListResult> {
+  const address = typeof addressOrEnv === "string" ? addressOrEnv : undefined;
+  const env =
+    addressOrEnv && typeof addressOrEnv === "object"
+      ? (addressOrEnv as Record<string, string | undefined>)
+      : (envParam ?? process.env);
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(walletId);
   const column = isUuid ? "wallet_id" : "address";
 
-  const { data: rows, error } = await supabase
+  let { data: rows, error } = await supabase
     .from(ACTIVITY_TABLE)
     .select(ACTIVITY_LIST_SELECT)
     .eq(column, walletId)
     .order("block_time", { ascending: false, nullsFirst: false })
     .limit(limit + 1);
+
+  if ((!rows || rows.length === 0) && address && isValidSolanaAddress(address)) {
+    try {
+      const res = await supabase
+        .from(ACTIVITY_TABLE)
+        .select(ACTIVITY_LIST_SELECT)
+        .eq("address", address)
+        .order("block_time", { ascending: false, nullsFirst: false })
+        .limit(limit + 1);
+      if (res?.data && res.data.length > 0) {
+        rows = res.data;
+        error = null;
+      }
+    } catch {
+      // fallback
+    }
+  }
 
   if (error) {
     console.error("listWalletActivity", error.code);
@@ -1070,8 +1099,13 @@ export const listWalletActivity = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => listSchema.parse(d))
   .handler(async ({ data, context }): Promise<ListResult> => {
+    const isWalletAuth = Boolean(
+      (context as any).isWalletAuth ||
+      (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
+      Boolean((context as any).walletAddress)
+    );
     let db = context.supabase as any;
-    if ((context as any).isWalletAuth) {
+    if (isWalletAuth) {
       try {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         if (supabaseAdmin) {
@@ -1085,5 +1119,6 @@ export const listWalletActivity = createServerFn({ method: "POST" })
       db,
       data.walletId,
       data.limit ?? DEFAULT_ACTIVITY_LIMIT,
+      data.address,
     );
   });

@@ -177,9 +177,9 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
   }, [walletId, address, sync, qc]);
 
   const activity = useQuery({
-    queryKey: ["activity", walletId],
+    queryKey: ["activity", walletId, address],
     queryFn: async () => {
-      const res = await list({ data: { walletId } });
+      const res = await list({ data: { walletId, address } });
       if (!res.ok) throw new Error(res.error);
       return res;
     },

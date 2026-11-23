@@ -184,6 +184,3 @@ export function DashboardOverview({
     </div>
   );
 }
-    </div>
-  );
-}

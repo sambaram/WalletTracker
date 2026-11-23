@@ -437,6 +437,6 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
       },
     );
   } finally {
-    await lease.release();
+    await activeLease.release();
   }
 }
