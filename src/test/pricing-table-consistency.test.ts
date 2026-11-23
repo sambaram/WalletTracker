@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PRICING_PLANS } from "../components/site/PricingTable";
 
 describe("Pricing Table Consistency & Business Rules", () => {
-  it("aligns public pricing with existing product decision (Free: 3, Pro Pilot: 0.05 SOL, Advanced: Roadmap)", () => {
+  it("aligns public pricing with existing product decision (Free: 3, Pro Pilot: 49 USD, Advanced: Roadmap)", () => {
     const freePlan = PRICING_PLANS.find((p) => p.id === "free");
     const proPlan = PRICING_PLANS.find((p) => p.id === "pro");
     const advancedPlan = PRICING_PLANS.find((p) => p.id === "advanced");
@@ -11,13 +11,13 @@ describe("Pricing Table Consistency & Business Rules", () => {
     expect(freePlan?.price).toBe("$0");
     expect(freePlan?.features).toContain("Up to 3 tracked wallets");
     expect(freePlan?.features).toContain("Core activity monitoring");
-    expect(freePlan?.features).toContain("Daily sync sweep");
+    expect(freePlan?.features).toContain("Standard telemetry stream");
     expect(freePlan?.features.join(" ")).not.toMatch(/15-minute/i);
 
     expect(proPlan).toBeDefined();
     expect(proPlan?.name).toBe("Pro Pilot");
-    expect(proPlan?.price).toBe("0.05 SOL");
-    expect(proPlan?.period).toBe("/ 30 days");
+    expect(proPlan?.price).toBe("49 USD");
+    expect(proPlan?.period).toBe("/ month (or 149 USD w/ Dedicated Node)");
     expect(proPlan?.popular).toBe(true);
     expect(proPlan?.features).toContain("Up to 25 tracked wallets");
     expect(proPlan?.features).toContain("5-minute sync cadence");
