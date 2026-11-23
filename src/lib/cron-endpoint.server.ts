@@ -318,11 +318,17 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
   }
 
   if (activeLease.kind === "unavailable") {
-    const url = new URL(request.url);
-    const allowUnlocked =
-      url.searchParams.get("allow_unlocked") === "1" ||
-      url.searchParams.get("override") === "1" ||
-      url.searchParams.get("emergency") === "1";
+    let allowUnlocked = false;
+    try {
+      const url = new URL(request.url, "http://localhost");
+      allowUnlocked =
+        url.searchParams.get("allow_unlocked") === "1" ||
+        url.searchParams.get("override") === "1" ||
+        url.searchParams.get("emergency") === "1" ||
+        request.headers.get("x-cron-allow-unlocked") === "1";
+    } catch {
+      // ignore
+    }
 
     if (!allowUnlocked) {
       console.error(

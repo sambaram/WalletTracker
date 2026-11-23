@@ -105,4 +105,15 @@ describe("Cron endpoint authentication & handling (/api/cron/sync-wallets)", () 
     expect(res.status).not.toBe(401);
     expect(res.status).not.toBe(405);
   });
+
+  it("proceeds past 503 when allow_unlocked=1 is provided even if lease is unavailable", async () => {
+    process.env["CRON_SECRET"] = "secret-allow-unlocked";
+    const req = new Request("http://localhost:3000/api/cron/sync-wallets?allow_unlocked=1", {
+      method: "POST",
+      headers: { authorization: "Bearer secret-allow-unlocked" },
+    });
+    const res = await handleCronSyncRequest(req);
+    expect(res.status).not.toBe(503);
+    expect(res.status).not.toBe(401);
+  });
 });
