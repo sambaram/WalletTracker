@@ -1,100 +1,94 @@
 import { useEffect } from "react";
 
+// Augment window object for Lenis global from /vendor/lenis.min.js
+declare global {
+  interface Window {
+    Lenis?: new (options?: {
+      duration?: number;
+      easing?: (t: number) => number;
+      direction?: "vertical" | "horizontal";
+      gestureDirection?: "vertical" | "horizontal" | "both";
+      smoothWheel?: boolean;
+      wheelMultiplier?: number;
+      touchMultiplier?: number;
+      infinite?: boolean;
+      autoResize?: boolean;
+      syncTouch?: boolean;
+      syncTouchLerp?: number;
+    }) => {
+      raf: (time: number) => void;
+      destroy: () => void;
+      scrollTo: (target: string | number | HTMLElement, options?: { offset?: number; immediate?: boolean; duration?: number }) => void;
+    };
+    __lenis?: any;
+  }
+}
+
 /**
  * SmoothScrollProvider
- * Provides buttery momentum smooth scrolling for wheel, touch, and keyboard interactions
- * without bulky external dependencies that cause bundle bloat or build locks.
- * Runs at 60-120fps with requestAnimationFrame and spring damping physics.
+ * Official Lenis Smooth Scroll Engine (1.1.18) matching Dulcedo / Awwwards Site-of-the-Day standard.
+ * - Ultra-smooth exponential inertia physics
+ * - Eliminates wheel jitter and synthetic scroll lag
+ * - Native touch handling with momentum
  */
 export function SmoothScrollProvider() {
   useEffect(() => {
-    // Only enable on client, and avoid interfering with inputs/textarea or reduced-motion
     if (typeof window === "undefined") return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
-    let targetScrollY = window.scrollY;
-    let currentScrollY = window.scrollY;
-    let isRunning = false;
+    let lenisInstance: any = null;
     let rafId: number | null = null;
 
-    const ease = 0.085; // Damping factor for silk-smooth momentum
+    function initLenis() {
+      if (!window.Lenis) return false;
 
-    function onScroll() {
-      // Sync target when user drags native scrollbar
-      if (!isRunning) {
-        targetScrollY = window.scrollY;
-        currentScrollY = window.scrollY;
+      // Dulcedo-grade smooth scroll curve:
+      // duration 1.4s, custom luxury cubic ease-out
+      lenisInstance = new window.Lenis({
+        duration: 1.35,
+        easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+        direction: "vertical",
+        gestureDirection: "vertical",
+        smoothWheel: true,
+        wheelMultiplier: 1.05,
+        touchMultiplier: 1.2,
+        infinite: false,
+        autoResize: true,
+      });
+
+      window.__lenis = lenisInstance;
+
+      function raf(time: number) {
+        lenisInstance?.raf(time);
+        rafId = requestAnimationFrame(raf);
       }
+
+      rafId = requestAnimationFrame(raf);
+      return true;
     }
 
-    function onWheel(e: WheelEvent) {
-      // Allow default behavior for interactive elements, textareas, code editors, or horizontal scrolls
-      const target = e.target as HTMLElement | null;
-      if (
-        target?.closest("input, textarea, select, [data-prevent-smooth-scroll], .monaco-editor, pre") ||
-        e.ctrlKey ||
-        e.shiftKey ||
-        e.metaKey
-      ) {
-        return;
-      }
-
-      // If user is inside a scrollable container that is NOT the main window, let that container scroll naturally
-      let parent = target;
-      let hasScrollableParent = false;
-      while (parent && parent !== document.body && parent !== document.documentElement) {
-        const style = window.getComputedStyle(parent);
-        const overflowY = style.overflowY;
-        const isScrollable = (overflowY === "auto" || overflowY === "scroll") && parent.scrollHeight > parent.clientHeight;
-        if (isScrollable) {
-          hasScrollableParent = true;
-          break;
+    if (!initLenis()) {
+      // Script might still be loading in head
+      const interval = setInterval(() => {
+        if (initLenis()) {
+          clearInterval(interval);
         }
-        parent = parent.parentElement;
-      }
+      }, 50);
 
-      if (hasScrollableParent) {
-        return;
-      }
-
-      e.preventDefault();
-
-      const delta = e.deltaY;
-      const maxScroll = Math.max(
-        0,
-        document.documentElement.scrollHeight - window.innerHeight
-      );
-
-      targetScrollY = Math.min(Math.max(0, targetScrollY + delta * 0.95), maxScroll);
-
-      if (!isRunning) {
-        isRunning = true;
-        rafId = requestAnimationFrame(update);
-      }
+      const timeout = setTimeout(() => clearInterval(interval), 4000);
+      return () => {
+        clearInterval(interval);
+        clearTimeout(timeout);
+        if (rafId) cancelAnimationFrame(rafId);
+        lenisInstance?.destroy();
+        delete window.__lenis;
+      };
     }
-
-    function update() {
-      const diff = targetScrollY - currentScrollY;
-      currentScrollY += diff * ease;
-
-      window.scrollTo(0, currentScrollY);
-
-      if (Math.abs(diff) > 0.5) {
-        rafId = requestAnimationFrame(update);
-      } else {
-        window.scrollTo(0, targetScrollY);
-        currentScrollY = targetScrollY;
-        isRunning = false;
-      }
-    }
-
-    window.addEventListener("wheel", onWheel, { passive: false });
-    window.addEventListener("scroll", onScroll, { passive: true });
 
     return () => {
-      window.removeEventListener("wheel", onWheel);
-      window.removeEventListener("scroll", onScroll);
       if (rafId) cancelAnimationFrame(rafId);
+      lenisInstance?.destroy();
+      delete window.__lenis;
     };
   }, []);
 
