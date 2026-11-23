@@ -115,3 +115,116 @@ export function parseTelegramLinkUpdate(update: unknown): LinkUpdate {
 
   return { kind: "link", chatId, token };
 }
+
+export type TelegramActionUpdate =
+  | { kind: "link"; chatId: string; token: string }
+  | { kind: "callback_snipe"; id: string; chatId: string; tokenMint: string; amountSol: number }
+  | { kind: "referral"; chatId: string; referrerCode: string }
+  | { kind: "command"; chatId: string; command: string }
+  | { kind: "ignored"; reason: string }
+  | { kind: "invalid"; reason: string };
+
+type CallbackQueryUpdate = {
+  callback_query?: {
+    id?: unknown;
+    data?: unknown;
+    message?: {
+      chat?: { id?: unknown };
+    };
+  };
+};
+
+const BASE58_MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+/**
+ * Parses any incoming Telegram update, handling:
+ * 1. Callback queries from inline keyboard Snipe buttons.
+ * 2. `/start <token>` account linking tokens.
+ * 3. `/start ref_<code_or_wallet>` referral onboarding.
+ * 4. Bot commands (`/start`, `/help`, `/referral`).
+ */
+export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate {
+  if (!update || typeof update !== "object") {
+    return { kind: "invalid", reason: "not an object" };
+  }
+
+  // 1. Check for callback query (e.g. Snipe button click)
+  const cbUpdate = update as CallbackQueryUpdate;
+  if (cbUpdate.callback_query && typeof cbUpdate.callback_query === "object") {
+    const cb = cbUpdate.callback_query;
+    const queryId = typeof cb.id === "string" ? cb.id : "";
+    const rawData = typeof cb.data === "string" ? cb.data.trim() : "";
+    const chatIdRaw = cb.message?.chat?.id;
+    const chatId =
+      typeof chatIdRaw === "number"
+        ? String(chatIdRaw)
+        : typeof chatIdRaw === "string"
+          ? chatIdRaw.trim()
+          : "";
+
+    if (!queryId || !chatId) {
+      return { kind: "invalid", reason: "missing callback query id or chat id" };
+    }
+
+    if (rawData.startsWith("snipe:")) {
+      const parts = rawData.split(":");
+      const mint = parts[1]?.trim() ?? "";
+      const amountStr = parts[2]?.trim() ?? "";
+      const amountSol = Number(amountStr);
+
+      if (BASE58_MINT_RE.test(mint) && Number.isFinite(amountSol) && amountSol > 0) {
+        return {
+          kind: "callback_snipe",
+          id: queryId,
+          chatId,
+          tokenMint: mint,
+          amountSol,
+        };
+      }
+    }
+
+    return { kind: "ignored", reason: "unrecognized callback data" };
+  }
+
+  // 2. Fall back to standard message handling
+  const linkResult = parseTelegramLinkUpdate(update);
+  if (linkResult.kind === "link") {
+    return linkResult;
+  }
+
+  // 3. Check for referral or commands if it was ignored by parseTelegramLinkUpdate
+  const u = update as MinimalUpdate;
+  if (u.message && typeof u.message === "object") {
+    const chat = u.message.chat;
+    const chatIdRaw = chat?.id;
+    const chatId =
+      typeof chatIdRaw === "number"
+        ? String(chatIdRaw)
+        : typeof chatIdRaw === "string"
+          ? chatIdRaw.trim()
+          : "";
+
+    const text = typeof u.message.text === "string" ? u.message.text.trim() : "";
+    if (chatId && text) {
+      // Check for /start ref_<code_or_wallet>
+      const refMatch = /^\/start(?:@\w+)?\s+ref_([A-Za-z0-9_-]+)$/.exec(text);
+      if (refMatch && refMatch[1]) {
+        return {
+          kind: "referral",
+          chatId,
+          referrerCode: refMatch[1],
+        };
+      }
+
+      if (text.startsWith("/referral") || text.startsWith("/ref")) {
+        return { kind: "command", chatId, command: "/referral" };
+      }
+
+      if (text.startsWith("/help") || text === "/start") {
+        return { kind: "command", chatId, command: text.split(" ")[0] ?? "/help" };
+      }
+    }
+  }
+
+  return linkResult;
+}

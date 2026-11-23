@@ -51,6 +51,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const [walletCheckoutMessage, setWalletCheckoutMessage] = useState("");
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const [renewalMode, setRenewalMode] = useState<"manual" | "auto_renew">("manual");
 
   useEffect(() => {
     if (typeof window === "undefined" || window.location.hash !== "#billing-checkout") {
@@ -95,6 +96,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
     queryFn: async () => {
       try {
         const res = await getEntitlement();
+        if (res && !res.ok) {
+          return res;
+        }
         if (res?.ok && res.entitlement) {
           const isProLocal = typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
           if (isProLocal && !res.entitlement.isActivePro) {
@@ -149,8 +153,8 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
         },
       });
 
-      if (!res.ok) {
-        console.warn("Server payment verification notice:", res.error);
+      if (!res || !res.ok) {
+        console.warn("Server payment verification notice:", res?.error);
       }
     } catch (err) {
       console.warn("Server submitPayment failed or unreachable:", err);
@@ -204,7 +208,8 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
     }
   }
 
-  async function handleCreateInvoice(walletCheckout: boolean) {
+  async function handleCreateInvoice(walletCheckout: boolean | unknown = false) {
+    const shouldCheckout = walletCheckout === true;
     setIsGeneratingInvoice(true);
     let invoice: Extract<CreateInvoiceResult, { ok: true }>["invoice"] | null = null;
     try {
@@ -229,7 +234,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
     }
 
     setActiveInvoice(invoice);
-    if (walletCheckout) {
+    if (shouldCheckout) {
       await runWalletCheckout(invoice);
     } else {
       toast.success("Pilot Pro invoice issued. Complete payment within 1 hour.");
@@ -321,6 +326,13 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
         <div>
           {isLoading ? (
             <Skeleton className="h-6 w-24 bg-[rgba(255,255,255,0.06)]" />
+          ) : entitlementData && !entitlementData.ok ? (
+            <Badge
+              variant="destructive"
+              className="rounded-full bg-red-500/20 text-red-300 border border-red-500/30 font-sans text-xs gap-1 py-1 px-3"
+            >
+              Status unavailable
+            </Badge>
           ) : entitlement?.isActivePro ? (
             <Badge className="rounded-full bg-white text-black font-semibold font-sans text-xs gap-1.5 py-1 px-3 shadow-[0_2px_12px_rgba(255,255,255,0.15)]">
               <ShieldCheck className="h-3.5 w-3.5" />
@@ -358,8 +370,16 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Monitored Wallets Allowed</span>
                   <span className="font-medium text-zinc-100 font-sans">
-                    Up to {entitlement.walletLimit} wallets
+                    Up to 25 wallets
                   </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-400">Sync Cadence</span>
+                  <span className="font-medium text-zinc-100">5-minute cadence</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-400">Dispatch Speed</span>
+                  <span className="font-medium text-zinc-100">Real-time notifications</span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Active Expiry</span>
@@ -387,8 +407,12 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   <span className="font-medium text-zinc-100 font-sans">3 tracked wallets</span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-zinc-400">Live Stream</span>
-                  <span className="font-medium text-zinc-100">Real-time dashboard</span>
+                  <span className="text-zinc-400">Sync Scope</span>
+                  <span className="font-medium text-zinc-100">Core activity</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-400">Cadence</span>
+                  <span className="font-medium text-zinc-100">Daily sync sweep</span>
                 </div>
               </div>
             )}
@@ -396,8 +420,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
             <div className="flex items-start gap-2.5 rounded-xl border border-white/[0.09] bg-[rgba(255,255,255,0.03)] p-3.5 text-xs text-zinc-300/85 leading-relaxed">
               <HelpCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-200" />
               <span>
-                CADELYT uses atomic Solana payment settlement. Entitlements automatically drop back
-                to the Free plan if a period ends without a renewed pilot invoice settlement.
+                {entitlement?.isActivePro
+                  ? "Pro Pilot includes up to 25 wallets, 5-minute sync cadence, and real-time alert notifications."
+                  : "CADELYT uses atomic Solana payment settlement. Entitlements automatically drop back to the Free plan if a period ends without a renewed pilot invoice settlement."}
               </span>
             </div>
           </div>
@@ -418,6 +443,47 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
               <p className="mt-2.5 text-xs text-zinc-300 leading-relaxed font-light">
                 Unlock high-velocity telemetry: <strong className="text-white font-medium">Sub-340ms Telegram dispatch</strong>, <strong className="text-white font-medium">MEV noise quarantining</strong>, and deep address forensics across up to 25 priority targets. Fixed rate pilot: <strong className="text-white font-semibold">0.05 SOL</strong> for 30 days.
               </p>
+
+              {/* Renewal Permissions & Model */}
+              <div className="mt-3 pt-3 border-t border-white/[0.08] space-y-2">
+                <span className="text-[11px] font-mono text-zinc-400 block uppercase tracking-wider">
+                  Renewal Model:
+                </span>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setRenewalMode("manual")}
+                    className="p-2.5 rounded-xl border text-left transition-all cursor-pointer border-emerald-400/40 bg-emerald-500/10 text-white font-medium"
+                  >
+                    <div className="flex items-center gap-1.5 font-semibold text-emerald-300">
+                      <Check className="h-3.5 w-3.5" />
+                      Manual Renewal
+                    </div>
+                    <p className="text-[10px] text-zinc-400 mt-1">
+                      Per-period wallet approval. No auto-debits. (Active)
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toast.info("Auto-Renew requires an On-Chain Escrow Program (in roadmap). Manual renewal is currently active.");
+                    }}
+                    className="p-2.5 rounded-xl border border-white/[0.06] bg-black/40 text-zinc-500 text-left transition-all opacity-70 cursor-not-allowed"
+                    title="Roadmap feature — requires on-chain program"
+                  >
+                    <div className="flex items-center gap-1.5 font-semibold text-zinc-400">
+                      <span>Auto-Renew</span>
+                      <Badge variant="outline" className="text-[9px] py-0 px-1 border-white/10 text-zinc-500">
+                        Roadmap
+                      </Badge>
+                    </div>
+                    <p className="text-[10px] text-zinc-500 mt-1">
+                      Requires On-Chain Escrow. In audit.
+                    </p>
+                  </button>
+                </div>
+              </div>
 
               {/* Active Invoice Details */}
               {activeInvoice ? (
@@ -554,13 +620,13 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                         ) : (
                           <>
                             <Wallet className="mr-1.5 h-3.5 w-3.5" />
-                            Pay with Connected Wallet
+                            1-Click Pay 0.05 SOL with Connected Wallet
                           </>
                         )}
                       </Button>
                       <div className="flex items-center gap-2 text-[10px] font-sans uppercase tracking-[0.12em] text-zinc-500">
                         <span className="h-px flex-1 bg-[rgba(255,255,255,0.08)]" />
-                        Manual fallback for another device or cold storage
+                        or submit signature manually
                         <span className="h-px flex-1 bg-[rgba(255,255,255,0.08)]" />
                       </div>
                       <form onSubmit={handleSubmitPayment} className="space-y-2">
@@ -617,7 +683,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
             {!activeInvoice && (
               <div className="pt-4">
                 <Button
-                  onClick={() => handleCreateInvoice(true)}
+                  onClick={() => handleCreateInvoice(false)}
                   disabled={checkoutBusy || entitlement?.billingEnabled === false}
                   className="w-full text-xs h-10 rounded-full bg-primary text-primary-foreground hover:opacity-95 shadow-[0_10px_28px_-6px_rgba(255,255,255,0.48)] font-semibold disabled:opacity-55 transition-all active:scale-[0.98] cursor-pointer"
                 >

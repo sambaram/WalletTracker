@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatTelegramAlert,
+  buildTelegramSnipeKeyboard,
   isValidTransactionSignature,
   type FormattableActivity,
 } from "./telegram-alert";
@@ -233,5 +234,64 @@ describe("formatTelegramAlert", () => {
     expect(out).toContain("Status: Failed");
     expect(out).toContain("Involvement: Observed Only");
     expect(out).toContain("MEV Tip: Attempted Reverted (0.001475644 SOL via helius)");
+  });
+
+  it("formats token mint and buy action when provided", () => {
+    const activity: FormattableActivity = {
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+      token_mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+      token_symbol: "BONK",
+      swap_direction: "buy",
+    };
+
+    const out = formatTelegramAlert(activity);
+    expect(out).toContain("Action: 🟢 BUY");
+    expect(out).toContain("Token: DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 (BONK)");
+  });
+});
+
+describe("buildTelegramSnipeKeyboard", () => {
+  it("generates 1-click Snipe buttons (0.5 SOL & 2.0 SOL) and DexScreener/Solscan links for traded token", () => {
+    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const kb = buildTelegramSnipeKeyboard({
+      tokenMint: mint,
+      signature: VALID_SIG,
+    });
+
+    expect(kb).toBeDefined();
+    expect(kb?.inline_keyboard.length).toBe(2);
+
+    const row1 = kb!.inline_keyboard[0]!;
+    expect(row1[0]).toEqual({ text: "⚡ Snipe 0.5 SOL", callback_data: `snipe:${mint}:0.5` });
+    expect(row1[1]).toEqual({ text: "⚡ Snipe 2 SOL", callback_data: `snipe:${mint}:2.0` });
+
+    const row2 = kb!.inline_keyboard[1]!;
+    expect(row2[0]).toEqual({ text: "📊 DexScreener", url: `https://dexscreener.com/solana/${mint}` });
+    expect(row2[1]).toEqual({ text: "🔍 Solscan", url: `https://solscan.io/tx/${VALID_SIG}` });
+  });
+
+  it("returns only Solscan explorer link when token is native WSOL or absent", () => {
+    const kb = buildTelegramSnipeKeyboard({
+      tokenMint: "So11111111111111111111111111111111111111112",
+      signature: VALID_SIG,
+    });
+
+    expect(kb).toBeDefined();
+    expect(kb?.inline_keyboard.length).toBe(1);
+    expect(kb!.inline_keyboard[0]![0]).toEqual({
+      text: "🔍 View on Solscan",
+      url: `https://solscan.io/tx/${VALID_SIG}`,
+    });
+  });
+
+  it("returns undefined when neither valid mint nor valid signature is present", () => {
+    const kb = buildTelegramSnipeKeyboard({
+      tokenMint: null,
+      signature: "invalid",
+    });
+
+    expect(kb).toBeUndefined();
   });
 });

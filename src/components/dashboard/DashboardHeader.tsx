@@ -29,6 +29,7 @@ export function DashboardHeader({
     wallets: { title: "Tracked Wallets", subtitle: "Solana Watchlist Targets" },
     activity: { title: "Live Activity Stream", subtitle: "Real-time Block Multiplex" },
     intelligence: { title: "Activity Intelligence", subtitle: "Attribution Forensic Engine" },
+    referral: { title: "Referral & Revenue Share", subtitle: "35% SOL Lifetime Commission & Viral Loop" },
     billing: { title: "Billing & Subscription", subtitle: "Pro Pilot Quota Management" },
     settings: { title: "Terminal Settings", subtitle: "RPC Telemetry & Session Management" },
   };

@@ -246,11 +246,25 @@ export function DashboardSettingsView({
                 <span className="mt-1 block text-white font-medium font-sans">
                   {telegramStatus.chatIdMasked ?? "Connected"}
                 </span>
+                {telegramStatus.botUsername ? (
+                  <span className="mt-0.5 block text-zinc-400 font-sans text-xs">
+                    @{telegramStatus.botUsername}
+                  </span>
+                ) : null}
               </div>
               <span className="text-[10px] uppercase tracking-[0.16em] text-zinc-500">
                 Private DM
               </span>
             </div>
+
+            {telegramStatus.lastDelivery && (
+              <div className="flex items-center justify-between text-xs font-sans text-zinc-400 p-2.5 rounded-lg bg-black/40 border border-white/5">
+                <span>Last Alert Status</span>
+                <span className="uppercase text-[10px] font-mono font-medium text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                  {telegramStatus.lastDelivery.status.toUpperCase()}
+                </span>
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-2">
               <Button
@@ -278,7 +292,7 @@ export function DashboardSettingsView({
                 ) : (
                   <Unlink className="h-3.5 w-3.5" />
                 )}
-                {isDisconnecting ? "Disconnecting..." : "Disconnect"}
+                {isDisconnecting ? "Disconnecting..." : "Disconnect Bot"}
               </Button>
             </div>
           </div>
@@ -291,7 +305,7 @@ export function DashboardSettingsView({
 
             {!telegramStatus?.isConfigured && (
               <p className="rounded-xl border border-amber-400/20 bg-amber-500/[0.06] p-3 text-xs text-amber-200">
-                Telegram bot configuration is incomplete. Contact the workspace administrator.
+                Bot Token Configuration Required: TELEGRAM_BOT_TOKEN is incomplete or not configured on the server.
               </p>
             )}
 
@@ -306,7 +320,7 @@ export function DashboardSettingsView({
               ) : (
                 <Link2 className="h-3.5 w-3.5" />
               )}
-              {isGenerating ? "Generating..." : "Connect Telegram"}
+              {isGenerating ? "Generating..." : "Connect Telegram Bot"}
             </Button>
 
             {hasActiveTelegramLink && telegramLink && (

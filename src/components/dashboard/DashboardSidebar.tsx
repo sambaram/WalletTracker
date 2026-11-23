@@ -9,6 +9,7 @@ import {
   Cpu,
   Settings,
   ChevronRight,
+  Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ export type DashboardTab =
   | "wallets"
   | "activity"
   | "intelligence"
+  | "referral"
   | "billing"
   | "settings";
 
@@ -84,6 +86,16 @@ export function DashboardSidebar({
       id: "intelligence",
       label: "Activity Intelligence",
       icon: Cpu,
+    },
+    {
+      id: "referral",
+      label: "Referral & Earn",
+      icon: Users,
+      badge: (
+        <span className="text-[10px] font-sans text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full font-semibold">
+          35% SOL
+        </span>
+      ),
     },
     {
       id: "billing",

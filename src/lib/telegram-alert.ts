@@ -30,6 +30,9 @@ export type FormattableActivity = {
   wallet_fee_lamports?: number | null;
   network_fee_lamports?: number | null;
   transaction_fee_lamports?: number | null;
+  token_mint?: string | null;
+  token_symbol?: string | null;
+  swap_direction?: "buy" | "sell" | null;
   mev_tip?: {
     provider?: string | null;
     recipient?: string | null;
@@ -139,6 +142,15 @@ export function formatTelegramAlert(
   lines.push(`Classification: ${classificationLabel}`);
   lines.push(`Status: ${statusLabel}`);
 
+  if (activity.swap_direction) {
+    lines.push(`Action: ${activity.swap_direction === "buy" ? "🟢 BUY" : "🔴 SELL"}`);
+  }
+  if (activity.token_mint) {
+    const mintStr = sanitizeField(activity.token_mint);
+    const symStr = activity.token_symbol ? ` (${sanitizeField(activity.token_symbol)})` : "";
+    lines.push(`Token: ${mintStr}${symStr}`);
+  }
+
   // Involvement (Observed Only vs Participating / Signer)
   if (
     (activity.involvement !== undefined && activity.involvement !== null) ||
@@ -237,4 +249,45 @@ export function formatTelegramAlert(
   }
 
   return message;
+}
+
+export type SnipeKeyboardOptions = {
+  tokenMint?: string | null | undefined;
+  signature?: string | null | undefined;
+};
+
+/**
+ * Builds an interactive inline execution keyboard for Telegram alerts.
+ * If a traded token is detected, provides 1-click Snipe (0.5 SOL & 2.0 SOL)
+ * and charting/explorer buttons.
+ */
+export function buildTelegramSnipeKeyboard(
+  options: SnipeKeyboardOptions,
+): { inline_keyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>> } | undefined {
+  const mint = options.tokenMint?.trim();
+  const sig = options.signature?.trim();
+
+  const buttons: Array<Array<{ text: string; callback_data?: string; url?: string }>> = [];
+
+  // When a valid token mint is present (and not native WSOL), provide 1-click execution buttons
+  if (mint && mint !== "So11111111111111111111111111111111111111112") {
+    buttons.push([
+      { text: "⚡ Snipe 0.5 SOL", callback_data: `snipe:${mint}:0.5` },
+      { text: "⚡ Snipe 2 SOL", callback_data: `snipe:${mint}:2.0` },
+    ]);
+
+    const row2: Array<{ text: string; callback_data?: string; url?: string }> = [
+      { text: "📊 DexScreener", url: `https://dexscreener.com/solana/${mint}` },
+    ];
+    if (sig && isValidTransactionSignature(sig)) {
+      row2.push({ text: "🔍 Solscan", url: `https://solscan.io/tx/${sig}` });
+    }
+    buttons.push(row2);
+  } else if (sig && isValidTransactionSignature(sig)) {
+    buttons.push([
+      { text: "🔍 View on Solscan", url: `https://solscan.io/tx/${sig}` },
+    ]);
+  }
+
+  return buttons.length > 0 ? { inline_keyboard: buttons } : undefined;
 }

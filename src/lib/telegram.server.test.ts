@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { readTelegramConfig, sendTelegramMessage, type TelegramConfig } from "./telegram.server";
+import {
+  readTelegramConfig,
+  sendTelegramMessage,
+  answerTelegramCallbackQuery,
+  type TelegramConfig,
+} from "./telegram.server";
 
 const VALID_TOKEN = "123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ_1234567";
 const VALID_CHAT_ID = "-1001234567890";
@@ -293,5 +298,67 @@ describe("sendTelegramMessage", () => {
       expect(res.status).toBe(403);
       expect(res.isBlocked).toBe(true);
     }
+  });
+
+  it("attaches inline keyboard reply_markup and parse_mode to payload when provided", async () => {
+    let capturedBody: Record<string, unknown> | null = null;
+    const fakeFetch = vi.fn().mockImplementation(async (_url, init) => {
+      capturedBody = JSON.parse(init.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, result: { message_id: 101 } }),
+      };
+    });
+
+    const markup = {
+      inline_keyboard: [[{ text: "⚡ Snipe 0.5 SOL", callback_data: "snipe:mint123:0.5" }]],
+    };
+
+    const res = await sendTelegramMessage(
+      "Alert with markup",
+      VALID_CONFIG,
+      fakeFetch as unknown as typeof fetch,
+      {
+        reply_markup: markup,
+        parse_mode: "HTML",
+      },
+    );
+
+    expect(res.ok).toBe(true);
+    expect(capturedBody).toEqual({
+      chat_id: VALID_CHAT_ID,
+      text: "Alert with markup",
+      reply_markup: markup,
+      parse_mode: "HTML",
+    });
+  });
+});
+
+describe("answerTelegramCallbackQuery", () => {
+  it("calls Telegram answerCallbackQuery endpoint with callback_query_id", async () => {
+    let capturedEndpoint = "";
+    let capturedBody: Record<string, unknown> | null = null;
+
+    const fakeFetch = vi.fn().mockImplementation(async (endpoint, init) => {
+      capturedEndpoint = endpoint;
+      capturedBody = JSON.parse(init.body);
+      return { ok: true };
+    });
+
+    const result = await answerTelegramCallbackQuery(
+      "cb_query_999",
+      VALID_TOKEN,
+      { text: "⚡ Initializing Snipe...", showAlert: false },
+      fakeFetch as unknown as typeof fetch,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(capturedEndpoint).toBe(`https://api.telegram.org/bot${VALID_TOKEN}/answerCallbackQuery`);
+    expect(capturedBody).toEqual({
+      callback_query_id: "cb_query_999",
+      text: "⚡ Initializing Snipe...",
+      show_alert: false,
+    });
   });
 });

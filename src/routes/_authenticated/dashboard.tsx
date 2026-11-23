@@ -16,6 +16,7 @@ import { WalletTrackerForm } from "@/components/dashboard/WalletTrackerForm";
 import { TrackedWalletsList, type TrackedWalletItem } from "@/components/dashboard/TrackedWalletsList";
 import { ActivityIntelligenceView } from "@/components/dashboard/ActivityIntelligenceView";
 import { DashboardSettingsView } from "@/components/dashboard/DashboardSettingsView";
+import { ReferralEarningsView } from "@/components/dashboard/ReferralEarningsView";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
@@ -54,7 +55,7 @@ function Dashboard() {
       const tabParam = params.get("tab") as DashboardTab | null;
       if (
         tabParam &&
-        ["overview", "wallets", "activity", "intelligence", "billing", "settings"].includes(tabParam)
+        ["overview", "wallets", "activity", "intelligence", "referral", "billing", "settings"].includes(tabParam)
       ) {
         setActiveTab(tabParam);
       }
@@ -419,14 +420,24 @@ function Dashboard() {
             />
           )}
 
-          {/* TAB 5: BILLING & QUOTA */}
+          {/* TAB 5: REFERRAL & REVENUE SHARE */}
+          {activeTab === "referral" && (
+            <div className="space-y-4">
+              <ReferralEarningsView
+                userWalletAddress={user?.user_metadata ? (user.user_metadata["wallet_address"] as string | undefined) : undefined}
+                userId={user?.id}
+              />
+            </div>
+          )}
+
+          {/* TAB 6: BILLING & QUOTA */}
           {activeTab === "billing" && (
             <div className="space-y-4">
               <BillingStatusCard />
             </div>
           )}
 
-          {/* TAB 6: SETTINGS */}
+          {/* TAB 7: SETTINGS */}
           {activeTab === "settings" && (
             <div className="space-y-4">
               <DashboardSettingsView

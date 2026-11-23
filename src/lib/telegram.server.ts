@@ -28,6 +28,21 @@ export type TelegramErrorKind =
   | "rate_limited"
   | "blocked_or_deactivated";
 
+export type TelegramInlineKeyboardButton = {
+  text: string;
+  url?: string;
+  callback_data?: string;
+};
+
+export type TelegramInlineKeyboardMarkup = {
+  inline_keyboard: TelegramInlineKeyboardButton[][];
+};
+
+export type TelegramSendOptions = {
+  reply_markup?: TelegramInlineKeyboardMarkup | undefined;
+  parse_mode?: "HTML" | "Markdown" | "MarkdownV2" | undefined;
+};
+
 export type TelegramSendResult =
   | { ok: true; messageId?: number | undefined }
   | {
@@ -118,6 +133,7 @@ export async function sendTelegramMessage(
   text: string,
   config: TelegramConfig,
   fetchFn: TelegramFetchFn = fetch,
+  options?: TelegramSendOptions,
 ): Promise<TelegramSendResult> {
   if (!text || text.trim().length === 0) {
     return {
@@ -142,15 +158,23 @@ export async function sendTelegramMessage(
   const timer = setTimeout(() => controller.abort(), config.timeoutMs);
 
   try {
+    const payload: Record<string, unknown> = {
+      chat_id: config.chatId,
+      text: text,
+    };
+    if (options?.reply_markup) {
+      payload["reply_markup"] = options.reply_markup;
+    }
+    if (options?.parse_mode) {
+      payload["parse_mode"] = options.parse_mode;
+    }
+
     const res = await fetchFn(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        chat_id: config.chatId,
-        text: text,
-      }),
+      body: JSON.stringify(payload),
       signal: controller.signal,
     });
 
@@ -249,5 +273,41 @@ export async function sendTelegramMessage(
     };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+export type TelegramAnswerCallbackOptions = {
+  text?: string;
+  showAlert?: boolean;
+  url?: string;
+};
+
+/**
+ * Acknowledges a Telegram callback query to stop the loading spinner on the user's client.
+ */
+export async function answerTelegramCallbackQuery(
+  callbackQueryId: string,
+  botToken: string,
+  options?: TelegramAnswerCallbackOptions,
+  fetchFn: TelegramFetchFn = fetch,
+): Promise<{ ok: boolean }> {
+  if (!callbackQueryId || !botToken) return { ok: false };
+  const endpoint = `${TELEGRAM_API_BASE}/bot${botToken}/answerCallbackQuery`;
+  try {
+    const payload: Record<string, unknown> = {
+      callback_query_id: callbackQueryId,
+    };
+    if (options?.text) payload["text"] = options.text;
+    if (options?.showAlert !== undefined) payload["show_alert"] = options.showAlert;
+    if (options?.url) payload["url"] = options.url;
+
+    const res = await fetchFn(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return { ok: res.ok };
+  } catch {
+    return { ok: false };
   }
 }

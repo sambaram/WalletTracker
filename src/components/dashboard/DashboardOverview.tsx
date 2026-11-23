@@ -7,6 +7,8 @@ import {
   CreditCard,
   PauseCircle,
   Plus,
+  Share2,
+  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { shortAddress } from "@/lib/solana";
@@ -222,6 +224,39 @@ export function DashboardOverview({
               </div>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Telegram 1-Click Execution & Viral Referral Banner */}
+      <div className="relative overflow-hidden rounded-2xl border border-emerald-500/20 bg-gradient-to-r from-emerald-950/30 via-zinc-950 to-zinc-950 p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div className="space-y-1.5 max-w-xl">
+          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-mono uppercase">
+            <Zap className="h-3 w-3" />
+            <span>Telegram Bot Execution &amp; Referral Program</span>
+          </div>
+          <h3 className="text-lg font-medium text-white">
+            1-Click Swap Execution &amp; 35% Native SOL Referral Share
+          </h3>
+          <p className="text-zinc-400 text-xs leading-relaxed">
+            Every Telegram alert features instant 1-click [⚡ Snipe 0.5 SOL] &amp; [⚡ Snipe 2 SOL] Jupiter swap execution with MEV anti-sandwich protection. Invite traders to earn 35% of all platform fees in native SOL.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <Button
+            size="sm"
+            onClick={() => onNavigateTab("referral")}
+            className="h-9 px-4 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs tracking-wide transition-all shadow-[0_0_20px_rgba(16,185,129,0.3)]"
+          >
+            <Share2 className="mr-1.5 h-3.5 w-3.5" /> Get Referral Link (35%)
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onNavigateTab("settings")}
+            className="h-9 px-4 rounded-full border-zinc-800 bg-transparent hover:bg-zinc-900 text-zinc-300 hover:text-white text-xs font-medium"
+          >
+            Connect Telegram
+          </Button>
         </div>
       </div>
 

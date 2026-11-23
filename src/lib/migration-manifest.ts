@@ -58,7 +58,7 @@ export const MIGRATION_MANIFEST: readonly MigrationManifestEntry[] = [
   {
     sequence: 6,
     filename: "0006_billing_invoices_and_payments.sql",
-    sha256: "31b582ff83eb6f4b49914e17a79552efe362110533d5f1a66b73e07260cd2acc",
+    sha256: "fa93f4e944da07f70d01e886d7b27ffc1437bf378f31fcf087565bfa09fa34f7",
   },
   {
     sequence: 7,

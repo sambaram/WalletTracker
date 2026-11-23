@@ -11,13 +11,18 @@
  * 7. External Telegram send errors do not fail wallet synchronization.
  */
 
-import { formatTelegramAlert, type FormattableActivity } from "./telegram-alert";
+import {
+  formatTelegramAlert,
+  buildTelegramSnipeKeyboard,
+  type FormattableActivity,
+} from "./telegram-alert";
 import { unpackTokenDeltasAndIntelligence } from "./activity.functions";
 import { shortAddress } from "./solana";
 import {
   readTelegramConfig,
   sendTelegramMessage,
   type TelegramConfig,
+  type TelegramSendOptions,
   type TelegramSendResult,
 } from "./telegram.server";
 
@@ -305,8 +310,14 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
           : { data: [], error: null };
         if (error || !data) return { activities: [], error };
         const activities: AlertActivityItem[] = data.map((d: Record<string, unknown>) => {
-          const { intelligence } = unpackTokenDeltasAndIntelligence(d["token_deltas"]);
+          const { intelligence, token_deltas } = unpackTokenDeltasAndIntelligence(d["token_deltas"]);
           const feeLamports = typeof d["fee_lamports"] === "number" ? d["fee_lamports"] : null;
+          const targetDelta =
+            token_deltas.find((td) => !td.amountDelta.startsWith("-") && td.mint !== "So11111111111111111111111111111111111111112") ??
+            token_deltas.find((td) => td.mint !== "So11111111111111111111111111111111111111112");
+          const targetMint = targetDelta?.mint ?? null;
+          const swapDirection = targetDelta ? (targetDelta.amountDelta.startsWith("-") ? "sell" : "buy") : null;
+
           return {
             id: String(d["id"] ?? ""),
             wallet_id: String(d["wallet_id"] ?? ""),
@@ -324,6 +335,8 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
               intelligence?.wallet_fee_lamports ?? (intelligence?.is_fee_payer ? feeLamports : 0),
             network_fee_lamports: intelligence?.transaction_fee_lamports ?? feeLamports,
             mev_tip: intelligence?.mev_tip ?? null,
+            token_mint: targetMint,
+            swap_direction: swapDirection,
           };
         });
         return { activities, error: null };
@@ -337,7 +350,12 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
 export type OutboxDispatchServices = {
   db: TelegramOutboxDb;
   readBotToken?: () => string | null;
-  sendTelegramMessage?: (text: string, config: TelegramConfig) => Promise<TelegramSendResult>;
+  sendTelegramMessage?: (
+    text: string,
+    config: TelegramConfig,
+    fetchFn?: typeof fetch,
+    options?: TelegramSendOptions,
+  ) => Promise<TelegramSendResult>;
 };
 
 export function readBotTokenFromEnv(): string | null {
@@ -501,6 +519,9 @@ export async function processOutboxAlerts(
       wallet_fee_lamports: act.wallet_fee_lamports ?? null,
       network_fee_lamports: act.network_fee_lamports ?? null,
       mev_tip: act.mev_tip ?? null,
+      token_mint: act.token_mint ?? null,
+      token_symbol: act.token_symbol ?? null,
+      swap_direction: act.swap_direction ?? null,
     });
 
     if (!message) {
@@ -513,6 +534,11 @@ export async function processOutboxAlerts(
       continue;
     }
 
+    const replyMarkup = buildTelegramSnipeKeyboard({
+      tokenMint: act.token_mint,
+      signature: act.signature,
+    });
+
     // Always use the latest active chatId for this user, never a stale snapshot
     const targetConfig: TelegramConfig = {
       botToken,
@@ -521,7 +547,12 @@ export async function processOutboxAlerts(
     };
 
     try {
-      const res = await sendFn(message, targetConfig);
+      const res = await sendFn(
+        message,
+        targetConfig,
+        fetch,
+        replyMarkup ? { reply_markup: replyMarkup } : undefined,
+      );
       if (res.ok) {
         const { success } = await db.markAlertDelivered(item.activity_id, claimVersion);
         if (success) {

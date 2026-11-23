@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseTelegramLinkUpdate, verifyWebhookSecret } from "./telegram-link-webhook";
+import {
+  parseTelegramLinkUpdate,
+  parseTelegramActionUpdate,
+  verifyWebhookSecret,
+} from "./telegram-link-webhook";
 
 const TOKEN = "a".repeat(64);
 
@@ -98,5 +102,76 @@ describe("parseTelegramLinkUpdate", () => {
   it("never echoes the token in a rejection reason", () => {
     const res = parseTelegramLinkUpdate(update({ text: `/start ${"b".repeat(65)}` }));
     expect(JSON.stringify(res)).not.toContain("b".repeat(65));
+  });
+});
+
+describe("parseTelegramActionUpdate", () => {
+  const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+
+  it("parses valid inline keyboard Snipe callback queries", () => {
+    const cbPayload = {
+      update_id: 99,
+      callback_query: {
+        id: "cb_snipe_101",
+        data: `snipe:${mint}:0.5`,
+        message: {
+          chat: { id: 778899 },
+        },
+      },
+    };
+
+    const res = parseTelegramActionUpdate(cbPayload);
+    expect(res).toEqual({
+      kind: "callback_snipe",
+      id: "cb_snipe_101",
+      chatId: "778899",
+      tokenMint: mint,
+      amountSol: 0.5,
+    });
+  });
+
+  it("parses referral onboarding from /start ref_<code>", () => {
+    const refPayload = {
+      update_id: 100,
+      message: {
+        text: "/start ref_trader_alpha_123",
+        chat: { id: 778899, type: "private" },
+        from: { id: 778899, is_bot: false },
+      },
+    };
+
+    const res = parseTelegramActionUpdate(refPayload);
+    expect(res).toEqual({
+      kind: "referral",
+      chatId: "778899",
+      referrerCode: "trader_alpha_123",
+    });
+  });
+
+  it("parses /referral and /help commands", () => {
+    const cmdPayload = {
+      update_id: 101,
+      message: {
+        text: "/referral",
+        chat: { id: 778899, type: "private" },
+        from: { id: 778899, is_bot: false },
+      },
+    };
+
+    const res = parseTelegramActionUpdate(cmdPayload);
+    expect(res).toEqual({
+      kind: "command",
+      chatId: "778899",
+      command: "/referral",
+    });
+  });
+
+  it("delegates /start <token> linking correctly", () => {
+    const res = parseTelegramActionUpdate(update());
+    expect(res).toEqual({
+      kind: "link",
+      chatId: "424242",
+      token: TOKEN,
+    });
   });
 });

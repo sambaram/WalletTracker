@@ -986,5 +986,65 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
         _expected_claim_version: 2,
       });
     });
+
+    it("attaches 1-click Snipe inline keyboard to sendTelegramMessage when token mint is present", async () => {
+      const tradedMint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+      const activityWithToken: AlertActivityItem = {
+        ...makeActivity("act-snipe-1"),
+        token_mint: tradedMint,
+        swap_direction: "buy",
+      };
+
+      const mockDb: TelegramOutboxDb = {
+        getUserLinkedChat: async () => ({ chatId: "998877", error: null }),
+        enqueuePendingAlerts: async () => ({ count: 1, error: null }),
+        claimPendingAlerts: async () => ({
+          records: [
+            {
+              activity_id: "act-snipe-1",
+              user_id: "u-snipe",
+              wallet_id: "w-snipe",
+              chat_id: "998877",
+              status: "processing",
+              attempts: 0,
+              claim_version: 1,
+            },
+          ],
+          error: null,
+        }),
+        releaseClaimedAlert: async () => ({ success: true, error: null }),
+        markAlertDelivered: async () => ({ success: true, error: null }),
+        markAlertFailed: async () => ({ success: true, error: null }),
+      };
+
+      let capturedOptions: any = null;
+      const res = await processOutboxAlerts(
+        {
+          userId: "u-snipe",
+          walletId: "w-snipe",
+          walletAddress: "addr-snipe",
+          newActivities: [activityWithToken],
+        },
+        {
+          db: mockDb,
+          readBotToken: () => "123:TOKEN",
+          sendTelegramMessage: async (_text, _cfg, _fetch, options) => {
+            capturedOptions = options;
+            return { ok: true };
+          },
+        },
+      );
+
+      expect(res.sent).toBe(1);
+      expect(capturedOptions?.reply_markup).toBeDefined();
+      expect(capturedOptions?.reply_markup.inline_keyboard[0][0]).toEqual({
+        text: "⚡ Snipe 0.5 SOL",
+        callback_data: `snipe:${tradedMint}:0.5`,
+      });
+      expect(capturedOptions?.reply_markup.inline_keyboard[0][1]).toEqual({
+        text: "⚡ Snipe 2 SOL",
+        callback_data: `snipe:${tradedMint}:2.0`,
+      });
+    });
   });
 });
