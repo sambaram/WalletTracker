@@ -24,8 +24,12 @@ export const addWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => addSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const isWalletAuth = typeof context.userId === "string" && context.userId.startsWith("wallet-");
-    const targetUserId = formatWalletUuid(context.userId || "anonymous");
+    const isWalletAuth = Boolean(
+      (context as any).isWalletAuth ||
+      (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
+      Boolean((context as any).walletAddress)
+    );
+    const targetUserId = formatWalletUuid((context as any).walletAddress || context.userId || "anonymous");
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let db = context.supabase as any;
@@ -61,7 +65,7 @@ export const addWallet = createServerFn({ method: "POST" })
 
       // If database has RLS or schema constraint, allow wallet session to proceed with deterministic id
       if (isWalletAuth) {
-        const generatedId = formatWalletUuid(`${data.address}-${Date.now()}`);
+        const generatedId = formatWalletUuid(`${targetUserId}:${data.address}`);
         return { ok: true as const, id: generatedId };
       }
 
@@ -82,8 +86,12 @@ export const updateWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => updateSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const isWalletAuth = typeof context.userId === "string" && context.userId.startsWith("wallet-");
-    const targetUserId = formatWalletUuid(context.userId || "anonymous");
+    const isWalletAuth = Boolean(
+      (context as any).isWalletAuth ||
+      (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
+      Boolean((context as any).walletAddress)
+    );
+    const targetUserId = formatWalletUuid((context as any).walletAddress || context.userId || "anonymous");
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let db = context.supabase as any;
@@ -115,8 +123,12 @@ export const removeWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const isWalletAuth = typeof context.userId === "string" && context.userId.startsWith("wallet-");
-    const targetUserId = formatWalletUuid(context.userId || "anonymous");
+    const isWalletAuth = Boolean(
+      (context as any).isWalletAuth ||
+      (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
+      Boolean((context as any).walletAddress)
+    );
+    const targetUserId = formatWalletUuid((context as any).walletAddress || context.userId || "anonymous");
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let db = context.supabase as any;

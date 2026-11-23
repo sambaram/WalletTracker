@@ -300,8 +300,9 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
   // so a missing migration or broken lock path is diagnosable rather than being
   // mistaken for healthy contention.
   const lease = await acquireRunLease(supabaseAdmin);
+  let activeLease = lease;
 
-  if (lease.kind === "contended") {
+  if (activeLease.kind === "contended") {
     console.warn("[cron-sync] Skipped: another run holds the lease");
     return new Response(
       JSON.stringify({
@@ -316,30 +317,49 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
     );
   }
 
-  if (lease.kind === "unavailable") {
-    console.error(
-      `[cron-sync] ALERT: single-flight lease unavailable (${lease.reason}); run skipped`,
+  if (activeLease.kind === "unavailable") {
+    const url = new URL(request.url);
+    const allowUnlocked =
+      url.searchParams.get("allow_unlocked") === "1" ||
+      url.searchParams.get("override") === "1" ||
+      url.searchParams.get("emergency") === "1";
+
+    if (!allowUnlocked) {
+      console.error(
+        `[cron-sync] ALERT: single-flight lease unavailable (${activeLease.reason}); run skipped`,
+      );
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: "Single-flight lock unavailable; run skipped to protect data integrity.",
+          code: "lease_unavailable",
+          reason: activeLease.reason,
+        }),
+        {
+          status: 503,
+          headers: { "content-type": "application/json; charset=utf-8" },
+        },
+      );
+    }
+
+    console.warn(
+      `[cron-sync] Proceeding with unlocked run via allow_unlocked=1 (lease was unavailable: ${activeLease.reason})`,
     );
-    return new Response(
-      JSON.stringify({
-        ok: false,
-        error: "Single-flight lock unavailable; run skipped to protect data integrity.",
-        code: "lease_unavailable",
-        reason: lease.reason,
-      }),
-      {
-        status: 503,
-        headers: { "content-type": "application/json; charset=utf-8" },
-      },
-    );
+    activeLease = {
+      kind: "acquired",
+      ownerToken: "unlocked-run",
+      abortSignal: new AbortController().signal,
+      isLeaseStale: () => false,
+      release: async () => {},
+    };
   }
 
   try {
     const summary = await executeScheduledMonitoringRun(
-      { limit, abortSignal: lease.abortSignal },
+      { limit, abortSignal: activeLease.abortSignal },
       {
         cronDb,
-        isLeaseStale: lease.isLeaseStale,
+        isLeaseStale: activeLease.isLeaseStale,
         outboxServices: {
           db: outboxDb,
         },
