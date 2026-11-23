@@ -241,62 +241,57 @@ export function TransactionForensicsDrawer({
 
         {/* Drawer Body Scroll Area */}
         <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6 text-sm divide-y divide-white/[0.07]">
-          {/* 1-Click Snipe & Execution Telemetry */}
+          {/* 1-Click Snipe & Execution Telemetry - Clean Editorial Matte */}
           {tradedTokenMint && (
-            <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-emerald-950/40 via-zinc-950/60 to-black p-4 space-y-3 shadow-[0_0_24px_rgba(16,185,129,0.15)]">
-              <div className="flex items-center justify-between">
+            <div className="rounded-xl border border-zinc-900 bg-zinc-950 p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs font-sans">
                 <div className="flex items-center gap-2">
-                  <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="text-[11px] font-sans uppercase tracking-[0.14em] text-emerald-400 font-semibold">
-                    1-Click Trade Telemetry // Jupiter V6
+                  <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                  <span className="text-[11px] uppercase tracking-wider text-zinc-400 font-medium">
+                    Jupiter V6 Execution
                   </span>
                 </div>
-                <Badge variant="outline" className="border-emerald-500/40 text-emerald-300 bg-emerald-500/10 text-[10px]">
-                  1% Platform Fee
-                </Badge>
+                <span className="text-[10px] text-zinc-500 font-mono">
+                  Mint: {shortAddress(tradedTokenMint, 4)}
+                </span>
               </div>
 
-              <div className="text-xs text-zinc-300 flex items-center justify-between">
-                <span>Traded Token: <code className="text-white bg-white/10 px-1.5 py-0.5 rounded text-[11px] font-sans">{shortAddress(tradedTokenMint, 6)}</code></span>
-                <span className="text-zinc-400 text-[11px]">Anti-MEV Protected</span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 pt-1">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 pt-1 font-sans">
                 <a
                   href={`https://jup.ag/swap/SOL-${tradedTokenMint}?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 h-9 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs transition-all shadow-[0_0_15px_rgba(16,185,129,0.3)]"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 rounded-lg bg-white hover:bg-zinc-200 text-black font-medium text-xs transition-colors"
                 >
-                  <Zap className="h-3.5 w-3.5 fill-black" />
-                  <span>Snipe 0.5 SOL</span>
+                  <Zap className="h-3 w-3 fill-black" />
+                  <span>0.5 SOL</span>
                 </a>
                 <a
                   href={`https://jup.ag/swap/SOL-${tradedTokenMint}?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 h-9 rounded-lg bg-white hover:bg-zinc-200 text-black font-semibold text-xs transition-all"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-white font-medium text-xs transition-colors"
                 >
-                  <Zap className="h-3.5 w-3.5 fill-black" />
-                  <span>Snipe 2.0 SOL</span>
+                  <Zap className="h-3 w-3" />
+                  <span>2.0 SOL</span>
                 </a>
                 <a
                   href={`https://dexscreener.com/solana/${tradedTokenMint}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-white/20 bg-white/5 hover:bg-white/10 text-white font-medium text-xs transition-all"
+                  className="inline-flex items-center justify-center gap-1 h-8 rounded-lg border border-zinc-900 bg-black hover:bg-zinc-900 text-zinc-400 hover:text-white font-normal text-xs transition-colors"
                 >
                   <span>DexScreener</span>
-                  <ExternalLink className="h-3 w-3 text-zinc-400" />
+                  <ExternalLink className="h-3 w-3" />
                 </a>
                 <a
                   href={`https://photon-sol.tinyastro.io/en/lp/${tradedTokenMint}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-white/20 bg-white/5 hover:bg-white/10 text-white font-medium text-xs transition-all"
+                  className="inline-flex items-center justify-center gap-1 h-8 rounded-lg border border-zinc-900 bg-black hover:bg-zinc-900 text-zinc-400 hover:text-white font-normal text-xs transition-colors"
                 >
                   <span>Photon</span>
-                  <ExternalLink className="h-3 w-3 text-zinc-400" />
+                  <ExternalLink className="h-3 w-3" />
                 </a>
               </div>
             </div>

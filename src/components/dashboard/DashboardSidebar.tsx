@@ -66,7 +66,7 @@ export function DashboardSidebar({
       label: "Tracked Wallets",
       icon: Wallet,
       badge: (
-        <span className="font-sans text-[10px] tabular px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-zinc-300">
+        <span className="font-sans text-[10px] tabular text-zinc-500">
           {walletCount}/{effectiveLimit}
         </span>
       ),
@@ -76,10 +76,7 @@ export function DashboardSidebar({
       label: "Live Activity",
       icon: Activity,
       badge: (
-        <span className="flex h-2 w-2 relative" title="Live network stream">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
-        </span>
+        <span className="h-1.5 w-1.5 rounded-full bg-white/70" title="Live network stream" />
       ),
     },
     {
@@ -92,8 +89,8 @@ export function DashboardSidebar({
       label: "Referral & Earn",
       icon: Users,
       badge: (
-        <span className="text-[10px] font-sans text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full font-semibold">
-          35% SOL
+        <span className="text-[10px] font-sans text-zinc-400">
+          35%
         </span>
       ),
     },
@@ -102,8 +99,8 @@ export function DashboardSidebar({
       label: "Billing & Quota",
       icon: CreditCard,
       badge: isPro ? (
-        <span className="text-[10px] font-sans uppercase text-black bg-white px-2 py-0.5 rounded-full font-semibold">
-          Pro
+        <span className="text-[9px] font-sans uppercase tracking-widest text-zinc-400">
+          PRO
         </span>
       ) : null,
     },
@@ -180,22 +177,22 @@ export function DashboardSidebar({
               key={item.id}
               onClick={() => handleTabSelect(item.id)}
               className={cn(
-                "w-full relative flex items-center justify-between px-4 py-3 rounded-xl text-xs font-medium transition-all duration-300 text-left group cursor-pointer",
+                "w-full relative flex items-center justify-between px-3.5 py-2.5 rounded-lg text-xs font-normal transition-all duration-200 text-left group cursor-pointer",
                 isActive
-                  ? "bg-white text-black font-semibold shadow-[0_4px_24px_rgba(255,255,255,0.30)] scale-[1.01]"
-                  : "text-zinc-400 hover:text-white hover:bg-white/[0.06] hover:translate-x-0.5",
+                  ? "bg-zinc-900 text-white font-medium border border-zinc-800"
+                  : "text-zinc-400 hover:text-white hover:bg-zinc-950",
               )}
             >
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5">
                 <Icon
                   className={cn(
-                    "h-4 w-4 transition-all duration-300",
+                    "h-3.5 w-3.5 transition-colors duration-200",
                     isActive
-                      ? "text-black"
-                      : "text-zinc-500 group-hover:text-white",
+                      ? "text-white"
+                      : "text-zinc-500 group-hover:text-zinc-300",
                   )}
                 />
-                <span className={isActive ? "font-semibold tracking-tight" : "tracking-normal"}>{item.label}</span>
+                <span className={isActive ? "font-medium" : "tracking-normal"}>{item.label}</span>
               </div>
               {item.badge}
             </button>
