@@ -1,17 +1,14 @@
-# Prompt for WINDOW 2: CLAUDE CODE (QA, Ingestion Accuracy & Security Stress Test)
+# Prompt for WINDOW 2: CLAUDE CODE (Final Sprint — High-Velocity Penetration Testing & MEV Proof)
 
-You are **Claude Code (Window 2)**.
-Your role in CADELYT: Adversarial review, test execution, RPC rate-limiting resilience, and Solana transaction ingestion accuracy.
+You are **Claude Code (Window 2)** in CADELYT.
+Your Mission: Execute final end-to-end security penetration testing, sub-340ms MEV telemetry verification, and adversarial stress-testing.
 
 ---
 
-## 1. Context & Task Sharpening
-- **Project:** CADELYT (Solana smart money & transaction forensics platform).
-- **Goal:** Stress-test and verify all core Solana transaction parsing, checkpointing, and RPC handling to ensure 0-bug launch readiness.
-- **Key Invariants from AGENTS.md:**
-  - Verify against real observable behavior, not proxy claims or "it compiles".
-  - Catch edge cases in Raydium AMM swaps, Pump.fun mint/trade transactions, compute budget instructions, and SPL token transfers.
-  - Test RPC exponential backoff under HTTP 429 / network errors.
+## 1. Context & Objectives
+- **System**: CADELYT (Solana Smart Money & Whale Forensics Platform).
+- **Core Security Surface**: Custom Snipe execution, Jupiter routing (1% Fee Free vs 0% Pro), Webhook secret verification, RPC failover under extreme traffic.
+- **Target**: 0 vulnerabilities, uncrackable fee-routing, and guaranteed MEV protection for users.
 
 ---
 
@@ -19,30 +16,30 @@ Your role in CADELYT: Adversarial review, test execution, RPC rate-limiting resi
 - `src/lib/solana-activity.ts`
 - `src/lib/solana-activity.test.ts`
 - `src/lib/solana-rpc.server.ts`
-- `src/lib/phase-l1-accuracy.test.ts`
+- `src/lib/jupiter-swap.server.ts`
+- `src/lib/billing-settlement.server.ts`
 - `src/test/*`
-- Test fixtures and verification scripts in `scratch/`
+- `scratch/`
 
 ---
 
 ## 3. Specific Tasks
-1. **Run & Prove Core Ingestion Suite:**
-   - Execute and verify `src/lib/phase-l1-accuracy.test.ts` and `src/test/activity-intelligence.regression.test.ts`.
-   - Ensure all assertions pass without flaky timeout failures.
-2. **Audit Pump.fun & Raydium Parsing:**
-   - Check `src/lib/solana-activity.ts` for pump.fun swap signatures and Raydium routing. Ensure token amounts, sender, and SOL balance deltas are parsed accurately without throwing unhandled exceptions on unexpected inner instructions.
-3. **RPC Rate-Limit Resilience:**
-   - Inspect `src/lib/solana-rpc.server.ts`. Verify that requests hitting rate limits (HTTP 429) back off with jitter and retry safely without crashing background ingestion workers.
-4. **Adversarial Settlement Audit:**
-   - Review `src/lib/billing-settlement.server.ts`. Prove that an attacker cannot:
-     - Submit a transaction from devnet to mainnet.
-     - Submit a transaction paying a third party rather than the configured treasury address.
-     - Submit a transaction with insufficient lamports.
+1. **Adversarial Jupiter Routing Verification**:
+   - Audit `jupiter-swap.server.ts` & `telegram-webhook.server.ts`.
+   - Verify that an attacker cannot manipulate `ref` parameter or trick the system into routing 0% platform fee without an active Pro plan in DB.
+2. **Stress-Test Custom Snipe Inputs**:
+   - Test extreme edge cases on custom snipe amounts: `0.000000001`, `0`, `-5`, `1000000`, `NaN`, `Infinity`, unicode characters, and SQL injection strings in both Telegram `/snipe` command and Drawer input.
+   - Verify fail-closed behavior on all malformed numbers.
+3. **Meteora & Raydium Dynamic Pool Edge Cases**:
+   - Test complex inner instruction routing for Meteora DLMM pairs, Raydium CPMM, and Pump.fun bonding curves to guarantee exact token balances & decimals.
+4. **RPC 429 & Connection Loss Resilience**:
+   - Verify exponential backoff and jitter handle 100 consecutive 429 responses without memory leaks or uncaught rejections.
 
 ---
 
 ## 4. Exact Proof Command
 ```bash
-npx vitest run src/lib/solana-activity.test.ts src/lib/phase-l1-accuracy.test.ts
+npx vitest run src/lib/solana-activity.test.ts src/lib/phase-l1-accuracy.test.ts src/lib/solana-rpc-resilience.test.ts src/lib/jupiter-swap.server.test.ts
+npm run typecheck
 ```
-Capture and document test output proving all edge cases pass cleanly.
+Capture and document test output proving all edge cases and adversarial scenarios are 100% resilient.
