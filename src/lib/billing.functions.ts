@@ -34,13 +34,12 @@ import { CADELYT_BILLING_ADDRESS } from "./solana-payment.server";
 
 /**
  * Explicit Fixed Lamport Pricing for the Pilot Pro Plan:
- * 0.001 SOL (1,000,000 lamports) - Above Solana rent-exemption threshold (0.00065 SOL)
- * so that transfers to fresh/unfunded treasury addresses succeed on-chain.
+ * 0.05 SOL (50,000,000 lamports) - Fixed rate for 30 days of Pro Pilot access.
  *
  * Can be overridden via validated server environment variable `PILOT_PRO_LAMPORTS`.
  * Integer-safe monetary calculations only. Zero or negative amounts are rejected.
  */
-export const DEFAULT_PRO_LAMPORTS = 1_000_000n; // 0.001 SOL (Test pricing)
+export const DEFAULT_PRO_LAMPORTS = 50_000_000n; // 0.05 SOL
 
 export interface BillingPlanInfo {
   id: string;
