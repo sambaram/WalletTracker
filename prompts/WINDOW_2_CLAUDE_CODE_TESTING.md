@@ -1,17 +1,17 @@
-# Prompt for WINDOW 2: CLAUDE CODE (QA, Ingestion Accuracy & Security Stress Test)
+# Prompt for WINDOW 2: CLAUDE CODE (QA, Real-Time Ingestion & Bot Webhook Dispatch)
 
 You are **Claude Code (Window 2)**.
-Your role in CADELYT: Adversarial review, test execution, RPC rate-limiting resilience, and Solana transaction ingestion accuracy.
+Your role in CADELYT: Ingestion accuracy, DEX parser precision, RPC rate-limit resilience, adversarial test suites, and sub-second Telegram dispatch guarantees.
 
 ---
 
-## 1. Context & Task Sharpening
+## 1. Context & $1M Net Worth Mission
 - **Project:** CADELYT (Solana smart money & transaction forensics platform).
-- **Goal:** Stress-test and verify all core Solana transaction parsing, checkpointing, and RPC handling to ensure 0-bug launch readiness.
+- **Mission:** Ensure whale buy alerts are detected, parsed, and pushed to users via Telegram within **< 1.5 seconds**, with 0% missed DEX transactions across Pump.fun, Raydium, and Jupiter.
 - **Key Invariants from AGENTS.md:**
-  - Verify against real observable behavior, not proxy claims or "it compiles".
-  - Catch edge cases in Raydium AMM swaps, Pump.fun mint/trade transactions, compute budget instructions, and SPL token transfers.
-  - Test RPC exponential backoff under HTTP 429 / network errors.
+  - Token amounts must use exact BigInt arithmetic (`solana-format.ts`), raw u64 never coerced through floating point.
+  - Rate limiting (HTTP 429 & -32005) must handle full jitter exponential backoff without crashing the worker.
+  - Zero flakiness across test runs.
 
 ---
 
@@ -19,30 +19,39 @@ Your role in CADELYT: Adversarial review, test execution, RPC rate-limiting resi
 - `src/lib/solana-activity.ts`
 - `src/lib/solana-activity.test.ts`
 - `src/lib/solana-rpc.server.ts`
-- `src/lib/phase-l1-accuracy.test.ts`
-- `src/test/*`
-- Test fixtures and verification scripts in `scratch/`
+- `src/lib/telegram-alert.server.ts`
+- `src/lib/telegram-outbox.server.ts`
+- `src/test/telegram/*`
+- `scratch/window2-sprint2-qa.md`
 
 ---
 
 ## 3. Specific Tasks
-1. **Run & Prove Core Ingestion Suite:**
-   - Execute and verify `src/lib/phase-l1-accuracy.test.ts` and `src/test/activity-intelligence.regression.test.ts`.
-   - Ensure all assertions pass without flaky timeout failures.
-2. **Audit Pump.fun & Raydium Parsing:**
-   - Check `src/lib/solana-activity.ts` for pump.fun swap signatures and Raydium routing. Ensure token amounts, sender, and SOL balance deltas are parsed accurately without throwing unhandled exceptions on unexpected inner instructions.
-3. **RPC Rate-Limit Resilience:**
-   - Inspect `src/lib/solana-rpc.server.ts`. Verify that requests hitting rate limits (HTTP 429) back off with jitter and retry safely without crashing background ingestion workers.
-4. **Adversarial Settlement Audit:**
-   - Review `src/lib/billing-settlement.server.ts`. Prove that an attacker cannot:
-     - Submit a transaction from devnet to mainnet.
-     - Submit a transaction paying a third party rather than the configured treasury address.
-     - Submit a transaction with insufficient lamports.
+1. **DEX Parser Hardening for Meteora DLMM & Pump.fun Bonding Curves:**
+   - In `src/lib/solana-activity.ts`, verify `DEX_PROGRAM_IDS` includes:
+     - Meteora DLMM: `LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo`
+     - Meteora Dynamic Pools: `Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB`
+   - Add unit tests in `src/lib/solana-activity.test.ts` verifying Meteora swap identification and SOL delta separation.
+2. **Sub-Second Telegram Alert Formatting & Inline Keyboard Payload:**
+   - In `src/lib/telegram-alert.server.ts`, ensure that every buy transaction generates a structured alert format:
+     - Header: `⚡️ <b>WHALE BUY DETECTED</b>`
+     - Wallet Label + Address: `Decu (4vw5...9Ud9)`
+     - Token Name / Symbol + Mint address
+     - Volume & Price: `Bought 25.5 SOL ($5,100) on Raydium`
+     - Inline Keyboard buttons:
+       - ⚡ Snipe 0.5 SOL
+       - ⚡ Snipe 1.0 SOL
+       - ⚡ Snipe 2.0 SOL
+       - 🔍 Forensics Drawer Link
+3. **Adversarial Stress Test Suite:**
+   - Create adversarial tests simulating 50 concurrent wallet updates to ensure outbox delivery queue doesn't lock or drop messages.
+4. **Deliver QA Audit Report:**
+   - Write comprehensive QA verification in `scratch/window2-sprint2-qa.md`.
 
 ---
 
 ## 4. Exact Proof Command
 ```bash
-npx vitest run src/lib/solana-activity.test.ts src/lib/phase-l1-accuracy.test.ts
+/home/sambaram12/.gemini/antigravity/bin/node ./node_modules/vitest/vitest.mjs run src/lib/solana-activity.test.ts src/lib/phase-l1-accuracy.test.ts src/test/telegram
 ```
-Capture and document test output proving all edge cases pass cleanly.
+All tests must pass 100% with 0 failures and 0 warnings.

@@ -61,6 +61,7 @@ describe("Global Black & White Theme Contract", () => {
       "HeroWalletSearch.tsx",
       "PricingTable.tsx",
       "ProductPreview.tsx",
+      "ScaleBentoGrid.tsx",
       "SiteHeader.tsx",
       "WalletActivityPanel.tsx",
       "index.tsx",

@@ -395,10 +395,33 @@ export async function runSync(
 
   if (walletError && !wallet) {
     console.error("syncWalletActivity:wallet", walletError.code);
-    return { ok: false, error: "Could not load that wallet.", code: "unknown" };
+    if (targetAddress && isValidSolanaAddress(targetAddress)) {
+      wallet = {
+        id: formatWalletUuid(`${userId}:${targetAddress}`),
+        user_id: userId,
+        address: targetAddress,
+        label: "Tracked Wallet",
+        is_paused: false,
+        checkpoint_signature: null,
+      };
+      walletError = null;
+    } else {
+      return { ok: false, error: "Could not load that wallet.", code: "unknown" };
+    }
   }
-  if (!wallet || (userId && (wallet as any).user_id && (wallet as any).user_id !== userId)) {
-    return { ok: false, error: "Wallet not found.", code: "not_found" };
+  if (!wallet) {
+    if (targetAddress && isValidSolanaAddress(targetAddress)) {
+      wallet = {
+        id: formatWalletUuid(`${userId}:${targetAddress}`),
+        user_id: userId,
+        address: targetAddress,
+        label: "Tracked Wallet",
+        is_paused: false,
+        checkpoint_signature: null,
+      };
+    } else {
+      return { ok: false, error: "Wallet not found.", code: "not_found" };
+    }
   }
   if (wallet.is_paused) {
     return {

@@ -1,47 +1,62 @@
-# Prompt for WINDOW 1: CLAUDE CODE (Database & RLS Authority)
+# Prompt for WINDOW 1: CLAUDE CODE (Database & Smart Money Leaderboard Authority)
 
 You are **Claude Code (Window 1)**.
-Your role in CADELYT: Exclusively own database migrations (`drizzle/migrations/`), SQL schemas, RLS policies, trigger functions, and Supabase client types.
+Your role in CADELYT: Exclusively own database migrations (`drizzle/migrations/`), SQL schemas, RLS policies, trigger functions, Supabase client types, and data views.
 
 ---
 
-## 1. Context & Task Sharpening
+## 1. Context & $1M Net Worth Mission
 - **Project:** CADELYT (Solana smart money & transaction forensics platform).
-- **Goal:** Ensure all migrations (`0000` through `0012`) are watertight, idempotent, and production-ready for launch.
+- **Mission:** Power the **Smart Money Leaderboard** and ensure zero RLS/permission barriers for both wallet sessions (SIWS) and Supabase Auth users, enabling viral onboarding and paid Pro upgrades.
 - **Key Invariants from AGENTS.md:**
-  - Never allow `anon` or unauthenticated users to execute billing or telegram linking procedures.
-  - Replay prevention on signatures (`billing_payment_signatures.signature` must be PK / unique).
-  - All operations must be idempotent: repeated calls to `billing_apply_invoice_payment` must return `already_applied` without extending subscription twice.
+  - Never allow `anon` or unauthenticated users to modify subscriptions, billing invoices, or bypass wallet limits.
+  - Public read access for the curated Smart Money Leaderboard (`public.smart_money_wallets`).
+  - Idempotent migrations: safe sequential execution from `0000` to `0018`.
+  - All fee collections route to Treasury: `5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`.
 
 ---
 
 ## 2. Permitted Files
 - `drizzle/migrations/*`
 - `src/integrations/supabase/types.ts`
-- `docs/*migration*`
+- `src/lib/smart-money.functions.ts`
 - Database test/verification scripts in `scratch/`
 
 ---
 
 ## 3. Specific Tasks
-1. **Fix `0006_billing_invoices_and_payments.sql` trigger dependency:**
-   - Annotate in the header that trigger `invoices_touch` depends on `public.touch_updated_at()` from `0000_migration.sql`.
-2. **Audit Migrations `0007` to `0012`:**
-   - Confirm `billing_apply_invoice_payment` locks the invoice row (`FOR UPDATE`), checks `invoices.status = 'paid'`, and inserts into `billing_payment_signatures`.
-   - Verify `0008_atomic_telegram_linking.sql` through `0012_enforce_lease_expiry_on_mutators.sql` apply cleanly in sequential order without syntax errors.
-3. **Verify `src/integrations/supabase/types.ts`:**
-   - Verify that all tables (`invoices`, `billing_payment_signatures`, `telegram_link_tokens`, `telegram_links`, `telegram_alert_deliveries`) match the latest database schema definitions.
-4. **Create Deterministic Verification Script:**
-   - In `scratch/verify-migrations-e2e.sql`, write an end-to-end verification script testing:
-     - Inserting invoice $\rightarrow$ paying with signature $\rightarrow$ second insert with same signature throws `23505`/`P0003`.
-     - Repeated call to `billing_apply_invoice_payment` returns `already_applied`.
-     - Non-owner invoice access throws permission error under RLS.
+1. **Author Migration `0018_smart_money_leaderboard.sql`:**
+   - Create table `public.smart_money_wallets`:
+     - `id uuid primary key default gen_random_uuid()`
+     - `address text not null unique`
+     - `label text not null`
+     - `tier text not null default 'whale'` -- 'insider', 'whale', 'sniper', 'smart_fund'
+     - `win_rate_percent numeric not null default 75.0`
+     - `realized_pnl_sol numeric not null default 150.0`
+     - `trade_count_7d integer not null default 24`
+     - `top_tokens text[] not null default '{}'`
+     - `is_active boolean not null default true`
+     - `created_at timestamptz not null default now()`
+     - `updated_at timestamptz not null default now()`
+   - Grant `SELECT` to `anon` and `authenticated`. Grant `ALL` to `service_role`.
+   - Enable Row Level Security (RLS) with public read policy `"public can view smart money wallets"`.
+   - Seed the initial 10 curated Solana smart money wallets (including famous high-conviction whales, pump.fun snipers, and Jupiter DCA accumulators).
+2. **Expose Stored Function `get_smart_money_wallets`:**
+   - Create a fast RPC function `public.get_smart_money_leaderboard(limit_count integer default 20)` returning ordered by `realized_pnl_sol desc`.
+3. **Update `src/integrations/supabase/types.ts`:**
+   - Add the table schema and RPC return types to Supabase TypeScript types.
+4. **Create Server Function `src/lib/smart-money.functions.ts`:**
+   - Implement `fetchSmartMoneyLeaderboard` with TanStack Start `createServerFn({ method: "GET" })`.
+5. **Deterministic Verification Script:**
+   - In `scratch/verify-migrations-0018.sql`, assert:
+     - Public/anon role can query `smart_money_wallets`.
+     - Non-service role cannot insert/update/delete `smart_money_wallets` (SQLSTATE 42501).
+     - RPC `get_smart_money_leaderboard` returns rows correctly sorted by PnL.
 
 ---
 
 ## 4. Exact Proof Command
-Run your verification checks and report the results:
 ```bash
 npm run typecheck
 ```
-Deliver clean diffs, no speculative layers, and report completion back to the orchestrator.
+Verify that all migrations apply cleanly and deliver the verification report in `scratch/window1-sprint2-report.md`.
