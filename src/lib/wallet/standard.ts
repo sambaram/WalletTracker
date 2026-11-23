@@ -142,6 +142,11 @@ function createInjectedWalletAdapter(
         toBytes: () => base58Decode(activeAccount.address) || new Uint8Array(32),
       } : null);
 
+      // Note: Do NOT set `version` property on legacy duckTypeTx!
+      // In Solana wallet adapters and Phantom, `'version' in tx` is the type guard
+      // for VersionedTransaction. An explicit `version: undefined` causes `'version' in tx`
+      // to evaluate to true, which triggers Phantom's versioned transaction validation and throws
+      // "Cannot read properties of undefined (reading 'version')".
       const duckTypeTx = {
         serialize: () => transactionBytes,
         serializeMessage: () => messageBytes,
@@ -154,7 +159,6 @@ function createInjectedWalletAdapter(
         feePayer,
         instructions: [],
         recentBlockhash: "",
-        version: undefined,
       };
 
       // Also augment transactionBytes directly in case wallet inspects byte properties

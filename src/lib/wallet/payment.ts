@@ -190,7 +190,11 @@ export function buildNativeSolTransferTransaction(
   txBytes.set(message, txOffset);
 
   // Attach web3.js duck-type properties and methods so any wallet extension
-  // (Phantom, Solflare, Backpack) expecting a Transaction instance with .serialize() succeeds
+  // (Phantom, Solflare, Backpack) expecting a Transaction instance with .serialize() succeeds.
+  // CRITICAL: Do NOT set `version: undefined` on this object! In Solana wallet adapters and
+  // Phantom, `'version' in tx` is used as the type guard for isVersionedTransaction. Setting
+  // `version: undefined` causes `'version' in tx` to evaluate to true, crashing Phantom with
+  // "Cannot read properties of undefined (reading 'version')".
   const feePayerObj = {
     toBase58: () => fromPubkey,
     toBytes: () => fromBytes,
@@ -202,7 +206,6 @@ export function buildNativeSolTransferTransaction(
     feePayer: feePayerObj,
     instructions: [],
     recentBlockhash,
-    version: undefined,
   });
 
   return txBytes;
