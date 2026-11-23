@@ -165,6 +165,8 @@ function createInjectedWalletAdapter(
         feePayer,
       });
 
+      let specificError: string | null = null;
+
       // 1. Try raw.signAndSendTransaction with duckTypeTx
       if (typeof raw.signAndSendTransaction === "function") {
         try {
@@ -178,7 +180,9 @@ function createInjectedWalletAdapter(
           if (typeof signature === "string" && signature.trim()) {
             return { signature };
           }
-        } catch (firstErr) {
+        } catch (firstErr: unknown) {
+          const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+          if (msg) specificError = msg;
           console.warn(`[${name}] signAndSendTransaction with duckTypeTx failed, trying augmentedBytes:`, firstErr);
           try {
             const res = await raw.signAndSendTransaction(augmentedBytes);
@@ -191,7 +195,9 @@ function createInjectedWalletAdapter(
             if (typeof signature === "string" && signature.trim()) {
               return { signature };
             }
-          } catch (secondErr) {
+          } catch (secondErr: unknown) {
+            const msg2 = secondErr instanceof Error ? secondErr.message : String(secondErr);
+            if (!specificError && msg2) specificError = msg2;
             console.warn(`[${name}] signAndSendTransaction with augmentedBytes failed:`, secondErr);
           }
         }
@@ -216,9 +222,15 @@ function createInjectedWalletAdapter(
           if (typeof signature === "string" && signature.trim()) {
             return { signature };
           }
-        } catch (reqErr) {
+        } catch (reqErr: unknown) {
+          const msgReq = reqErr instanceof Error ? reqErr.message : String(reqErr);
+          if (!specificError && msgReq) specificError = msgReq;
           console.warn(`[${name}] raw.request fallback failed:`, reqErr);
         }
+      }
+
+      if (specificError && !specificError.includes("serialize")) {
+        throw new Error(`${name}: ${specificError}`);
       }
 
       throw new Error(
