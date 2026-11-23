@@ -535,13 +535,27 @@ describe("Window 2 — ref parameter is immutable and URL-safe", () => {
     }
   });
 
-  it("cannot be tricked into 0% fees by truthy non-boolean values", () => {
-    for (const fakePro of ["false", "true", 1, {}, [], "0"]) {
+  it('treats isPro = "true" (string) and every other non-boolean as Free tier', () => {
+    // The prompt's explicit attack: `isPro: "true"` from JSON must never unlock
+    // the 0% tier. Only the literal boolean `true` may.
+    const stringy = new URL(
+      buildTraderExecutionLinks(ADVERSARIAL_MINT, "true" as unknown as boolean).jupiterUrl,
+    );
+    expect(stringy.searchParams.get("ref")).toBe(CADELYT_TREASURY_WALLET);
+    expect([...stringy.searchParams.keys()]).toEqual(["ref"]);
+
+    const fakeProValues: unknown[] = ["true", "false", "1", 0, 1, -1, null, undefined, {}, [], NaN];
+    for (const fakePro of fakeProValues) {
       const url = new URL(
         buildTraderExecutionLinks(ADVERSARIAL_MINT, fakePro as unknown as boolean).jupiterUrl,
       );
       expect(url.searchParams.get("ref")).toBe(CADELYT_TREASURY_WALLET);
+      expect([...url.searchParams.keys()]).toEqual(["ref"]);
     }
+
+    expect(
+      new URL(buildTraderExecutionLinks(ADVERSARIAL_MINT, true).jupiterUrl).searchParams.has("ref"),
+    ).toBe(false);
   });
 
   it("encodes the mint in every outbound link", () => {

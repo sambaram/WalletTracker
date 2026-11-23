@@ -551,4 +551,98 @@ describe("Window 2 — RPC 429 & connection-loss storms", () => {
       expect(cancel).toHaveBeenCalledTimes(1);
     }
   });
+
+  function hangingFetchMock() {
+    return vi.fn(
+      (_url: string, init: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          const abort = () => {
+            const error = new Error("The operation was aborted");
+            error.name = "AbortError";
+            reject(error);
+          };
+          if (init.signal?.aborted) {
+            abort();
+            return;
+          }
+          init.signal?.addEventListener("abort", abort, { once: true });
+        }),
+    );
+  }
+
+  it("survives 100 consecutive RPC timeouts without hanging or leaking", async () => {
+    const limiter = new RpcConcurrencyLimiter(100, 200);
+    const timeoutConfig: RpcConfig = { ...config, timeoutMs: 5 };
+    const fetchMock = hangingFetchMock();
+    const stopTracking = trackUnhandledRejections();
+
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 100 }, () =>
+          callRpcWithRetry(timeoutConfig, "getSlot", [], fetchMock as never, 0, {
+            limiter,
+          }).then(
+            () => ({ ok: true as const }),
+            (error: unknown) => ({ ok: false as const, error }),
+          ),
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(result.error).toBeInstanceOf(SolanaRpcError);
+          expect((result.error as SolanaRpcError).kind).toBe("timeout");
+        }
+      }
+
+      expect(fetchMock).toHaveBeenCalledTimes(100);
+      const metrics = getRpcMetrics();
+      expect(metrics.totalRequests).toBe(100);
+      expect(metrics.activeRequests).toBe(0);
+      expect(metrics.queueDepth).toBe(0);
+      expect(limiter.getActiveCount()).toBe(0);
+      expect(limiter.getQueueDepth()).toBe(0);
+    } finally {
+      expect(stopTracking()).toBe(0);
+    }
+  });
+
+  it("retries timeouts within the bounded budget and then fails closed", async () => {
+    const limiter = new RpcConcurrencyLimiter(20, 40);
+    const timeoutConfig: RpcConfig = { ...config, timeoutMs: 2 };
+    const fetchMock = hangingFetchMock();
+    const stopTracking = trackUnhandledRejections();
+
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          callRpcWithRetry(timeoutConfig, "getTransaction", [], fetchMock as never, 2, {
+            limiter,
+          }).then(
+            () => ({ ok: true as const }),
+            (error: unknown) => ({ ok: false as const, error }),
+          ),
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect((result.error as SolanaRpcError).kind).toBe("timeout");
+        }
+      }
+
+      // 1 initial attempt + 2 retries per call, then the budget is exhausted.
+      expect(fetchMock).toHaveBeenCalledTimes(30);
+      expect(getRpcMetrics().retriesCount).toBe(20);
+      expect(getRpcMetrics().activeRequests).toBe(0);
+      expect(limiter.getActiveCount()).toBe(0);
+      expect(limiter.getQueueDepth()).toBe(0);
+    } finally {
+      expect(stopTracking()).toBe(0);
+    }
+  });
 });

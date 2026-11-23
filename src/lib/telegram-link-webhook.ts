@@ -138,6 +138,45 @@ type CallbackQueryUpdate = {
 };
 
 const BASE58_MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const MAX_SNIPE_SOL = 1000;
+const LAMPORTS_PER_SOL = 1_000_000_000n;
+
+/**
+ * Parses a decimal SOL amount into exact lamports, or null when it must be
+ * refused.
+ *
+ * Fail-closed by construction:
+ * - only unsigned decimal notation is accepted (`1`, `0.5`, `1.500`) — no
+ *   exponent, sign, hex, comma, or unicode digits;
+ * - sub-lamport values (`0.0000000001`, or non-zero precision beyond 9
+ *   decimals) are refused because no Solana transaction can move them;
+ * - zero and amounts above MAX_SNIPE_SOL are refused;
+ * - arithmetic is BigInt, so float rounding can never make a dust value
+ *   payable.
+ *
+ * Mints are validated by base58 *shape* only: token existence cannot be proven
+ * without an RPC lookup, and the bot emits preview links, never a signed
+ * transaction.
+ */
+function parseSnipeSolToLamports(value: string): bigint | null {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(value.trim());
+  if (!match) return null;
+
+  const whole = match[1] ?? "";
+  const fraction = match[2] ?? "";
+  // Precision beyond lamport scale is only acceptable when it is all zeros.
+  if (fraction.length > 9 && !/^0+$/.test(fraction.slice(9))) return null;
+
+  const paddedFraction = `${fraction}000000000`.slice(0, 9);
+  const lamports = BigInt(whole) * LAMPORTS_PER_SOL + BigInt(paddedFraction);
+  if (lamports <= 0n) return null;
+  if (lamports > BigInt(MAX_SNIPE_SOL) * LAMPORTS_PER_SOL) return null;
+  return lamports;
+}
+
+function lamportsToSolAmount(lamports: bigint): number {
+  return Number(lamports) / Number(LAMPORTS_PER_SOL);
+}
 
 /**
  * Parses any incoming Telegram update, handling:
@@ -184,14 +223,14 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
           };
         }
 
-        const amountSol = Number(amountStr);
-        if (Number.isFinite(amountSol) && amountSol > 0) {
+        const amountLamports = parseSnipeSolToLamports(amountStr);
+        if (amountLamports !== null) {
           return {
             kind: "callback_snipe",
             id: queryId,
             chatId,
             tokenMint: mint,
-            amountSol,
+            amountSol: lamportsToSolAmount(amountLamports),
           };
         }
       }
@@ -231,15 +270,18 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
       }
 
       // Check for /snipe <mint> <amount>
-      const snipeMatch = /^\/snipe(?:@\w+)?(?:\s+([1-9A-HJ-NP-Za-km-z]{32,44}))(?:\s+([0-9]+(?:\.[0-9]+)?))\s*$/.exec(text);
+      const snipeMatch =
+        /^\/snipe(?:@\w+)?(?:\s+([1-9A-HJ-NP-Za-km-z]{32,44}))(?:\s+([0-9]+(?:\.[0-9]+)?))\s*$/.exec(
+          text,
+        );
       if (snipeMatch && snipeMatch[1] && snipeMatch[2]) {
-        const parsedAmount = Number(snipeMatch[2]);
-        if (Number.isFinite(parsedAmount) && parsedAmount > 0 && parsedAmount <= 1000) {
+        const amountLamports = parseSnipeSolToLamports(snipeMatch[2]);
+        if (amountLamports !== null) {
           return {
             kind: "snipe_command",
             chatId,
             tokenMint: snipeMatch[1],
-            amountSol: parsedAmount,
+            amountSol: lamportsToSolAmount(amountLamports),
           };
         }
       }

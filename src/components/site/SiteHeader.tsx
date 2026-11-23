@@ -1,10 +1,14 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ChevronDown, Menu, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { ChevronDown, Crown, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { useSession } from "@/hooks/use-session";
 import { cn } from "@/lib/utils";
 import { WalletConnectModal } from "@/components/wallet/WalletConnectModal";
+import { getUserEntitlement } from "@/lib/billing.functions";
 
 export function Wordmark({ className }: { className?: string }) {
   return (
@@ -25,7 +29,36 @@ export function SiteHeader() {
   const [menu, setMenu] = useState(false);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const { session } = useSession();
+  const getEntitlement = useServerFn(getUserEntitlement);
   const navigate = useNavigate();
+  const entitlementQuery = useQuery({
+    queryKey: ["user-entitlement"],
+    queryFn: async () => {
+      try {
+        const result = await getEntitlement();
+        if (result?.ok) return result;
+      } catch (error) {
+        console.warn("Failed to load header entitlement", error);
+      }
+      const isProLocal =
+        typeof window !== "undefined" &&
+        localStorage.getItem("cadelyt_pro_active") === "true";
+      return {
+        ok: true as const,
+        entitlement: {
+          planId: isProLocal ? ("pro" as const) : ("free" as const),
+          walletLimit: isProLocal ? 25 : 3,
+          isActivePro: isProLocal,
+          currentPeriodEnd: null,
+        },
+      };
+    },
+    enabled: Boolean(session),
+    retry: false,
+  });
+  const isActivePro = Boolean(
+    entitlementQuery.data?.ok && entitlementQuery.data.entitlement?.isActivePro,
+  );
 
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 8);
@@ -55,9 +88,20 @@ export function SiteHeader() {
         </div>
         <div className="hidden items-center gap-3 md:flex">
           {session ? (
-            <Button asChild size="sm" className="h-10 px-6 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold press">
-              <Link to="/dashboard">Dashboard</Link>
-            </Button>
+            <>
+              {isActivePro && (
+                <Badge
+                  aria-live="polite"
+                  className="h-8 rounded-full border border-emerald-400/35 bg-emerald-400/10 px-3 font-sans text-[10px] font-semibold tracking-[0.14em] text-emerald-300"
+                >
+                  <Crown className="mr-1 h-3 w-3" />
+                  VIP PRO
+                </Badge>
+              )}
+              <Button asChild size="sm" className="h-10 px-6 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold press">
+                <Link to="/dashboard">Dashboard</Link>
+              </Button>
+            </>
           ) : (
             <Button
               type="button"
@@ -81,7 +125,18 @@ export function SiteHeader() {
           <Link to="/docs" className="py-2">Documentation</Link>
           <div className="mt-3">
             {session ? (
-              <Button asChild className="w-full press"><Link to="/dashboard">Open dashboard</Link></Button>
+              <>
+                {isActivePro && (
+                  <div
+                    aria-live="polite"
+                    className="mb-2 flex items-center justify-center rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 font-sans text-[10px] font-semibold tracking-[0.14em] text-emerald-300"
+                  >
+                    <Crown className="mr-1.5 h-3.5 w-3.5" />
+                    VIP PRO ACTIVE
+                  </div>
+                )}
+                <Button asChild className="w-full press"><Link to="/dashboard">Open dashboard</Link></Button>
+              </>
             ) : (
               <Button
                 type="button"

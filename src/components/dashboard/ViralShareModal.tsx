@@ -74,7 +74,7 @@ function formatPercent(value: number): string {
 }
 
 export function buildXIntentUrl(text: string, referralCode: string): string {
-  const referralUrl = `https://cadelyt.com?ref=${encodeURIComponent(referralCode)}`;
+  const referralUrl = `https://cadelyt.com?start=ref_${encodeURIComponent(referralCode)}`;
   return `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(referralUrl)}`;
 }
 
@@ -129,7 +129,7 @@ function createShareCard(
   ctx.fillStyle = "#34d399";
   ctx.font = '600 16px "Arial", sans-serif';
   ctx.textAlign = "center";
-  ctx.fillText("WHALE VERIFIED", 1377, 96);
+  ctx.fillText("WHALE TRACKER", 1377, 96);
   ctx.textAlign = "left";
 
   ctx.fillStyle = "rgba(255,255,255,0.5)";
@@ -196,8 +196,8 @@ export function ViralShareModal({
   const shareData = data;
   const pnlPercent = data.pnlPercent ?? DEFAULT_PNL_PERCENT;
   const referral = referralCode?.trim() || localReferral;
-  const referralUrl = `https://cadelyt.com?ref=${encodeURIComponent(referral)}`;
-  const shareText = `I'm copying ${data.walletLabel} on CADELYT: ${formatPercent(pnlPercent)} PnL and ${formatSol(data.pnlSol)} tracked. Join the smart money loop.`;
+  const referralUrl = `https://cadelyt.com?start=ref_${encodeURIComponent(referral)}`;
+  const shareText = `I'm copying ${data.walletLabel} on CADELYT: ${formatPercent(pnlPercent)} PnL and ${formatSol(data.pnlSol)} tracked. Join the smart money loop and earn 35% lifetime referral commissions.`;
   const xIntentUrl = buildXIntentUrl(shareText, referral);
 
   async function copyText(value: string, message: string) {
@@ -260,7 +260,7 @@ export function ViralShareModal({
               </div>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#34d399]/35 bg-[#34d399]/10 px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-[#34d399]">
                 <Waves className="h-3 w-3" />
-                Whale verified
+                Whale Tracker
               </span>
             </div>
 
@@ -315,7 +315,7 @@ export function ViralShareModal({
                 rel="noopener noreferrer"
               >
                 <Share2 className="h-4 w-4" />
-                Post PnL on X
+                Share on X
               </a>
             </Button>
             <Button

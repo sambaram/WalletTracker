@@ -47,8 +47,12 @@ describe("Window 2 — Telegram /snipe command input stress", () => {
   const malformedAmounts = [
     "0",
     "-5",
+    "-100",
     "1000000",
+    "999999999",
     "1000.0001",
+    "0.0000000001",
+    "1.5000000001",
     "NaN",
     "Infinity",
     "-Infinity",
@@ -82,6 +86,8 @@ describe("Window 2 — Telegram /snipe command input stress", () => {
       // 1 lamport: the smallest representable SOL amount. It stays a preview
       // link only; the webhook never builds or signs a transaction.
       ["0.000000001", 1e-9],
+      // Trailing zeros beyond lamport scale are numerically exact.
+      ["1.5000000000", 1.5],
     ];
 
     for (const [amount, expected] of cases) {
@@ -126,6 +132,22 @@ describe("Window 2 — Telegram /snipe command input stress", () => {
       expect(parsed.kind).toBe("ignored");
     }
   });
+
+  it("gives a fake but shape-valid Base58 mint nothing beyond a preview link", () => {
+    // Base58 shape (32–44 chars) is the only check possible without an RPC
+    // mint-existence lookup. A syntactically valid nonexistent mint must not
+    // unlock anything: this flow only builds a preview URL, never a transaction.
+    const fakeMint = "1".repeat(32);
+    expect(parseTelegramActionUpdate(messageUpdate(`/snipe ${fakeMint} 1`))).toMatchObject({
+      kind: "snipe_command",
+      tokenMint: fakeMint,
+      amountSol: 1,
+    });
+
+    for (const badShape of ["1".repeat(31), "1".repeat(45), "0".repeat(32), "I".repeat(32)]) {
+      expect(parseTelegramActionUpdate(messageUpdate(`/snipe ${badShape} 1`)).kind).toBe("ignored");
+    }
+  });
 });
 
 describe("Window 2 — Telegram inline-keyboard callback stress", () => {
@@ -149,7 +171,20 @@ describe("Window 2 — Telegram inline-keyboard callback stress", () => {
   });
 
   it("fails closed on malformed callback amounts", () => {
-    for (const amount of ["", "0", "-5", "NaN", "Infinity", "abc", "1e999", "1.5.5"]) {
+    for (const amount of [
+      "",
+      "0",
+      "-5",
+      "-100",
+      "999999999",
+      "0.0000000001",
+      "NaN",
+      "Infinity",
+      "abc",
+      "1e999",
+      "1.5.5",
+      "0x10",
+    ]) {
       const parsed = parseTelegramActionUpdate(callbackUpdate(`snipe:${MINT}:${amount}`));
       expect(parsed.kind).toBe("ignored");
     }
@@ -236,8 +271,11 @@ describe("Window 2 — Drawer custom snipe amount stress", () => {
 
     const junkValues = [
       "-5",
+      "-100",
       "0",
+      "0.0000000001",
       "1000000",
+      "999999999",
       "1000.0001",
       "NaN",
       "Infinity",
@@ -267,7 +305,11 @@ describe("Window 2 — Drawer custom snipe amount stress", () => {
       ["0.01", true],
       ["1000", true],
       ["0.009", false],
+      ["0.0000000001", false],
+      ["0.000000001", false],
+      ["999999999", false],
       ["1000.0001", false],
+      ["-100", false],
       ["0", false],
       ["-5", false],
     ];

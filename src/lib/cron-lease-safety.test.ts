@@ -3,6 +3,7 @@ import {
   CRON_SYNC_LEASE_KEY,
   CRON_SYNC_LEASE_TTL_SECONDS,
   CRON_SYNC_ADVISORY_LOCK_KEY,
+  acquireRunLease,
 } from "./cron-endpoint.server";
 
 /**
@@ -85,7 +86,10 @@ describe("Cron single-flight lease safety", () => {
       expect(((await res.json()) as { code: string }).code).toBe("run_in_progress");
       // Exactly one RPC call (the acquire). No release, because we never held it.
       expect(admin.rpc).toHaveBeenCalledTimes(1);
-      const call = admin.rpc.mock.calls[0] as [string, { p_lease_key: string; p_owner_token: string; p_ttl_seconds: number }];
+      const call = admin.rpc.mock.calls[0] as [
+        string,
+        { p_lease_key: string; p_owner_token: string; p_ttl_seconds: number },
+      ];
       expect(call[0]).toBe("acquire_cron_lease");
       expect(call[1].p_lease_key).toBe(CRON_SYNC_LEASE_KEY);
       expect(call[1].p_ttl_seconds).toBe(CRON_SYNC_LEASE_TTL_SECONDS);
@@ -343,9 +347,30 @@ describe("Cron single-flight lease safety", () => {
       const mockDb = {
         getActiveTrackedWallets: async () => ({
           wallets: [
-            { id: "w-1", user_id: "u-1", address: "addr1", label: null, is_paused: false, checkpoint_signature: null },
-            { id: "w-2", user_id: "u-1", address: "addr2", label: null, is_paused: false, checkpoint_signature: null },
-            { id: "w-3", user_id: "u-1", address: "addr3", label: null, is_paused: false, checkpoint_signature: null },
+            {
+              id: "w-1",
+              user_id: "u-1",
+              address: "addr1",
+              label: null,
+              is_paused: false,
+              checkpoint_signature: null,
+            },
+            {
+              id: "w-2",
+              user_id: "u-1",
+              address: "addr2",
+              label: null,
+              is_paused: false,
+              checkpoint_signature: null,
+            },
+            {
+              id: "w-3",
+              user_id: "u-1",
+              address: "addr3",
+              label: null,
+              is_paused: false,
+              checkpoint_signature: null,
+            },
           ],
           error: null,
         }),
@@ -380,7 +405,11 @@ describe("Cron single-flight lease safety", () => {
       };
 
       const mockSyncServices = {
-        readRpcConfig: () => ({ url: "https://mock.solana.rpc", host: "mock.solana.rpc", timeoutMs: 5000 }),
+        readRpcConfig: () => ({
+          url: "https://mock.solana.rpc",
+          host: "mock.solana.rpc",
+          timeoutMs: 5000,
+        }),
         getSignaturesForAddress: async () => {
           walletsProcessed++;
           // Simulate lease loss while processing first wallet
@@ -436,6 +465,117 @@ describe("Cron single-flight lease safety", () => {
         p_owner_token: currentActiveToken,
       });
       expect(activeRelease.data).toBe(true);
+    });
+  });
+
+  describe("Concurrent Vercel serverless workers (single-flight, no deadlock)", () => {
+    type LeaseRow = { lockedUntil: number; owner: string };
+
+    /**
+     * In-memory model of migration 0015: a single atomic upsert (`acquire`),
+     * owner-gated expiry (`release`), and owner+unexpired renewal (`renew`).
+     * Each RPC yields once so every concurrent caller is in flight before the
+     * atomic check, mirroring separate PostgREST connections.
+     */
+    function createAtomicLeaseStore() {
+      let row: LeaseRow | null = null;
+
+      return {
+        current: () => row,
+        expire: () => {
+          if (row) row = { ...row, lockedUntil: Date.now() - 1 };
+        },
+        async rpc(fn: string, args: Record<string, unknown>) {
+          await Promise.resolve();
+          const now = Date.now();
+          const owner = String(args["p_owner_token"] ?? "");
+          const ttlMs = Number(args["p_ttl_seconds"] ?? 120) * 1000;
+
+          if (fn === "acquire_cron_lease") {
+            if (row === null || row.lockedUntil < now || row.owner === owner) {
+              row = { lockedUntil: now + ttlMs, owner };
+              return { data: true, error: null };
+            }
+            return { data: false, error: null };
+          }
+          if (fn === "renew_cron_lease") {
+            if (row && row.owner === owner && row.lockedUntil >= now) {
+              row = { lockedUntil: now + ttlMs, owner };
+              return { data: true, error: null };
+            }
+            return { data: false, error: null };
+          }
+          if (fn === "release_cron_lease") {
+            if (row && row.owner === owner) {
+              // SQL sets locked_until = now(); the next transaction's now() is
+              // strictly later. Millisecond clocks can collide, so step the
+              // fake one tick back to model sub-millisecond DB timestamps.
+              row = { lockedUntil: now - 1, owner };
+              return { data: true, error: null };
+            }
+            return { data: false, error: null };
+          }
+          throw new Error(`Unexpected RPC: ${fn}`);
+        },
+      };
+    }
+
+    it("exactly one of ten simultaneous workers acquires; the other nine are contended and none deadlocks", async () => {
+      const store = createAtomicLeaseStore();
+      const admin = {
+        rpc: vi.fn((fn: string, args: Record<string, unknown>) => store.rpc(fn, args)),
+      };
+
+      const results = await Promise.all(Array.from({ length: 10 }, () => acquireRunLease(admin)));
+
+      expect(results.filter((r) => r.kind === "acquired")).toHaveLength(1);
+      expect(results.filter((r) => r.kind === "contended")).toHaveLength(9);
+      expect(results.filter((r) => r.kind === "unavailable")).toHaveLength(0);
+
+      // Every loser made exactly ONE call (the acquire) and stopped: no retry
+      // loop, no release attempt, no writes. This is the contention the HTTP
+      // handler maps to 409 (`run_in_progress`).
+      expect(admin.rpc.mock.calls.map((c) => c[0])).toEqual(
+        Array.from({ length: 10 }, () => "acquire_cron_lease"),
+      );
+
+      const winner = results.find((r) => r.kind === "acquired");
+      if (winner?.kind !== "acquired") throw new Error("expected exactly one acquired lease");
+      expect(store.current()?.owner).toBe(winner.ownerToken);
+      expect(store.current()?.lockedUntil).toBeGreaterThan(Date.now());
+
+      await winner.release();
+      expect(store.current()?.lockedUntil).toBeLessThanOrEqual(Date.now());
+
+      // A released lease is immediately re-acquirable: no stall across runs.
+      const next = await acquireRunLease(admin);
+      expect(next.kind).toBe("acquired");
+      if (next.kind === "acquired") await next.release();
+    });
+
+    it("a crashed worker's expired lease is taken over; its stale release cannot clear the new owner", async () => {
+      const store = createAtomicLeaseStore();
+      const admin = {
+        rpc: vi.fn((fn: string, args: Record<string, unknown>) => store.rpc(fn, args)),
+      };
+
+      const crashed = await acquireRunLease(admin);
+      if (crashed.kind !== "acquired") throw new Error("expected first worker to acquire");
+
+      // The worker died without releasing; its TTL elapsed.
+      store.expire();
+
+      const next = await acquireRunLease(admin);
+      expect(next.kind).toBe("acquired");
+      if (next.kind !== "acquired") throw new Error("expected takeover");
+
+      // Late cleanup from the stale worker must not erase the new lease.
+      await crashed.release();
+      expect(store.current()?.owner).toBe(next.ownerToken);
+      expect(store.current()?.lockedUntil).toBeGreaterThan(Date.now());
+
+      await next.release();
+      expect(store.current()?.lockedUntil).toBeLessThanOrEqual(Date.now());
     });
   });
 });
