@@ -104,12 +104,12 @@ describe("BillingStatusCard — Wallet-First & Renewal Flow", () => {
 
     renderCard();
 
-    // Click to generate invoice
-    const btn = await screen.findByRole("button", { name: /Get Pro Pilot Invoice/i });
+    // Click to generate invoice with QR/manual flow
+    const btn = await screen.findByRole("button", { name: /Pay from another wallet \/ QR/i });
     fireEvent.click(btn);
 
     await waitFor(() => {
-      expect(screen.getByText(/1-Click Pay 0.05 SOL with Connected Wallet/i)).toBeInTheDocument();
+      expect(screen.getByText(/1-Click Pay 0.050 SOL with Connected Wallet/i)).toBeInTheDocument();
       expect(screen.getByText(/or submit signature manually/i)).toBeInTheDocument();
       expect(screen.getByLabelText(/Paste Transaction Signature:/i)).toBeInTheDocument();
     });

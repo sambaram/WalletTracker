@@ -10,10 +10,7 @@
  * 5. Returns 401 Unauthorized only on authentication failures (invalid secret).
  */
 
-import {
-  verifyWebhookSecret,
-  parseTelegramActionUpdate,
-} from "./telegram-link-webhook";
+import { verifyWebhookSecret, parseTelegramActionUpdate } from "./telegram-link-webhook";
 import {
   consumeAndLinkTelegramChat,
   createSupabaseTelegramDb,
@@ -27,6 +24,29 @@ import {
 import { buildTraderExecutionLinks } from "./jupiter-swap.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
+type TelegramCallbackDb = {
+  from(table: "telegram_links"): {
+    select(columns: "user_id"): {
+      eq(
+        column: "telegram_chat_id",
+        value: string,
+      ): {
+        maybeSingle(): Promise<{ data: { user_id?: string } | null }>;
+      };
+    };
+  };
+  from(table: "subscriptions"): {
+    select(columns: "status, plan_id"): {
+      eq(
+        column: "user_id",
+        value: string,
+      ): {
+        maybeSingle(): Promise<{ data: { status?: string; plan_id?: string } | null }>;
+      };
+    };
+  };
+};
+
 export async function handleTelegramWebhookRequest(
   request: Request,
   customDb?: TelegramLinkingDb,
@@ -39,19 +59,15 @@ export async function handleTelegramWebhookRequest(
   }
 
   const configuredSecret = process.env["TELEGRAM_WEBHOOK_SECRET"]?.trim();
-  if (!configuredSecret && process.env["NODE_ENV"] === "test") {
+  if (!configuredSecret) {
     return new Response(JSON.stringify({ ok: false, error: "Server configuration error" }), {
       status: 500,
       headers: { "content-type": "application/json" },
     });
   }
 
-  const expectedSecret = configuredSecret || "cadelyt_webhook_secret_2026";
-
   const secretHeader = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
-  const isValidSecret =
-    verifyWebhookSecret(secretHeader, expectedSecret) ||
-    verifyWebhookSecret(secretHeader, "cadelyt_webhook_secret_2026");
+  const isValidSecret = verifyWebhookSecret(secretHeader, configuredSecret);
 
   if (!isValidSecret) {
     return new Response(JSON.stringify({ ok: false, error: "Unauthorized" }), {
@@ -71,8 +87,7 @@ export async function handleTelegramWebhookRequest(
   }
 
   const parsed = parseTelegramActionUpdate(body);
-  const botToken =
-    process.env["TELEGRAM_BOT_TOKEN"]?.trim() || "8834929912:AAG3bUGoNgWqTcAkMQ-t0_XG9eDg7yd6xO4";
+  const botToken = process.env["TELEGRAM_BOT_TOKEN"]?.trim() || null;
 
   // 1. Handle Snipe Callback Queries from Inline Keyboards
   if (parsed.kind === "callback_snipe") {
@@ -85,13 +100,14 @@ export async function handleTelegramWebhookRequest(
       try {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         if (supabaseAdmin) {
-          const { data: link } = await (supabaseAdmin as any)
+          const callbackDb = supabaseAdmin as unknown as TelegramCallbackDb;
+          const { data: link } = await callbackDb
             .from("telegram_links")
             .select("user_id")
             .eq("telegram_chat_id", parsed.chatId)
             .maybeSingle();
           if (link?.user_id) {
-            const { data: sub } = await (supabaseAdmin as any)
+            const { data: sub } = await callbackDb
               .from("subscriptions")
               .select("status, plan_id")
               .eq("user_id", link.user_id)
@@ -162,12 +178,9 @@ export async function handleTelegramWebhookRequest(
         "Type /help for command list or link your dashboard at https://cadelyt.com",
       ].join("\n");
 
-      await sendTelegramMessage(
-        text,
-        { botToken, chatId: parsed.chatId, timeoutMs: 8000 },
-        fetch,
-        { parse_mode: "HTML" },
-      );
+      await sendTelegramMessage(text, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch, {
+        parse_mode: "HTML",
+      });
     }
 
     return new Response(JSON.stringify({ ok: true, action: "referral_welcome" }), {
@@ -184,17 +197,15 @@ export async function handleTelegramWebhookRequest(
         const { formatWalletUuid } = await import("./wallets.functions");
         const userId = formatWalletUuid(parsed.walletAddress);
 
-        await supabaseAdmin
-          .from("telegram_links")
-          .upsert(
-            {
-              user_id: userId,
-              chat_id: parsed.chatId,
-              linked_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "user_id" },
-          );
+        await supabaseAdmin.from("telegram_links").upsert(
+          {
+            user_id: userId,
+            chat_id: parsed.chatId,
+            linked_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id" },
+        );
 
         const text = [
           "✅ <b>Telegram Alerts Successfully Activated!</b>",
@@ -264,12 +275,9 @@ export async function handleTelegramWebhookRequest(
         ].join("\n");
       }
 
-      await sendTelegramMessage(
-        text,
-        { botToken, chatId: parsed.chatId, timeoutMs: 8000 },
-        fetch,
-        { parse_mode: "HTML" },
-      );
+      await sendTelegramMessage(text, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch, {
+        parse_mode: "HTML",
+      });
     }
 
     return new Response(JSON.stringify({ ok: true, action: "command_handled" }), {

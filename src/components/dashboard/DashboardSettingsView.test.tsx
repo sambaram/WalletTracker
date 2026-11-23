@@ -6,7 +6,7 @@ import { DashboardSettingsView } from "./DashboardSettingsView";
 import * as telegramSettingsFns from "@/lib/telegram-settings.functions";
 
 vi.mock("@tanstack/react-start", () => ({
-  useServerFn: (fn: any) => fn,
+  useServerFn: (fn: unknown) => fn,
 }));
 
 vi.mock("@/lib/telegram-settings.functions", () => ({
@@ -24,11 +24,7 @@ function renderWithClient(ui: React.ReactElement) {
       },
     },
   });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      {ui}
-    </QueryClientProvider>
-  );
+  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
 }
 
 describe("DashboardSettingsView", () => {
@@ -92,7 +88,7 @@ describe("DashboardSettingsView", () => {
 
     renderWithClient(<DashboardSettingsView {...defaultProps} />);
 
-    expect(await screen.findByText("Connect Telegram Bot")).toBeInTheDocument();
+    expect(await screen.findByText("Connect Telegram")).toBeInTheDocument();
   });
 
   it("renders active link status with chat ID and test alert button when linked", async () => {
@@ -116,7 +112,7 @@ describe("DashboardSettingsView", () => {
     expect(await screen.findByText("***9876")).toBeInTheDocument();
     expect(screen.getByText("@CadelytBot")).toBeInTheDocument();
     expect(screen.getByText("Send Test Alert")).toBeInTheDocument();
-    expect(screen.getByText("Disconnect Bot")).toBeInTheDocument();
+    expect(screen.getByText("Disconnect")).toBeInTheDocument();
     expect(screen.getByText("DELIVERED")).toBeInTheDocument();
   });
 });

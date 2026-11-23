@@ -134,8 +134,8 @@ export function PricingTable() {
   );
   const planStatusLoading = sessionLoading || (Boolean(session) && entitlementQuery.isLoading);
 
-  function focusBillingCheckout(event: React.MouseEvent<HTMLAnchorElement>) {
-    event.preventDefault();
+  function focusBillingCheckout(event?: React.MouseEvent<HTMLAnchorElement>) {
+    event?.preventDefault();
     const card = document.getElementById("billing-checkout");
     if (!card) {
       window.location.assign("/dashboard#billing-checkout");
@@ -149,7 +149,7 @@ export function PricingTable() {
   function handleStartPlan(planId: string) {
     if (planId === "pro") {
       if (session) {
-        window.location.assign("/dashboard#billing-checkout");
+        focusBillingCheckout();
       } else {
         setTargetRedirect("/dashboard#billing-checkout");
         setWalletModalOpen(true);
@@ -233,7 +233,7 @@ export function PricingTable() {
                     variant="default"
                     className="w-full h-12 rounded-full bg-white text-black hover:bg-zinc-200 font-semibold shadow-md press cursor-pointer"
                   >
-                    Upgrade to Pro Pilot
+                    Upgrade to Pro Pilot ($49 USD)
                   </Button>
                 ) : (
                   <Button

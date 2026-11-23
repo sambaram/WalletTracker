@@ -204,11 +204,17 @@ export const SPL_TOKEN_ERRORS: Record<number, { name: string; message: string }>
   8: { name: "InvalidNumberOfRequiredSigners", message: "Invalid number of required signers" },
   9: { name: "UninitializedState", message: "State is uninitialized" },
   10: { name: "NativeNotSupported", message: "Instruction does not support native tokens" },
-  11: { name: "NonNativeHasBalance", message: "Non-native account can only be closed if its balance is zero" },
+  11: {
+    name: "NonNativeHasBalance",
+    message: "Non-native account can only be closed if its balance is zero",
+  },
   12: { name: "InvalidInstruction", message: "Invalid instruction" },
   13: { name: "InvalidState", message: "State is invalid for requested operation" },
   14: { name: "Overflow", message: "Operation overflowed" },
-  15: { name: "AuthorityTypeNotSupported", message: "Account does not support specified authority type" },
+  15: {
+    name: "AuthorityTypeNotSupported",
+    message: "Account does not support specified authority type",
+  },
   16: { name: "MintCannotFreeze", message: "This token mint cannot freeze accounts" },
   17: { name: "AccountFrozen", message: "Account is frozen" },
   18: { name: "MintDecimalsMismatch", message: "Decimals different from the Mint" },
@@ -452,6 +458,14 @@ export function computeTokenDeltasDetailed(
 
     const existing = mintMap.get(mint);
     if (existing) {
+      // A mint's decimals are immutable on-chain. If two token accounts report
+      // contradictory decimals for the same mint, the response is internally
+      // inconsistent; summing their raw units would mix scales, so refuse the
+      // conflicting account and downgrade the snapshot to "partial".
+      if (existing.decimals !== decimals) {
+        partial = true;
+        continue;
+      }
       existing.netRaw += deltaRaw;
     } else {
       mintMap.set(mint, {
@@ -519,7 +533,10 @@ function findInstructionProgramId(
   }
 
   // Compiled instruction
-  if ("programIdIndex" in ix && typeof (ix as { programIdIndex: unknown }).programIdIndex === "number") {
+  if (
+    "programIdIndex" in ix &&
+    typeof (ix as { programIdIndex: unknown }).programIdIndex === "number"
+  ) {
     const idx = (ix as { programIdIndex: number }).programIdIndex;
     return getAccountKey(tx.transaction.message.accountKeys, idx);
   }
@@ -546,7 +563,8 @@ export function decodeFailureIntelligence(
   ) {
     const [rawIdx, detail] = (metaErr as { InstructionError: [unknown, unknown] }).InstructionError;
     const instructionIndex = typeof rawIdx === "number" && Number.isInteger(rawIdx) ? rawIdx : null;
-    const programId = instructionIndex !== null ? findInstructionProgramId(tx, instructionIndex) : null;
+    const programId =
+      instructionIndex !== null ? findInstructionProgramId(tx, instructionIndex) : null;
 
     let errorCode: number | string | null = null;
     let customCode: number | null = null;
@@ -584,10 +602,7 @@ export function decodeFailureIntelligence(
 
       // SPL Token
       const splEntry = SPL_TOKEN_ERRORS[customCode];
-      if (
-        (programId === TOKEN_PROGRAM_ID || programId === TOKEN_2022_PROGRAM_ID) &&
-        splEntry
-      ) {
+      if ((programId === TOKEN_PROGRAM_ID || programId === TOKEN_2022_PROGRAM_ID) && splEntry) {
         return {
           raw_error: metaErr,
           instruction_index: instructionIndex,
@@ -637,7 +652,7 @@ export function decodeFailureIntelligence(
   const topCode =
     typeof metaErr === "string"
       ? metaErr
-      : Object.keys(metaErr as object)[0] ?? JSON.stringify(metaErr);
+      : (Object.keys(metaErr as object)[0] ?? JSON.stringify(metaErr));
 
   return {
     raw_error: metaErr,
@@ -645,7 +660,10 @@ export function decodeFailureIntelligence(
     program_id: null,
     error_code: topCode,
     error_name: topCode,
-    message: typeof metaErr === "string" ? `Transaction failed: ${metaErr}` : `Transaction failed: ${topCode}`,
+    message:
+      typeof metaErr === "string"
+        ? `Transaction failed: ${metaErr}`
+        : `Transaction failed: ${topCode}`,
   };
 }
 
@@ -653,23 +671,29 @@ export function decodeFailureIntelligence(
 // MEV Tip Registry & Detection
 // ---------------------------------------------------------------------------
 
-export function detectMevTip(
-  tx: RawTransaction | null,
-  status: ActivityStatus,
-): MevTip | null {
+export function detectMevTip(tx: RawTransaction | null, status: ActivityStatus): MevTip | null {
   if (!tx?.transaction?.message) return null;
 
   const accountKeys = tx.transaction.message.accountKeys;
   const tipStatus: MevTipStatus = status === "failed" ? "ATTEMPTED_REVERTED" : "COMMITTED";
 
-  function checkInstruction(ix: unknown): { provider: MevProvider; recipient: string; amount: number } | null {
+  function checkInstruction(
+    ix: unknown,
+  ): { provider: MevProvider; recipient: string; amount: number } | null {
     if (!ix || typeof ix !== "object") return null;
 
     // Parsed instruction
     if ("parsed" in ix) {
-      const parsedIx = ix as { program?: string; programId?: string; parsed?: { type?: string; info?: Record<string, unknown> } };
+      const parsedIx = ix as {
+        program?: string;
+        programId?: string;
+        parsed?: { type?: string; info?: Record<string, unknown> };
+      };
       const isSystem = parsedIx.program === "system" || parsedIx.programId === SYSTEM_PROGRAM_ID;
-      if (isSystem && (parsedIx.parsed?.type === "transfer" || parsedIx.parsed?.type === "transferWithSeed")) {
+      if (
+        isSystem &&
+        (parsedIx.parsed?.type === "transfer" || parsedIx.parsed?.type === "transferWithSeed")
+      ) {
         const dest = parsedIx.parsed.info?.["destination"] as string | undefined;
         const lamports = Number(parsedIx.parsed.info?.["lamports"]);
         if (dest && Number.isFinite(lamports) && lamports > 0) {
@@ -687,7 +711,11 @@ export function detectMevTip(
     if ("programIdIndex" in ix && "accounts" in ix) {
       const compiled = ix as { programIdIndex: number; accounts: number[] };
       const prog = getAccountKey(accountKeys, compiled.programIdIndex);
-      if (prog === SYSTEM_PROGRAM_ID && Array.isArray(compiled.accounts) && compiled.accounts.length >= 2) {
+      if (
+        prog === SYSTEM_PROGRAM_ID &&
+        Array.isArray(compiled.accounts) &&
+        compiled.accounts.length >= 2
+      ) {
         const destIdx = compiled.accounts[1]!;
         const dest = getAccountKey(accountKeys, destIdx);
         if (dest && (JITO_TIP_ACCOUNTS.has(dest) || HELIUS_TIP_ACCOUNTS.has(dest))) {
@@ -824,13 +852,17 @@ export function deriveWalletInvolvement(params: {
       is_signer = Boolean(obj.signer);
       is_writable = Boolean(obj.writable);
     } else {
-      const header = (tx?.transaction?.message as {
-        header?: {
-          numRequiredSignatures?: number;
-          numReadonlySignedAccounts?: number;
-          numReadonlyUnsignedAccounts?: number;
-        };
-      } | undefined)?.header;
+      const header = (
+        tx?.transaction?.message as
+          | {
+              header?: {
+                numRequiredSignatures?: number;
+                numReadonlySignedAccounts?: number;
+                numReadonlyUnsignedAccounts?: number;
+              };
+            }
+          | undefined
+      )?.header;
 
       if (header && typeof header.numRequiredSignatures === "number") {
         const numReq = header.numRequiredSignatures;
@@ -840,9 +872,9 @@ export function deriveWalletInvolvement(params: {
 
         is_signer = walletIndex < numReq;
         if (is_signer) {
-          is_writable = walletIndex < (numReq - roSigned);
+          is_writable = walletIndex < numReq - roSigned;
         } else {
-          is_writable = walletIndex < (total - roUnsigned);
+          is_writable = walletIndex < total - roUnsigned;
         }
       }
     }
@@ -850,10 +882,12 @@ export function deriveWalletInvolvement(params: {
 
   let balanceIndex = walletIndex;
   const metaLoaded = (tx?.meta as Record<string, unknown> | null | undefined)?.["loadedAddresses"];
-  const loaded = (tx?.transaction?.message?.loadedAddresses ?? metaLoaded) as {
-    writable?: string[];
-    readonly?: string[];
-  } | undefined;
+  const loaded = (tx?.transaction?.message?.loadedAddresses ?? metaLoaded) as
+    | {
+        writable?: string[];
+        readonly?: string[];
+      }
+    | undefined;
 
   if (walletIndex === -1 && loaded) {
     const loadedWritable = Array.isArray(loaded.writable) ? loaded.writable : [];
@@ -925,7 +959,13 @@ export function deriveWalletInvolvement(params: {
     involvement = "SIGNER_FEE_PAYER";
   } else if (is_signer) {
     involvement = "SIGNER_NON_PAYER";
-  } else if (!is_signer && !is_fee_payer && !is_writable && !has_sol_balance_change && !has_token_balance_change) {
+  } else if (
+    !is_signer &&
+    !is_fee_payer &&
+    !is_writable &&
+    !has_sol_balance_change &&
+    !has_token_balance_change
+  ) {
     involvement = "OBSERVED_ONLY";
   } else if (is_writable) {
     involvement = "WRITABLE_TARGET";

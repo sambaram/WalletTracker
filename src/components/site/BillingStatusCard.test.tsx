@@ -62,7 +62,7 @@ describe("BillingStatusCard Component", () => {
     expect(screen.getByText("Core activity")).toBeInTheDocument();
     expect(screen.getByText("Daily sync sweep")).toBeInTheDocument();
     expect(screen.queryByText("Real-time dashboard")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Get Pro Pilot Invoice/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Upgrade to Pro Pilot/i })).toBeInTheDocument();
   });
 
   it("2. Renders Active Pro Pilot entitlement state with expiration date", async () => {
@@ -86,7 +86,7 @@ describe("BillingStatusCard Component", () => {
     expect(
       screen.getByText(/5-minute sync cadence, and real-time alert notifications/i),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Generate Extension Invoice/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Extend Pro Pilot/i })).toBeInTheDocument();
   });
 
   it("3. Displays unavailable status when server entitlement fails", async () => {
@@ -125,7 +125,7 @@ describe("BillingStatusCard Component", () => {
 
     renderWithClient(<BillingStatusCard />);
 
-    const invoiceBtn = await screen.findByRole("button", { name: /Get Pro Pilot Invoice/i });
+    const invoiceBtn = await screen.findByRole("button", { name: /Upgrade to Pro Pilot/i });
     fireEvent.click(invoiceBtn);
 
     // Displays amount in SOL computed from lamports (50,000,000 = 0.050 SOL)
@@ -165,7 +165,7 @@ describe("BillingStatusCard Component", () => {
 
     renderWithClient(<BillingStatusCard />);
 
-    const invoiceBtn = await screen.findByRole("button", { name: /Get Pro Pilot Invoice/i });
+    const invoiceBtn = await screen.findByRole("button", { name: /Upgrade to Pro Pilot/i });
     fireEvent.click(invoiceBtn);
 
     const sigInput = await screen.findByPlaceholderText(/Solana transaction signature/i);
@@ -237,7 +237,7 @@ describe("BillingStatusCard Component", () => {
 
     renderWithClient(<BillingStatusCard />);
 
-    const invoiceBtn = await screen.findByRole("button", { name: /Get Pro Pilot Invoice/i });
+    const invoiceBtn = await screen.findByRole("button", { name: /Upgrade to Pro Pilot/i });
     fireEvent.click(invoiceBtn);
 
     expect(await screen.findByText("Expired")).toBeInTheDocument();

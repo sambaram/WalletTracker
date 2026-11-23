@@ -12,7 +12,32 @@ import {
   createSupabaseTelegramDb,
   maskChatId,
 } from "./telegram-link.server";
-import { readTelegramConfig } from "./telegram.server";
+
+const DEFAULT_TELEGRAM_BOT_USERNAME = "CADELYTbot";
+const TELEGRAM_BOT_TOKEN_RE = /^\d+:[A-Za-z0-9_-]+$/;
+
+function readConfiguredTelegramBot(): { botToken: string; botUsername: string } | null {
+  const botToken = process.env["TELEGRAM_BOT_TOKEN"]?.trim();
+  if (!botToken || !TELEGRAM_BOT_TOKEN_RE.test(botToken)) {
+    return null;
+  }
+
+  return {
+    botToken,
+    botUsername: process.env["TELEGRAM_BOT_USERNAME"]?.trim() || DEFAULT_TELEGRAM_BOT_USERNAME,
+  };
+}
+
+function readTelegramTestConfig() {
+  const bot = readConfiguredTelegramBot();
+  if (!bot) return null;
+
+  return {
+    botToken: bot.botToken,
+    chatId: "",
+    timeoutMs: 8000,
+  };
+}
 
 export type TelegramLastDelivery = {
   status: "delivered" | "failed" | "pending";
@@ -43,24 +68,9 @@ export type TelegramLinkStatus = {
 export const getTelegramLinkStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<TelegramLinkStatus> => {
-    let isConfigured = false;
-    let botUsername: string | null = null;
-
-    try {
-      const token = process.env["TELEGRAM_BOT_TOKEN"]?.trim() || "8834929912:AAG3bUGoNgWqTcAkMQ-t0_XG9eDg7yd6xO4";
-      if (token && /^\d+:[A-Za-z0-9_-]+$/.test(token)) {
-        isConfigured = true;
-        botUsername = process.env["TELEGRAM_BOT_USERNAME"]?.trim() || "CadelytBot";
-      } else {
-        const cfg = readTelegramConfig();
-        if (cfg) {
-          isConfigured = true;
-          botUsername = process.env["TELEGRAM_BOT_USERNAME"]?.trim() || "CadelytBot";
-        }
-      }
-    } catch {
-      isConfigured = false;
-    }
+    const configuredBot = readConfiguredTelegramBot();
+    const isConfigured = configuredBot !== null;
+    const botUsername = configuredBot?.botUsername ?? null;
 
     let isLinked = false;
     let chatIdMasked: string | null = null;
@@ -191,7 +201,8 @@ export const generateTelegramLinkToken = createServerFn({ method: "POST" })
       throw new Error("Could not initialize Telegram linking token. Please try again later.");
     }
 
-    const botUsername = process.env["TELEGRAM_BOT_USERNAME"]?.trim() || "CadelytBot";
+    const botUsername =
+      process.env["TELEGRAM_BOT_USERNAME"]?.trim() || DEFAULT_TELEGRAM_BOT_USERNAME;
     const linkUrl = `https://t.me/${botUsername}?start=${linkResult.token}`;
 
     return {
@@ -267,8 +278,11 @@ export const unlinkTelegram = createServerFn({ method: "POST" })
 export async function executeSendTelegramTestAlert(
   userId: string,
   supabase: unknown,
-  readTgConfig = readTelegramConfig,
-  sendMsg?: (text: string, config: { botToken: string; chatId: string; timeoutMs: number }) => Promise<{ ok: boolean; error?: string; messageId?: number }>,
+  readTgConfig = readTelegramTestConfig,
+  sendMsg?: (
+    text: string,
+    config: { botToken: string; chatId: string; timeoutMs: number },
+  ) => Promise<{ ok: boolean; error?: string; messageId?: number }>,
 ) {
   type LinkClient = {
     from: (t: string) => {
@@ -332,4 +346,3 @@ export const sendTelegramTestAlert = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     return await executeSendTelegramTestAlert(context.userId, context.supabase);
   });
-

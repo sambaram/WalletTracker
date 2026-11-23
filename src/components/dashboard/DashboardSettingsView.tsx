@@ -209,9 +209,9 @@ export function DashboardSettingsView({
           {telegramStatus?.isLinked && (
             <Badge
               variant="outline"
-              className="rounded-full border-white/20 bg-white/10 px-2.5 text-[10px] text-white"
+              className="rounded-full border-emerald-400/25 bg-emerald-500/10 px-2.5 text-[10px] text-emerald-300"
             >
-              <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-white" />
+              <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.65)]" />
               Connected
             </Badge>
           )}
@@ -292,7 +292,7 @@ export function DashboardSettingsView({
                 ) : (
                   <Unlink className="h-3.5 w-3.5" />
                 )}
-                {isDisconnecting ? "Disconnecting..." : "Disconnect Bot"}
+                {isDisconnecting ? "Disconnecting..." : "Disconnect"}
               </Button>
             </div>
           </div>
@@ -305,7 +305,8 @@ export function DashboardSettingsView({
 
             {!telegramStatus?.isConfigured && (
               <p className="rounded-xl border border-amber-400/20 bg-amber-500/[0.06] p-3 text-xs text-amber-200">
-                Bot Token Configuration Required: TELEGRAM_BOT_TOKEN is incomplete or not configured on the server.
+                Bot Token Configuration Required: TELEGRAM_BOT_TOKEN is incomplete or not configured
+                on the server.
               </p>
             )}
 
@@ -320,7 +321,7 @@ export function DashboardSettingsView({
               ) : (
                 <Link2 className="h-3.5 w-3.5" />
               )}
-              {isGenerating ? "Generating..." : "Connect Telegram Bot"}
+              {isGenerating ? "Generating..." : "Connect Telegram"}
             </Button>
 
             {hasActiveTelegramLink && telegramLink && (
@@ -337,6 +338,13 @@ export function DashboardSettingsView({
                   </span>
                 </div>
 
+                <code
+                  data-testid="telegram-link-url"
+                  className="block break-all rounded-lg border border-white/[0.08] bg-black/50 px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-200"
+                >
+                  {telegramLink}
+                </code>
+
                 <a
                   href={telegramLink}
                   target="_blank"
@@ -344,7 +352,7 @@ export function DashboardSettingsView({
                   className="flex items-center gap-2 break-all text-xs font-medium text-white underline decoration-white/40 underline-offset-4 hover:text-zinc-200"
                 >
                   <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                  Open Telegram connection
+                  Open in Telegram
                 </a>
 
                 <Button

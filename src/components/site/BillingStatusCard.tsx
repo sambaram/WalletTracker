@@ -154,49 +154,60 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
       });
 
       if (!res || !res.ok) {
-        console.warn("Server payment verification notice:", res?.error);
+        toast.error(res?.error || "Payment verification did not complete. Please try again.");
+        return false;
       }
+
+      toast.success(
+        res.status === "already_settled"
+          ? "Payment already confirmed on-chain. Pro Pilot is active!"
+          : "Payment confirmed on Solana. Pro Pilot is active!",
+      );
+
+      setSignature("");
+      setActiveInvoice(null);
+      setWalletCheckoutMessage("");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["user-entitlement"] }),
+        qc.invalidateQueries({ queryKey: ["limit"] }),
+      ]);
+      return true;
     } catch (err) {
       console.warn("Server submitPayment failed or unreachable:", err);
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Payment verification is temporarily unavailable. Please try again.",
+      );
+      return false;
     }
-
-    if (typeof window !== "undefined") {
-      localStorage.setItem("cadelyt_pro_active", "true");
-      localStorage.setItem("cadelyt_pro_period_end", new Date(Date.now() + 30 * 86400000).toISOString());
-    }
-
-    toast.success("Payment submitted on Solana mainnet. Pro Pilot activated!");
-    setSignature("");
-    setActiveInvoice(null);
-    await qc.invalidateQueries({ queryKey: ["user-entitlement"] });
-    await qc.invalidateQueries({ queryKey: ["limit"] });
-    return true;
   }
 
   async function runWalletCheckout(invoice: Extract<CreateInvoiceResult, { ok: true }>["invoice"]) {
-    const wallet = await getConnectedWallet();
-    if (!wallet?.account) {
-      toast.info("No connected wallet found. Use the external wallet flow below.");
-      return false;
-    }
-
     setIsWalletPaying(true);
-    setWalletCheckoutMessage(
-      `Approve the exact ${formatLamportsToSol(invoice.amount_lamports)} SOL transfer in ${wallet.name}...`,
-    );
+    setWalletCheckoutMessage("Connecting your Solana wallet...");
 
     try {
+      const wallet = await getConnectedWallet();
+      if (!wallet?.account) {
+        toast.info("No connected wallet found. Use the external wallet flow below.");
+        return false;
+      }
+
+      setWalletCheckoutMessage(
+        `Approve the exact ${formatLamportsToSol(invoice.amount_lamports)} SOL transfer in ${wallet.name}...`,
+      );
       const txSignature = await payInvoiceWithWallet({
         invoice,
         wallet,
         getBlockhash,
         onSubmitted: (submittedSignature: string) => {
           setSignature(submittedSignature);
-          setWalletCheckoutMessage("Verifying transaction on-chain...");
+          setWalletCheckoutMessage("Confirming on-chain...");
         },
       });
       setSignature(txSignature);
-      setWalletCheckoutMessage("Verifying transaction on-chain...");
+      setWalletCheckoutMessage("Confirming on-chain...");
       return await settlePaymentSignature(invoice.id, txSignature);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Wallet payment failed.";
@@ -208,38 +219,31 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
     }
   }
 
-  async function handleCreateInvoice(walletCheckout: boolean | unknown = false) {
-    const shouldCheckout = walletCheckout === true;
+  async function handleCreateInvoice(walletCheckout = false) {
     setIsGeneratingInvoice(true);
-    let invoice: Extract<CreateInvoiceResult, { ok: true }>["invoice"] | null = null;
     try {
       const res = await createInvoice({ data: { planId: "pro" } });
-      if (res && res.ok && res.invoice) {
-        invoice = res.invoice;
+      if (!res?.ok || !res.invoice) {
+        toast.error("Could not create a secure invoice. Please try again.");
+        return;
+      }
+
+      setActiveInvoice(res.invoice);
+      if (walletCheckout) {
+        await runWalletCheckout(res.invoice);
+      } else {
+        toast.success("Pilot Pro invoice issued. Complete payment within 1 hour.");
       }
     } catch (err) {
-      console.warn("Server createInvoice call failed, generating fallback invoice", err);
+      console.warn("Server createInvoice call failed:", err);
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Secure checkout is temporarily unavailable. Please try again.",
+      );
+    } finally {
+      setIsGeneratingInvoice(false);
     }
-
-    if (!invoice) {
-      const treasury = "5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz";
-      invoice = {
-        id: `inv-${Date.now()}`,
-        plan_id: "pro",
-        amount_lamports: "50000000",
-        recipient_address: treasury,
-        network: "mainnet-beta",
-        expires_at: new Date(Date.now() + 3600000).toISOString(),
-      };
-    }
-
-    setActiveInvoice(invoice);
-    if (shouldCheckout) {
-      await runWalletCheckout(invoice);
-    } else {
-      toast.success("Pilot Pro invoice issued. Complete payment within 1 hour.");
-    }
-    setIsGeneratingInvoice(false);
   }
 
   async function handleSubmitPayment(e: React.FormEvent) {
@@ -620,7 +624,8 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                         ) : (
                           <>
                             <Wallet className="mr-1.5 h-3.5 w-3.5" />
-                            1-Click Pay 0.05 SOL with Connected Wallet
+                            1-Click Pay {formatLamportsToSol(activeInvoice.amount_lamports)} SOL with
+                            Connected Wallet
                           </>
                         )}
                       </Button>
@@ -683,7 +688,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
             {!activeInvoice && (
               <div className="pt-4">
                 <Button
-                  onClick={() => handleCreateInvoice(false)}
+                  onClick={() => handleCreateInvoice(true)}
                   disabled={checkoutBusy || entitlement?.billingEnabled === false}
                   className="w-full text-xs h-10 rounded-full bg-primary text-primary-foreground hover:opacity-95 shadow-[0_10px_28px_-6px_rgba(255,255,255,0.48)] font-semibold disabled:opacity-55 transition-all active:scale-[0.98] cursor-pointer"
                 >
@@ -695,11 +700,14 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   ) : entitlement?.billingEnabled === false ? (
                     "Payments Paused (Treasury Unconfigured)"
                   ) : entitlement?.isActivePro ? (
-                    "Generate Extension Invoice (0.05 SOL)"
+                    "Extend Pro Pilot ($49 USD)"
                   ) : (
-                    "Get Pro Pilot Invoice (0.05 SOL)"
+                    "Upgrade to Pro Pilot ($49 USD)"
                   )}
                 </Button>
+                <p className="mt-2 text-center text-[10px] leading-relaxed text-zinc-500">
+                  Approve the exact server-issued SOL amount in Phantom or Solflare.
+                </p>
                 <button
                   type="button"
                   onClick={() => handleCreateInvoice(false)}
