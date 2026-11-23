@@ -53,7 +53,7 @@ export function DashboardOverview({
               Surveillance &amp; <span className="luxury-serif-accent font-normal italic">Capital Flow</span> Operations
             </h2>
             <p className="mt-3 text-sm font-light text-zinc-400 leading-relaxed max-w-[50ch]">
-              High-throughput QuickNode websocket ingestion, signer fee attribution, and real-time MEV bribe telemetry.
+              High-throughput QuickNode websocket ingestion, automated MEV noise quarantining, and deep address forensics.
             </p>
           </div>
 

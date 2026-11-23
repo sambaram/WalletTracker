@@ -27,39 +27,39 @@ export const Route = createFileRoute("/")({
 const capabilities = [
   {
     num: "01",
-    tag: "SURVEILLANCE_ENGINE",
-    title: "Real-Time Watchlist Ingestion",
-    desc: "Index any public Solana address instantly. Real-time telemetry monitoring starts the exact microsecond you register, with zero retroactive noise.",
+    tag: "PRIORITY_DISPATCH",
+    title: "Sub-340ms Telegram Pipeline",
+    desc: "Direct QuickNode WSS stream fires instant encrypted alerts straight to your Telegram before copy-trade bots flood the mempool. Catch Pump.fun insider moves at block zero.",
   },
   {
     num: "02",
-    tag: "HEURISTIC_ISOLATION",
+    tag: "NOISE_QUARANTINE",
     title: "MEV & Noise Quarantining",
-    desc: "Multi-pass deterministic heuristic filtering strips away bot ping spam, circular arbitrage, and liquidations with 0 SOL debit attribution.",
+    desc: "Multi-pass deterministic filtering purges circular sandwich arbitrage, bot wash pings, and dust liquidations. Alert only on high-conviction clean capital moves ($500+).",
   },
   {
     num: "03",
-    tag: "TELEGRAM_DISPATCH",
-    title: "Sub-Second Alert Pipeline",
-    desc: "High-conviction alerts delivered straight to your encrypted Telegram outbox and private terminal drawer in under 340 milliseconds.",
+    tag: "ADDRESS_FORENSICS",
+    title: "On-Chain Reconnaissance",
+    desc: "Trace wallet fund genealogy back to CEX withdrawal origins, unmask coordinated insider dev clusters, and analyze net win-rates after Jito MEV tips.",
   },
   {
     num: "04",
     tag: "SPL_ACCOUNTING",
-    title: "Precise Balance Deltas",
-    desc: "Track precision token mint flows, LP pool entries, and whale token migrations directly across all Solana DEXes with exact lamport math.",
+    title: "True Net Balance Deltas",
+    desc: "Exact lamport-level token math across Raydium, Pump.fun, and Orca CPMM pools. Never get deceived by multi-hop inner instruction volume spoofing.",
   },
   {
     num: "05",
-    tag: "SMART_MONEY_INDEX",
-    title: "Conviction Profiling (Q1 2027)",
-    desc: "Rigorous quantitative wallet profiling backed by verifiable statistical sample sizes and transparent, reproducible methodology.",
+    tag: "SMART_MONEY_RADAR",
+    title: "Insider Accumulation Radar",
+    desc: "Real-time detection of high-conviction pre-launch buys and smart money rotations across Solana with zero retroactive fee distortion.",
   },
   {
     num: "06",
     tag: "CRYPTOGRAPHIC_PROOF",
-    title: "Zero-Knowledge Verifiability",
-    desc: "Non-custodial surveillance with zero private key requirements. Every telemetry metric links to verifiable on-chain slot checkpoints.",
+    title: "Zero-Knowledge Non-Custodial",
+    desc: "Surveillance requires zero private keys, zero signature permissions, and zero tracking cookies. Pure verifiable on-chain telemetry.",
   },
 ];
 
@@ -67,36 +67,36 @@ const pillars = [
   {
     step: "PHASE I",
     subtitle: "INGESTION",
-    title: "Zero-Knowledge Ingestion",
-    desc: "Connect any Solana wallet or paste a public key. Non-custodial, no private keys, zero password friction.",
+    title: "Zero-Knowledge Watchlist",
+    desc: "Add any target Solana wallet. Pure non-custodial surveillance with zero wallet approval prompts or retroactive fee deductions.",
   },
   {
     step: "PHASE II",
-    subtitle: "ISOLATION",
-    title: "Checkpoint Slot Isolation",
-    desc: "A verifiable slot checkpoint isolates genuine forward actions, preventing misleading retroactive history fees.",
+    subtitle: "NOISE PURGE",
+    title: "Deterministic MEV Filter",
+    desc: "Quarantines circular arbitrage, back-run sandwiches, and dust pings. Separates institutional volume from micro-bot noise.",
   },
   {
     step: "PHASE III",
     subtitle: "FORENSICS",
-    title: "10-Pillar Deep Audit",
-    desc: "Comprehensive extraction: compute units, instruction logs, MEV tips, program invocations, and net lamport delta.",
+    title: "Address Reconnaissance",
+    desc: "Deep instruction extraction: net SPL balance changes, signer attribution, Jito MEV tips, and connected fund origin trees.",
   },
   {
     step: "PHASE IV",
     subtitle: "DISPATCH",
-    title: "Targeted Telegram Outbox",
-    desc: "Sub-340ms encrypted telegram alerts and real-time WebSocket dashboard streaming with instant sound alerts.",
+    title: "Sub-340ms Telegram Stream",
+    desc: "Direct push notifications to your private Telegram channel with 1-click Solscan, DexScreener, and Photon links.",
   },
 ];
 
 const tickerEvents = [
-  "⚡ WHALE ACCUMULATION · 42,000 SOL TO JUPITER DCA · SLOT #302,194,840",
-  "⚡ PUMP.FUN INSIDER · 14.5M DEZ ACCUMULATED BEFORE RAYDIUM CPMM LAUNCH",
-  "⚡ BLOCK 0 SNIPER DETECTED · 18.2 SOL DEBIT · CHECKPOINT ISOLATED",
-  "⚡ SOLANA MAINNET TELEMETRY · 2,840 TPS · 340MS AVERAGE DISPATCH LATENCY",
-  "⚡ SMART MONEY ROTATION · 2,400 SOL COLD TREASURY MIGRATION",
-  "⚡ MEV ARBITRAGE PURGED · 0 RETROACTIVE SOL ATTRIBUTION · 100% VERIFIED",
+  "⚡ SUB-340MS TELEGRAM DISPATCH · DIRECT WSS PRIORITY STREAM",
+  "⚡ PUMP.FUN INSIDER DETECTED · 14.5M DEZ ACCUMULATED BEFORE RAYDIUM POOL",
+  "⚡ MEV NOISE QUARANTINED · CIRCULAR ARBITRAGE PURGED · CLEAN SIGNAL ONLY",
+  "⚡ ADDRESS RECONNAISSANCE · DEV WALLET CO-FUNDING EXPOSED VIA FORENSICS",
+  "⚡ TRUE NET SPL ACCOUNTING · 42,000 SOL JUPITER DCA · JITO TIP DECONSTRUCTED",
+  "⚡ SOLANA MAINNET TELEMETRY · 2,840 TPS · ZERO RETROACTIVE NOISE",
 ];
 
 function Home() {
@@ -145,7 +145,7 @@ function Home() {
             className="rise mt-10 max-w-2xl text-lg md:text-xl font-light leading-relaxed text-zinc-400"
             style={{ animationDelay: "140ms" }}
           >
-            Real-time on-chain surveillance, capital rotation telemetry, and immediate execution alerts when influential wallets make a move.
+            Sub-340ms Telegram alert dispatch, automated MEV noise quarantining, and deep address forensics on Solana. Follow smart money and insider accumulation with zero bot spam.
           </p>
 
           <div
