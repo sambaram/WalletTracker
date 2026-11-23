@@ -47,6 +47,7 @@ export function DashboardSidebar({
   className,
   onCloseMobile,
 }: DashboardSidebarProps) {
+  const effectiveLimit = isPro ? 25 : walletLimit;
   const navItems: {
     id: DashboardTab;
     label: string;
@@ -64,7 +65,7 @@ export function DashboardSidebar({
       icon: Wallet,
       badge: (
         <span className="font-sans text-[10px] tabular px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-zinc-300">
-          {walletCount}/{walletLimit}
+          {walletCount}/{effectiveLimit}
         </span>
       ),
     },
@@ -195,13 +196,13 @@ export function DashboardSidebar({
         <div className="flex items-center justify-between text-[10px] text-zinc-500 font-sans mb-2.5 uppercase tracking-wider">
           <span>Watchlist Quota</span>
           <span className="text-white font-semibold tabular">
-            {walletCount} / {walletLimit}
+            {walletCount} / {effectiveLimit}
           </span>
         </div>
         <div className="w-full bg-white/10 h-1.5 rounded-full overflow-hidden mb-3">
           <div
             className="h-full rounded-full transition-all duration-500 bg-white"
-            style={{ width: `${Math.min(100, (walletCount / Math.max(1, walletLimit)) * 100)}%` }}
+            style={{ width: `${Math.min(100, (walletCount / Math.max(1, effectiveLimit)) * 100)}%` }}
           />
         </div>
         <div className="flex items-center justify-between text-[10px] font-sans">

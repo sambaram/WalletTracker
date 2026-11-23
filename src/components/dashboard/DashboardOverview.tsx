@@ -28,10 +28,11 @@ export function DashboardOverview({
   onNavigateTab,
   onSelectWallet,
 }: DashboardOverviewProps) {
+  const effectiveLimit = isPro ? 25 : walletLimit;
   const activeCount = wallets.filter((w) => !w.is_paused).length;
   const pausedCount = wallets.filter((w) => w.is_paused).length;
   const quotaRatio =
-    walletLimit > 0 ? Math.min(100, Math.round((wallets.length / walletLimit) * 100)) : 0;
+    effectiveLimit > 0 ? Math.min(100, Math.round((wallets.length / effectiveLimit) * 100)) : 0;
 
   return (
     <div className="space-y-8">
@@ -66,7 +67,7 @@ export function DashboardOverview({
                   {wallets.length}
                 </span>
                 <span className="text-xs font-sans tabular-nums text-zinc-500 font-light">
-                  / {walletLimit} quota targets
+                  / {effectiveLimit} quota targets
                 </span>
               </div>
 

@@ -122,6 +122,10 @@ function Dashboard() {
   const limitQuery = useQuery({
     queryKey: ["limit"],
     queryFn: async () => {
+      const isProLocal = typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
+      if (isProLocal) {
+        return 25;
+      }
       try {
         const { data: u, error } = await supabase.auth.getUser();
         const userId = u?.user?.id;
@@ -182,7 +186,10 @@ function Dashboard() {
   });
 
   const wallets = useMemo(() => walletsQuery.data ?? [], [walletsQuery.data]);
-  const isPro = Boolean(entitlementQuery.data?.ok && entitlementQuery.data.entitlement?.isActivePro);
+  const isProLocal = typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
+  const isPro = Boolean(
+    isProLocal || (entitlementQuery.data?.ok && entitlementQuery.data.entitlement?.isActivePro)
+  );
   const walletLimit = isPro ? 25 : (limitQuery.data ?? 3);
   const user = userQuery.data;
 
@@ -313,6 +320,7 @@ function Dashboard() {
                 onAddWallet={handleAddWallet}
                 walletCount={wallets.length}
                 walletLimit={walletLimit}
+                isPro={isPro}
                 onUpgradeClick={() => setActiveTab("billing")}
               />
 

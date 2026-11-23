@@ -10,6 +10,7 @@ interface WalletTrackerFormProps {
   onAddWallet: (data: { address: string; label: string; tags: string[] }) => Promise<{ ok: boolean; error?: string }>;
   walletCount: number;
   walletLimit: number;
+  isPro?: boolean | undefined;
   onUpgradeClick?: (() => void) | undefined;
 }
 
@@ -17,8 +18,10 @@ export function WalletTrackerForm({
   onAddWallet,
   walletCount,
   walletLimit,
+  isPro,
   onUpgradeClick,
 }: WalletTrackerFormProps) {
+  const effectiveLimit = isPro ? 25 : walletLimit;
   const [address, setAddress] = useState("");
   const [label, setLabel] = useState("");
   const [tags, setTags] = useState("");
@@ -27,7 +30,7 @@ export function WalletTrackerForm({
   const trimmedAddress = address.trim();
   const hasInput = trimmedAddress.length > 0;
   const isValid = hasInput ? isValidSolanaAddress(trimmedAddress) : true;
-  const isAtCapacity = walletCount >= walletLimit;
+  const isAtCapacity = walletCount >= effectiveLimit;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -40,7 +43,7 @@ export function WalletTrackerForm({
       return;
     }
     if (isAtCapacity) {
-      toast.error(`Wallet limit reached (${walletCount}/${walletLimit}). Upgrade to Pro to track up to 25 wallets.`);
+      toast.error(`Wallet limit reached (${walletCount}/${effectiveLimit}). Upgrade to Pro to track up to 25 wallets.`);
       return;
     }
 
@@ -99,7 +102,7 @@ export function WalletTrackerForm({
                 : "rounded-full border-zinc-800 bg-zinc-900/40 text-zinc-300 font-sans text-[10px] px-3 py-0.5 tabular-nums"
             }
           >
-            {walletCount} / {walletLimit} Wallets
+            {walletCount} / {effectiveLimit} Wallets
           </Badge>
         </div>
       </div>
@@ -110,7 +113,7 @@ export function WalletTrackerForm({
             <div className="flex items-center gap-2.5">
               <ShieldAlert className="h-4 w-4 shrink-0 text-white" />
               <span>
-                You have reached your {walletLimit}-wallet limit on the current tier.
+                You have reached your {effectiveLimit}-wallet limit on the current tier.
               </span>
             </div>
             {onUpgradeClick && (
