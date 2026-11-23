@@ -91,7 +91,7 @@ export const PRICING_PLANS: PlanItem[] = [
       "Direct engineer support",
     ],
     cta: "Contact us",
-    ctaLink: "mailto:support@cadelyt.com",
+    ctaLink: "mailto:cadelyt.dev@gmail.com",
     ctaVariant: "outline",
   },
 ];

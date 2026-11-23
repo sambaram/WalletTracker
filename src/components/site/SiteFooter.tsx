@@ -50,10 +50,10 @@ export function SiteFooter() {
             <div className="text-xs text-zinc-400 space-y-2 leading-relaxed font-light">
               <p>For questions or feedback, reach out to our team:</p>
               <a
-                href="mailto:contact@cadelyt.com"
+                href="mailto:cadelyt.dev@gmail.com"
                 className="text-white hover:underline block font-sans"
               >
-                contact@cadelyt.com
+                cadelyt.dev@gmail.com
               </a>
             </div>
           </div>
