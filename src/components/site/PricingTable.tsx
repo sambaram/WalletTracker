@@ -42,8 +42,8 @@ export const PRICING_PLANS: PlanItem[] = [
   {
     id: "pro",
     name: "Pro Pilot",
-    price: "$49",
-    period: "/ month (or $149 w/ Dedicated Node)",
+    price: "49 USD",
+    period: "/ month (or 149 USD w/ Dedicated Node)",
     badge: "Popular",
     popular: true,
     features: [
