@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -124,11 +124,27 @@ export function PricingTable() {
     },
     enabled: Boolean(session),
     retry: false,
+    refetchOnWindowFocus: true,
   });
   const isActivePro = Boolean(
     entitlementQuery.data?.ok && entitlementQuery.data.entitlement?.isActivePro,
   );
   const planStatusLoading = sessionLoading || (Boolean(session) && entitlementQuery.isLoading);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const syncEntitlement = () => {
+      void entitlementQuery.refetch();
+    };
+
+    window.addEventListener("cadelyt:entitlement-updated", syncEntitlement);
+    window.addEventListener("storage", syncEntitlement);
+    return () => {
+      window.removeEventListener("cadelyt:entitlement-updated", syncEntitlement);
+      window.removeEventListener("storage", syncEntitlement);
+    };
+  }, [entitlementQuery.refetch]);
 
   function focusBillingCheckout(event?: React.MouseEvent<HTMLAnchorElement>) {
     event?.preventDefault();

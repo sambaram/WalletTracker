@@ -28,7 +28,25 @@ import {
 
 export const MAX_ALERT_ATTEMPTS = 3;
 export const DEFAULT_LEASE_SECONDS = 120;
-export const DEFAULT_CLAIM_BATCH_LIMIT = 5;
+export const DEFAULT_CLAIM_BATCH_LIMIT = 50;
+export const DEFAULT_MAX_CONCURRENCY = 10;
+export const DEFAULT_MAX_SENDS_PER_SECOND = 25;
+export const DEFAULT_CHAT_MIN_INTERVAL_MS = 1_000;
+
+let nextGlobalSendAt = 0;
+const nextChatSendAt = new Map<string, number>();
+const chatCooldownUntil = new Map<string, number>();
+
+export function getTelegramChatCooldownSeconds(chatId: string, now = Date.now()): number {
+  const until = chatCooldownUntil.get(chatId) ?? 0;
+  return Math.max(0, Math.ceil((until - now) / 1000));
+}
+
+export function _resetTelegramOutboxRateLimitState(): void {
+  nextGlobalSendAt = 0;
+  nextChatSendAt.clear();
+  chatCooldownUntil.clear();
+}
 
 export interface AlertDeliveryRecord {
   id?: string;
@@ -304,19 +322,31 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
       try {
         const sel = client
           .from("wallet_activity")
-          .select("id, wallet_id, signature, status, classification, address, slot, block_time, token_deltas, fee_lamports");
+          .select(
+            "id, wallet_id, signature, status, classification, address, slot, block_time, token_deltas, fee_lamports",
+          );
         const { data, error } = sel.in
           ? await sel.in("id", activityIds)
           : { data: [], error: null };
         if (error || !data) return { activities: [], error };
         const activities: AlertActivityItem[] = data.map((d: Record<string, unknown>) => {
-          const { intelligence, token_deltas } = unpackTokenDeltasAndIntelligence(d["token_deltas"]);
+          const { intelligence, token_deltas } = unpackTokenDeltasAndIntelligence(
+            d["token_deltas"],
+          );
           const feeLamports = typeof d["fee_lamports"] === "number" ? d["fee_lamports"] : null;
           const targetDelta =
-            token_deltas.find((td) => !td.amountDelta.startsWith("-") && td.mint !== "So11111111111111111111111111111111111111112") ??
+            token_deltas.find(
+              (td) =>
+                !td.amountDelta.startsWith("-") &&
+                td.mint !== "So11111111111111111111111111111111111111112",
+            ) ??
             token_deltas.find((td) => td.mint !== "So11111111111111111111111111111111111111112");
           const targetMint = targetDelta?.mint ?? null;
-          const swapDirection = targetDelta ? (targetDelta.amountDelta.startsWith("-") ? "sell" : "buy") : null;
+          const swapDirection = targetDelta
+            ? targetDelta.amountDelta.startsWith("-")
+              ? "sell"
+              : "buy"
+            : null;
 
           return {
             id: String(d["id"] ?? ""),
@@ -358,13 +388,47 @@ export type OutboxDispatchServices = {
   ) => Promise<TelegramSendResult>;
 };
 
+export type OutboxDispatchOptions = {
+  claimLimit?: number;
+  maxConcurrency?: number;
+  maxSendsPerSecond?: number;
+  chatMinIntervalMs?: number;
+  sleep?: (milliseconds: number) => Promise<void>;
+  now?: () => number;
+};
+
 export function readBotTokenFromEnv(): string | null {
-  const token =
-    process.env["TELEGRAM_BOT_TOKEN"]?.trim() || "8834929912:AAG3bUGoNgWqTcAkMQ-t0_XG9eDg7yd6xO4";
+  const token = process.env["TELEGRAM_BOT_TOKEN"]?.trim();
   if (!token || !/^\d+:[A-Za-z0-9_-]+$/.test(token)) {
     return null;
   }
   return token;
+}
+
+async function reserveTelegramSendSlot(
+  chatId: string,
+  options: OutboxDispatchOptions,
+): Promise<void> {
+  const now = options.now?.() ?? Date.now();
+  const maxSendsPerSecond = Math.max(1, options.maxSendsPerSecond ?? DEFAULT_MAX_SENDS_PER_SECOND);
+  const chatMinIntervalMs = Math.max(0, options.chatMinIntervalMs ?? DEFAULT_CHAT_MIN_INTERVAL_MS);
+  const globalIntervalMs = 1_000 / maxSendsPerSecond;
+
+  const globalSlot = Math.max(now, nextGlobalSendAt);
+  nextGlobalSendAt = globalSlot + globalIntervalMs;
+  const chatSlot = Math.max(globalSlot, nextChatSendAt.get(chatId) ?? 0);
+  nextChatSendAt.set(chatId, chatSlot + chatMinIntervalMs);
+
+  const waitMs = Math.max(0, chatSlot - now);
+  if (waitMs > 0) {
+    const sleep =
+      options.sleep ??
+      ((milliseconds: number) =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, milliseconds);
+        }));
+    await sleep(waitMs);
+  }
 }
 
 /**
@@ -385,7 +449,15 @@ export async function processOutboxAlerts(
     newActivities?: AlertActivityItem[];
   },
   services: OutboxDispatchServices,
-): Promise<{ enqueued: number; sent: number; skipped: boolean; reason?: string; error?: string }> {
+  options: OutboxDispatchOptions = {},
+): Promise<{
+  enqueued: number;
+  sent: number;
+  skipped: boolean;
+  reason?: string;
+  error?: string;
+  cooldownSeconds?: number;
+}> {
   const { userId, walletId, walletAddress, walletLabel, newActivities = [] } = params;
   const { db } = services;
 
@@ -446,11 +518,13 @@ export async function processOutboxAlerts(
 
   const sendFn = services.sendTelegramMessage ?? sendTelegramMessage;
 
-  // 5. Atomically claim pending alerts for this wallet using conservative batch limit (default 5)
+  // 5. Atomically claim a larger batch, then pace delivery with the shared limiter.
+  const claimLimit = Math.min(100, Math.max(1, options.claimLimit ?? DEFAULT_CLAIM_BATCH_LIMIT));
   const { records: claimedAlerts, error: claimErr } = await db.claimPendingAlerts(
     userId,
     walletId,
-    DEFAULT_CLAIM_BATCH_LIMIT,
+    claimLimit,
+    DEFAULT_LEASE_SECONDS,
   );
   if (claimErr || !claimedAlerts || claimedAlerts.length === 0) {
     return { enqueued: enqueuedCount, sent: 0, skipped: false };
@@ -489,20 +563,36 @@ export async function processOutboxAlerts(
     };
   }
 
-  let sentCount = 0;
+  const activeCooldownSeconds = getTelegramChatCooldownSeconds(latestChatId);
+  if (activeCooldownSeconds > 0) {
+    for (const item of claimedAlerts) {
+      await db.releaseClaimedAlert(item.activity_id, item.claim_version ?? 0);
+    }
+    return {
+      enqueued: enqueuedCount,
+      sent: 0,
+      skipped: true,
+      reason: "telegram_cooldown",
+      cooldownSeconds: activeCooldownSeconds,
+    };
+  }
 
-  for (const item of claimedAlerts) {
+  let sentCount = 0;
+  let rateLimitCooldownSeconds = 0;
+  const handled = new Set<string>();
+
+  const deliverAlert = async (item: AlertDeliveryRecord): Promise<void> => {
+    handled.add(item.activity_id);
     const claimVersion = item.claim_version ?? 0;
     const act = activityMap.get(item.activity_id);
     if (!act) {
-      // Activity details could not be found; mark failed to prevent infinite claim
       await db.markAlertFailed(
         item.activity_id,
         claimVersion,
         "activity_not_found",
         item.attempts + 1,
       );
-      continue;
+      return;
     }
 
     const message = formatTelegramAlert({
@@ -532,7 +622,7 @@ export async function processOutboxAlerts(
         "formatting_failed",
         item.attempts + 1,
       );
-      continue;
+      return;
     }
 
     const replyMarkup = buildTelegramSnipeKeyboard({
@@ -546,6 +636,18 @@ export async function processOutboxAlerts(
       chatId: latestChatId,
       timeoutMs: 8000,
     };
+
+    if (getTelegramChatCooldownSeconds(latestChatId, options.now?.() ?? Date.now()) > 0) {
+      await db.releaseClaimedAlert(item.activity_id, claimVersion);
+      return;
+    }
+
+    await reserveTelegramSendSlot(latestChatId, options);
+
+    if (getTelegramChatCooldownSeconds(latestChatId, options.now?.() ?? Date.now()) > 0) {
+      await db.releaseClaimedAlert(item.activity_id, claimVersion);
+      return;
+    }
 
     try {
       const res = await sendFn(
@@ -561,25 +663,20 @@ export async function processOutboxAlerts(
         }
       } else {
         if (res.kind === "rate_limited" || res.status === 429) {
-          // Telegram 429 rate limit: release alert without burning attempt and abort batch
+          const retryAfterSeconds = Math.max(1, res.retryAfterSeconds ?? 5);
+          rateLimitCooldownSeconds = Math.max(rateLimitCooldownSeconds, retryAfterSeconds);
+          chatCooldownUntil.set(
+            latestChatId,
+            (options.now?.() ?? Date.now()) + retryAfterSeconds * 1000,
+          );
           console.warn(
-            `[telegram-outbox] Telegram 429 rate limited. Retry-after: ${res.retryAfterSeconds ?? 5}s. Releasing claimed alerts for cooldown.`,
+            `[telegram-outbox] Telegram 429 rate limited. Retry-after: ${retryAfterSeconds}s. Releasing claimed alerts for cooldown.`,
           );
           await db.releaseClaimedAlert(item.activity_id, claimVersion);
-
-          // Release all remaining claimed alerts in this batch
-          const currentIndex = claimedAlerts.indexOf(item);
-          for (let i = currentIndex + 1; i < claimedAlerts.length; i++) {
-            const nextItem = claimedAlerts[i];
-            if (nextItem) {
-              await db.releaseClaimedAlert(nextItem.activity_id, nextItem.claim_version ?? 0);
-            }
-          }
-          break;
+          return;
         }
 
         if (res.isBlocked || res.kind === "blocked_or_deactivated" || res.status === 403) {
-          // Permanent failure: user blocked the bot or chat was deleted
           console.warn(
             `[telegram-outbox] Telegram delivery failed: bot was blocked by user or chat invalid. Marking permanently failed.`,
           );
@@ -589,7 +686,7 @@ export async function processOutboxAlerts(
             "bot_blocked_by_user",
             MAX_ALERT_ATTEMPTS,
           );
-          continue;
+          return;
         }
 
         await db.markAlertFailed(item.activity_id, claimVersion, res.error, item.attempts + 1);
@@ -598,6 +695,46 @@ export async function processOutboxAlerts(
       const reason = err instanceof Error ? err.message : "network_error";
       await db.markAlertFailed(item.activity_id, claimVersion, reason, item.attempts + 1);
     }
+  };
+
+  const maxConcurrency = Math.min(
+    claimedAlerts.length,
+    Math.max(1, options.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY),
+  );
+  let nextClaimIndex = 0;
+
+  await Promise.all(
+    Array.from({ length: maxConcurrency }, async () => {
+      while (nextClaimIndex < claimedAlerts.length) {
+        const item = claimedAlerts[nextClaimIndex];
+        nextClaimIndex++;
+        if (!item) continue;
+
+        if (rateLimitCooldownSeconds > 0) {
+          handled.add(item.activity_id);
+          await db.releaseClaimedAlert(item.activity_id, item.claim_version ?? 0);
+          continue;
+        }
+
+        await deliverAlert(item);
+      }
+    }),
+  );
+
+  for (const item of claimedAlerts) {
+    if (!handled.has(item.activity_id)) {
+      await db.releaseClaimedAlert(item.activity_id, item.claim_version ?? 0);
+    }
+  }
+
+  if (rateLimitCooldownSeconds > 0) {
+    return {
+      enqueued: enqueuedCount,
+      sent: sentCount,
+      skipped: true,
+      reason: "telegram_rate_limited",
+      cooldownSeconds: rateLimitCooldownSeconds,
+    };
   }
 
   return {

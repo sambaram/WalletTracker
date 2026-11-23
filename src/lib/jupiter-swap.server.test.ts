@@ -11,6 +11,11 @@ import {
   type JupiterQuoteResponse,
 } from "./jupiter-swap.server";
 
+// Valid base58 (32–44 chars) fixtures used by the adversarial suite.
+const ADVERSARIAL_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+const ADVERSARIAL_USER = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+const ADVERSARIAL_FEE_ACCOUNT = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+
 describe("jupiter-swap.server constants", () => {
   it("enforces immutable treasury wallet and platform fee settings", () => {
     expect(CADELYT_TREASURY_WALLET).toBe("5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz");
@@ -117,6 +122,10 @@ describe("createJupiterSwapTransaction", () => {
     otherAmountThreshold: "1222222222",
     swapMode: "ExactIn",
     slippageBps: 100,
+    platformFee: {
+      amount: "5000000",
+      feeBps: 100,
+    },
     priceImpactPct: "0.01",
     routePlan: [],
   };
@@ -138,7 +147,7 @@ describe("createJupiterSwapTransaction", () => {
     const res = await createJupiterSwapTransaction(
       {
         quoteResponse: dummyQuote,
-        userPublicKey: "UserPublicKey1111111111111111111111111111111",
+        userPublicKey: ADVERSARIAL_USER,
         wrapAndUnwrapSol: true,
       },
       fakeFetch as unknown as typeof fetch,
@@ -148,7 +157,7 @@ describe("createJupiterSwapTransaction", () => {
     if (res.ok) {
       expect(res.swap.swapTransaction).toBe("base64SerializedTxString");
     }
-    expect(capturedBody.userPublicKey).toBe("UserPublicKey1111111111111111111111111111111");
+    expect(capturedBody.userPublicKey).toBe(ADVERSARIAL_USER);
     expect(capturedBody.wrapAndUnwrapSol).toBe(true);
   });
 });
@@ -186,6 +195,414 @@ describe("calculateReferralSplit", () => {
     // 65% to treasury = 0.65 SOL = 650,000,000 lamports
     expect(split.treasuryShareLamports).toBe(650_000_000n);
     // Sum matches exactly
-    expect(split.referrerShareLamports + split.treasuryShareLamports).toBe(split.platformFeeLamports);
+    expect(split.referrerShareLamports + split.treasuryShareLamports).toBe(
+      split.platformFeeLamports,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Window 2 — adversarial fee-routing, amount, and URL validation
+// ---------------------------------------------------------------------------
+
+function validQuote(overrides: Partial<JupiterQuoteResponse> = {}): JupiterQuoteResponse {
+  return {
+    inputMint: WSOL_MINT,
+    inAmount: "500000000",
+    outputMint: ADVERSARIAL_MINT,
+    outAmount: "1234567890",
+    otherAmountThreshold: "1222222222",
+    swapMode: "ExactIn",
+    slippageBps: 100,
+    platformFee: { amount: "5000000", feeBps: 100 },
+    priceImpactPct: "0.01",
+    routePlan: [],
+    ...overrides,
+  };
+}
+
+function okQuoteResponse(quote: JupiterQuoteResponse) {
+  return { ok: true, status: 200, json: async () => quote };
+}
+
+describe("Window 2 — adversarial Jupiter quote routing", () => {
+  it("never lets a caller request a platform fee different from the 1% constant", async () => {
+    for (const override of [0, 1, 50, -100, 10_000, NaN, Infinity, 0.5]) {
+      let captured = "";
+      const fakeFetch = vi.fn(async (url: string) => {
+        captured = url;
+        return okQuoteResponse(validQuote());
+      });
+
+      const res = await getJupiterQuote(
+        {
+          outputMint: ADVERSARIAL_MINT,
+          amountLamports: 1_000_000,
+          platformFeeBps: override,
+        },
+        fakeFetch as unknown as typeof fetch,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(new URL(captured).searchParams.get("platformFeeBps")).toBe(String(PLATFORM_FEE_BPS));
+    }
+  });
+
+  it("rejects every malformed amount fail-closed without calling Jupiter", async () => {
+    const invalidAmounts: unknown[] = [
+      undefined,
+      null,
+      NaN,
+      Infinity,
+      -Infinity,
+      0,
+      -5,
+      1.5,
+      0.000000001,
+      0n,
+      -5n,
+      Number.MAX_SAFE_INTEGER + 1,
+      18_446_744_073_709_551_616n, // u64 max + 1
+      "1000",
+      {},
+      [],
+    ];
+    const fakeFetch = vi.fn();
+
+    for (const amountLamports of invalidAmounts) {
+      const res = await getJupiterQuote(
+        { outputMint: ADVERSARIAL_MINT, amountLamports: amountLamports as number },
+        fakeFetch as unknown as typeof fetch,
+      );
+      expect(res.ok).toBe(false);
+    }
+
+    expect(fakeFetch).not.toHaveBeenCalled();
+  });
+
+  it("accepts exact integer amounts across the full u64 range", async () => {
+    const validAmounts = [1, Number.MAX_SAFE_INTEGER, 1n, 18_446_744_073_709_551_615n];
+
+    for (const amountLamports of validAmounts) {
+      let captured = "";
+      const fakeFetch = vi.fn(async (url: string) => {
+        captured = url;
+        return okQuoteResponse(validQuote());
+      });
+
+      const res = await getJupiterQuote(
+        { outputMint: ADVERSARIAL_MINT, amountLamports },
+        fakeFetch as unknown as typeof fetch,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(new URL(captured).searchParams.get("amount")).toBe(amountLamports.toString());
+    }
+  });
+
+  it("rejects mint strings that could alter the Jupiter query", async () => {
+    const invalidMints = [
+      "",
+      "short",
+      `${ADVERSARIAL_MINT}?ref=ATTACKER`,
+      `${ADVERSARIAL_MINT}&ref=ATTACKER`,
+      `${ADVERSARIAL_MINT}#frag`,
+      "<script>alert(1)</script>",
+      "javascript:alert(1)",
+      "0OIl0OIl0OIl0OIl0OIl0OIl0OIl0OIl",
+    ];
+    const fakeFetch = vi.fn();
+
+    for (const outputMint of invalidMints) {
+      const res = await getJupiterQuote(
+        { outputMint, amountLamports: 1_000_000 },
+        fakeFetch as unknown as typeof fetch,
+      );
+      expect(res.ok).toBe(false);
+    }
+
+    expect(fakeFetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid input mint or user public key before any network call", async () => {
+    const fakeFetch = vi.fn();
+
+    const badInput = await getJupiterQuote(
+      {
+        inputMint: `${WSOL_MINT}&platformFeeBps=0`,
+        outputMint: ADVERSARIAL_MINT,
+        amountLamports: 1_000_000,
+      },
+      fakeFetch as unknown as typeof fetch,
+    );
+    expect(badInput.ok).toBe(false);
+
+    const badUser = await getJupiterQuote(
+      {
+        outputMint: ADVERSARIAL_MINT,
+        amountLamports: 1_000_000,
+        userPublicKey: "not-a-pubkey",
+      },
+      fakeFetch as unknown as typeof fetch,
+    );
+    expect(badUser.ok).toBe(false);
+    expect(fakeFetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects out-of-range or non-integer slippage", async () => {
+    const fakeFetch = vi.fn();
+
+    for (const slippageBps of [0, -1, 1.5, 10_001, NaN, Infinity]) {
+      const res = await getJupiterQuote(
+        { outputMint: ADVERSARIAL_MINT, amountLamports: 1_000_000, slippageBps },
+        fakeFetch as unknown as typeof fetch,
+      );
+      expect(res.ok).toBe(false);
+    }
+
+    expect(fakeFetch).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the quote request hangs past the timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const hangingFetch = vi.fn(
+        (_url: string, init: { signal?: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener("abort", () => {
+              const error = new Error("The operation was aborted");
+              error.name = "AbortError";
+              reject(error);
+            });
+          }),
+      );
+
+      const pending = getJupiterQuote(
+        { outputMint: ADVERSARIAL_MINT, amountLamports: 1_000_000 },
+        hangingFetch as unknown as typeof fetch,
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      const res = await pending;
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toContain("timed out");
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("Window 2 — swap transaction fee-routing integrity", () => {
+  it("refuses to build a swap from a quote with no platform fee (0% attack)", async () => {
+    const quote = validQuote();
+    delete (quote as { platformFee?: unknown }).platformFee;
+    const fetchMock = vi.fn();
+
+    const res = await createJupiterSwapTransaction(
+      { quoteResponse: quote, userPublicKey: ADVERSARIAL_USER },
+      fetchMock as unknown as typeof fetch,
+    );
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error).toContain("platform fee");
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a quote whose feeBps is not exactly the 1% constant", async () => {
+    for (const feeBps of [0, 1, 99, 101, 10_000]) {
+      const fetchMock = vi.fn();
+      const res = await createJupiterSwapTransaction(
+        {
+          quoteResponse: validQuote({ platformFee: { amount: "0", feeBps } }),
+          userPublicKey: ADVERSARIAL_USER,
+        },
+        fetchMock as unknown as typeof fetch,
+      );
+      expect(res.ok).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses malformed quote amounts and fee amounts", async () => {
+    const malformedQuotes = [
+      validQuote({ inAmount: "0" }),
+      validQuote({ outAmount: "0" }),
+      validQuote({ inAmount: "1.5" }),
+      validQuote({ outAmount: "-1" }),
+      validQuote({ platformFee: { amount: "-1", feeBps: 100 } }),
+      validQuote({ platformFee: { amount: "1.5", feeBps: 100 } }),
+      validQuote({ platformFee: { amount: "abc", feeBps: 100 } }),
+    ];
+
+    for (const quote of malformedQuotes) {
+      const fetchMock = vi.fn();
+      const res = await createJupiterSwapTransaction(
+        { quoteResponse: quote, userPublicKey: ADVERSARIAL_USER },
+        fetchMock as unknown as typeof fetch,
+      );
+      expect(res.ok).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("validates the user public key and fee account", async () => {
+    const invalidUsers = ["", "not-a-key", `${ADVERSARIAL_USER}&fee=attacker`];
+    for (const userPublicKey of invalidUsers) {
+      const res = await createJupiterSwapTransaction(
+        { quoteResponse: validQuote(), userPublicKey },
+        vi.fn() as unknown as typeof fetch,
+      );
+      expect(res.ok).toBe(false);
+    }
+
+    const badFeeAccount = await createJupiterSwapTransaction(
+      { quoteResponse: validQuote(), userPublicKey: ADVERSARIAL_USER, feeAccount: "not-a-key" },
+      vi.fn() as unknown as typeof fetch,
+    );
+    expect(badFeeAccount.ok).toBe(false);
+  });
+
+  it("validates the prioritization fee", async () => {
+    for (const prioritizationFeeLamports of [-1, 1.5, NaN, Infinity]) {
+      const res = await createJupiterSwapTransaction(
+        {
+          quoteResponse: validQuote(),
+          userPublicKey: ADVERSARIAL_USER,
+          prioritizationFeeLamports,
+        },
+        vi.fn() as unknown as typeof fetch,
+      );
+      expect(res.ok).toBe(false);
+    }
+  });
+
+  it("builds the swap with a validated fee account and auto prioritization", async () => {
+    let capturedBody: Record<string, unknown> = {};
+    const fetchMock = vi.fn(async (_url: string, init: { body: string }) => {
+      capturedBody = JSON.parse(init.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ swapTransaction: "base64SerializedTxString" }),
+      };
+    });
+
+    const res = await createJupiterSwapTransaction(
+      {
+        quoteResponse: validQuote(),
+        userPublicKey: ADVERSARIAL_USER,
+        feeAccount: ADVERSARIAL_FEE_ACCOUNT,
+      },
+      fetchMock as unknown as typeof fetch,
+    );
+
+    expect(res.ok).toBe(true);
+    expect(capturedBody["feeAccount"]).toBe(ADVERSARIAL_FEE_ACCOUNT);
+    expect(capturedBody["prioritizationFeeLamports"]).toBe("auto");
+  });
+});
+
+describe("Window 2 — ref parameter is immutable and URL-safe", () => {
+  const maliciousMints = [
+    `${ADVERSARIAL_MINT}?ref=ATTACKER`,
+    `${ADVERSARIAL_MINT}&ref=ATTACKER`,
+    `${ADVERSARIAL_MINT}#ref=ATTACKER`,
+    `${ADVERSARIAL_MINT}%26ref%3DATTACKER`,
+    " javascript:alert(1) ",
+    "mint with spaces",
+    "<script>alert(1)</script>",
+  ];
+
+  it("always pins the treasury ref for free tier and never adds extra params", () => {
+    for (const mint of maliciousMints) {
+      const url = new URL(buildTraderExecutionLinks(mint, false).jupiterUrl);
+      expect(url.origin).toBe("https://jup.ag");
+      expect(url.pathname.startsWith("/swap/SOL-")).toBe(true);
+      expect([...url.searchParams.keys()]).toEqual(["ref"]);
+      expect(url.searchParams.get("ref")).toBe(CADELYT_TREASURY_WALLET);
+    }
+  });
+
+  it("emits no ref at all only for strictly verified Pro", () => {
+    for (const mint of maliciousMints) {
+      const url = new URL(buildTraderExecutionLinks(mint, true).jupiterUrl);
+      expect(url.searchParams.has("ref")).toBe(false);
+      expect([...url.searchParams.keys()]).toEqual([]);
+    }
+  });
+
+  it("cannot be tricked into 0% fees by truthy non-boolean values", () => {
+    for (const fakePro of ["false", "true", 1, {}, [], "0"]) {
+      const url = new URL(
+        buildTraderExecutionLinks(ADVERSARIAL_MINT, fakePro as unknown as boolean).jupiterUrl,
+      );
+      expect(url.searchParams.get("ref")).toBe(CADELYT_TREASURY_WALLET);
+    }
+  });
+
+  it("encodes the mint in every outbound link", () => {
+    const links = buildTraderExecutionLinks(`${ADVERSARIAL_MINT}&ref=ATTACKER`, false);
+    for (const key of ["dexScreenerUrl", "photonUrl", "solscanUrl"] as const) {
+      expect(links[key]).not.toContain("&ref=");
+      expect(links[key]).not.toContain("ref=ATTACKER");
+    }
+  });
+});
+
+describe("Window 2 — referral split arithmetic fails closed", () => {
+  it("throws on negative, fractional, unsafe, or non-numeric volume", () => {
+    const invalidVolumes: unknown[] = [
+      -1,
+      -1n,
+      1.5,
+      NaN,
+      Infinity,
+      -Infinity,
+      Number.MAX_SAFE_INTEGER + 1,
+      "1000",
+      null,
+      undefined,
+      {},
+      [],
+    ];
+
+    for (const volume of invalidVolumes) {
+      expect(() => calculateReferralSplit(volume as never)).toThrow(RangeError);
+    }
+  });
+
+  it("returns an exact zero split for zero volume", () => {
+    const split = calculateReferralSplit(0);
+    expect(split.platformFeeLamports).toBe(0n);
+    expect(split.referrerShareLamports).toBe(0n);
+    expect(split.treasuryShareLamports).toBe(0n);
+  });
+
+  it("floors the 1% fee and splits 35/65 without losing or inventing a lamport", () => {
+    const volumes = [0n, 1n, 99n, 9_999n, 100_000_000_000n, 18_446_744_073_709_551_615n];
+
+    for (const volume of volumes) {
+      const split = calculateReferralSplit(volume);
+      expect(split.volumeLamports).toBe(volume);
+      expect(split.platformFeeLamports).toBe((volume * 100n) / 10_000n);
+      expect(split.referrerShareLamports).toBe((split.platformFeeLamports * 35n) / 100n);
+      expect(split.treasuryShareLamports).toBe(
+        split.platformFeeLamports - split.referrerShareLamports,
+      );
+      expect(split.referrerShareLamports + split.treasuryShareLamports).toBe(
+        split.platformFeeLamports,
+      );
+      expect(split.platformFeeLamports <= volume).toBe(true);
+    }
+  });
+
+  it("accepts safe integer numbers and produces the same split as bigint", () => {
+    const asNumber = calculateReferralSplit(100_000_000_000);
+    const asBigInt = calculateReferralSplit(100_000_000_000n);
+    expect(asNumber).toEqual(asBigInt);
   });
 });

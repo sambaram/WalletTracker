@@ -34,12 +34,7 @@ export class SolanaRpcError extends Error {
   readonly status?: number;
   readonly retryAfterMs?: number | null;
 
-  constructor(
-    kind: RpcErrorKind,
-    message: string,
-    status?: number,
-    retryAfterMs?: number | null,
-  ) {
+  constructor(kind: RpcErrorKind, message: string, status?: number, retryAfterMs?: number | null) {
     super(message);
     this.name = "SolanaRpcError";
     this.kind = kind;
@@ -141,66 +136,68 @@ const parsedInstructionSchema = z.object({
 
 export type JsonParsedInstruction = z.infer<typeof parsedInstructionSchema>;
 
-const transactionResultSchema = z.object({
-  slot: z.number().optional(),
-  blockTime: z.number().nullable().optional(),
-  /**
-   * `"legacy"` or a number. Required to prove the transaction version is one we
-   * understand; a missing value is treated as unknown by the payment verifier.
-   */
-  version: z.union([z.string(), z.number()]).optional(),
-  transaction: z
-    .object({
-      message: z
-        .object({
-          accountKeys: z.array(
-            z.union([
-              z.string(),
-              z
-                .object({
-                  pubkey: z.string(),
-                  signer: z.boolean().optional(),
-                  writable: z.boolean().optional(),
-                  source: z.string().optional(),
-                })
-                .passthrough(),
-            ]),
-          ),
-          instructions: z.array(z.unknown()).optional(),
-          recentBlockhash: z.string().optional(),
-          /**
-           * Accounts resolved from an address lookup table. When non-empty, the
-           * full account list (`accountKeys`) already includes them, but the
-           * on-chain encoding does not, so attribution by index is ambiguous.
-           */
-          loadedAddresses: z
-            .object({
-              writable: z.array(z.string()).optional(),
-              readonly: z.array(z.string()).optional(),
-            })
-            .passthrough()
-            .optional(),
-        })
-        .passthrough()
-        .optional(),
-      signatures: z.array(z.string()).optional(),
-    })
-    .passthrough()
-    .optional(),
-  meta: z
-    .object({
-      err: z.unknown().nullable().optional(),
-      fee: z.number().optional(),
-      preBalances: z.array(z.number()).nullish(),
-      postBalances: z.array(z.number()).nullish(),
-      preTokenBalances: z.array(tokenBalanceSchema).nullish(),
-      postTokenBalances: z.array(tokenBalanceSchema).nullish(),
-      innerInstructions: z.array(z.unknown()).nullish(),
-    })
-    .passthrough()
-    .nullable()
-    .optional(),
-}).passthrough();
+const transactionResultSchema = z
+  .object({
+    slot: z.number().optional(),
+    blockTime: z.number().nullable().optional(),
+    /**
+     * `"legacy"` or a number. Required to prove the transaction version is one we
+     * understand; a missing value is treated as unknown by the payment verifier.
+     */
+    version: z.union([z.string(), z.number()]).optional(),
+    transaction: z
+      .object({
+        message: z
+          .object({
+            accountKeys: z.array(
+              z.union([
+                z.string(),
+                z
+                  .object({
+                    pubkey: z.string(),
+                    signer: z.boolean().optional(),
+                    writable: z.boolean().optional(),
+                    source: z.string().optional(),
+                  })
+                  .passthrough(),
+              ]),
+            ),
+            instructions: z.array(z.unknown()).optional(),
+            recentBlockhash: z.string().optional(),
+            /**
+             * Accounts resolved from an address lookup table. When non-empty, the
+             * full account list (`accountKeys`) already includes them, but the
+             * on-chain encoding does not, so attribution by index is ambiguous.
+             */
+            loadedAddresses: z
+              .object({
+                writable: z.array(z.string()).optional(),
+                readonly: z.array(z.string()).optional(),
+              })
+              .passthrough()
+              .optional(),
+          })
+          .passthrough()
+          .optional(),
+        signatures: z.array(z.string()).optional(),
+      })
+      .passthrough()
+      .optional(),
+    meta: z
+      .object({
+        err: z.unknown().nullable().optional(),
+        fee: z.number().optional(),
+        preBalances: z.array(z.number()).nullish(),
+        postBalances: z.array(z.number()).nullish(),
+        preTokenBalances: z.array(tokenBalanceSchema).nullish(),
+        postTokenBalances: z.array(tokenBalanceSchema).nullish(),
+        innerInstructions: z.array(z.unknown()).nullish(),
+      })
+      .passthrough()
+      .nullable()
+      .optional(),
+  })
+  .passthrough();
 
 export type SignatureInfo = z.infer<typeof signatureInfoSchema>;
 export type RawTransaction = z.infer<typeof transactionResultSchema>;
@@ -400,7 +397,10 @@ export class RpcConcurrencyLimiter {
 
   async acquire(signal?: AbortSignal): Promise<() => void> {
     if (signal?.aborted) {
-      throw new SolanaRpcError("timeout", "RPC request was aborted before acquiring semaphore slot.");
+      throw new SolanaRpcError(
+        "timeout",
+        "RPC request was aborted before acquiring semaphore slot.",
+      );
     }
 
     if (this.activeCount < this.maxConcurrent) {
@@ -475,6 +475,28 @@ export class RpcConcurrencyLimiter {
 
 export const defaultRpcLimiter = new RpcConcurrencyLimiter(10, 100);
 
+/**
+ * Releases an error response body without buffering it.
+ *
+ * WHY: on a 429/5xx storm every attempt otherwise leaves an unread body on the
+ * socket. Under undici that pins the connection and its buffers until GC; a
+ * long storm can accumulate hundreds of them. `cancel()` is best-effort (the
+ * body may be absent, locked, or already consumed) and must never throw into
+ * the RPC error path.
+ */
+function discardResponseBody(response: Response): void {
+  try {
+    const body = response.body as
+      (ReadableStream<Uint8Array> & { cancel?: () => Promise<void> }) | null | undefined;
+    const cancellation = body?.cancel?.();
+    if (cancellation && typeof cancellation.catch === "function") {
+      void cancellation.catch(() => undefined);
+    }
+  } catch {
+    // Nothing to release; never mask the original RPC error.
+  }
+}
+
 export async function callRpc(
   config: RpcConfig,
   method: string,
@@ -524,6 +546,7 @@ export async function callRpc(
     }
 
     if (response.status === 401 || response.status === 403) {
+      discardResponseBody(response);
       throw new SolanaRpcError(
         "unauthorized",
         `RPC ${method} rejected the configured credentials.`,
@@ -536,6 +559,7 @@ export async function callRpc(
       const retryAfterHeader = response.headers?.get("retry-after");
       const resetHeader = response.headers?.get("x-ratelimit-reset");
       const retryAfterMs = parseRetryAfterHeader(retryAfterHeader, resetHeader);
+      discardResponseBody(response);
       throw new SolanaRpcError(
         "rate_limited",
         `RPC ${method} was rate limited. Try again shortly.`,
@@ -545,6 +569,7 @@ export async function callRpc(
     }
 
     if ([502, 503, 504].includes(response.status)) {
+      discardResponseBody(response);
       throw new SolanaRpcError(
         "rpc_error",
         `RPC ${method} returned transient server error HTTP ${response.status}.`,
@@ -553,6 +578,7 @@ export async function callRpc(
     }
 
     if (!response.ok) {
+      discardResponseBody(response);
       throw new SolanaRpcError(
         "rpc_error",
         `RPC ${method} returned HTTP ${response.status}.`,
@@ -726,10 +752,7 @@ export async function getTransaction(
   const result = await callRpcWithRetry(
     config,
     "getTransaction",
-    [
-      signature,
-      { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment },
-    ],
+    [signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment }],
     fetchImpl,
   );
 
@@ -754,12 +777,7 @@ export async function getTransaction(
 // any credential. It reports only a coarse status plus the redacted host.
 
 export type RpcReadinessStatus =
-  | "ok"
-  | "not_configured"
-  | "unauthorized"
-  | "unreachable"
-  | "wrong_network"
-  | "error";
+  "ok" | "not_configured" | "unauthorized" | "unreachable" | "wrong_network" | "error";
 
 export type RpcReadiness = {
   status: RpcReadinessStatus;
@@ -779,8 +797,7 @@ export type RpcReadiness = {
  * is reported as `wrong_network` rather than a generic failure so the operator
  * sees the actual problem.
  */
-export const MAINNET_BETA_GENESIS_HASH =
-  "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+export const MAINNET_BETA_GENESIS_HASH = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 
 /**
  * Result of pinning an RPC endpoint to mainnet-beta.
@@ -788,9 +805,7 @@ export const MAINNET_BETA_GENESIS_HASH =
  * `ok: false` is always FAIL-CLOSED: a caller must treat it as "this endpoint's
  * data cannot be used as payment evidence", never as "unverified, proceed".
  */
-export type MainnetRpcCheck =
-  | { ok: true }
-  | { ok: false; message: string; retryable: boolean };
+export type MainnetRpcCheck = { ok: true } | { ok: false; message: string; retryable: boolean };
 
 /**
  * Cached per-URL verdicts, so the settlement path pays for `getGenesisHash`
@@ -827,13 +842,7 @@ export async function assertMainnetRpc(
 
   let genesis: unknown;
   try {
-    genesis = await callRpcWithRetry(
-      config,
-      "getGenesisHash",
-      [],
-      fetchImpl,
-      1,
-    );
+    genesis = await callRpcWithRetry(config, "getGenesisHash", [], fetchImpl, 1);
   } catch {
     return {
       ok: false,
@@ -864,7 +873,6 @@ export async function assertMainnetRpc(
   return { ok: true };
 }
 
-
 /**
  * Probes the configured Solana RPC endpoint for readiness.
  *
@@ -884,10 +892,7 @@ export async function checkRpcReadiness(
       status: "not_configured",
       host: null,
       latencyMs: null,
-      detail:
-        error instanceof SolanaRpcError
-          ? error.message
-          : "SOLANA_RPC_URL is invalid.",
+      detail: error instanceof SolanaRpcError ? error.message : "SOLANA_RPC_URL is invalid.",
     };
   }
 
@@ -896,8 +901,7 @@ export async function checkRpcReadiness(
       status: "not_configured",
       host: null,
       latencyMs: null,
-      detail:
-        "SOLANA_RPC_URL is not set. Wallet monitoring is disabled until it is configured.",
+      detail: "SOLANA_RPC_URL is not set. Wallet monitoring is disabled until it is configured.",
     };
   }
 
@@ -922,8 +926,7 @@ export async function checkRpcReadiness(
         status: "wrong_network",
         host,
         latencyMs,
-        detail:
-          "Endpoint is not Solana mainnet-beta. This deployment must use a mainnet-beta RPC.",
+        detail: "Endpoint is not Solana mainnet-beta. This deployment must use a mainnet-beta RPC.",
       };
     }
 

@@ -50,6 +50,17 @@ const BASE58_REGEX = /^[1-9A-HJ-NP-Za-km-z]{64,128}$/;
 const MAX_SAFE_LENGTH = 1000;
 const MAX_RAW_FIELD_LEN = 80;
 const LAMPORTS_PER_SOL = 1_000_000_000;
+const TOKEN_MINT_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+export const TELEGRAM_CALLBACK_DATA_MAX_BYTES = 64;
+
+export function getTelegramCallbackDataBytes(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+export function isSafeTelegramCallbackData(value: string): boolean {
+  return getTelegramCallbackDataBytes(value) <= TELEGRAM_CALLBACK_DATA_MAX_BYTES;
+}
 
 /**
  * Converts integer lamports to SOL string, bounded and without float artifacts.
@@ -263,14 +274,20 @@ export type SnipeKeyboardOptions = {
  */
 export function buildTelegramSnipeKeyboard(
   options: SnipeKeyboardOptions,
-): { inline_keyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>> } | undefined {
+):
+  | { inline_keyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>> }
+  | undefined {
   const mint = options.tokenMint?.trim();
   const sig = options.signature?.trim();
 
   const buttons: Array<Array<{ text: string; callback_data?: string; url?: string }>> = [];
 
   // When a valid token mint is present (and not native WSOL), provide 1-click execution buttons
-  if (mint && mint !== "So11111111111111111111111111111111111111112") {
+  if (
+    mint &&
+    mint !== "So11111111111111111111111111111111111111112" &&
+    TOKEN_MINT_REGEX.test(mint)
+  ) {
     buttons.push([
       { text: "⚡ Snipe 0.5 SOL", callback_data: `snipe:${mint}:0.5` },
       { text: "⚡ Snipe 2 SOL", callback_data: `snipe:${mint}:2.0` },
@@ -285,10 +302,16 @@ export function buildTelegramSnipeKeyboard(
     }
     buttons.push(row2);
   } else if (sig && isValidTransactionSignature(sig)) {
-    buttons.push([
-      { text: "🔍 View on Solscan", url: `https://solscan.io/tx/${sig}` },
-    ]);
+    buttons.push([{ text: "🔍 View on Solscan", url: `https://solscan.io/tx/${sig}` }]);
   }
 
-  return buttons.length > 0 ? { inline_keyboard: buttons } : undefined;
+  for (const row of buttons) {
+    const safeButtons = row.filter(
+      (button) => !button.callback_data || isSafeTelegramCallbackData(button.callback_data),
+    );
+    row.splice(0, row.length, ...safeButtons);
+  }
+
+  const safeKeyboard = buttons.filter((row) => row.length > 0);
+  return safeKeyboard.length > 0 ? { inline_keyboard: safeKeyboard } : undefined;
 }

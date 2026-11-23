@@ -686,7 +686,8 @@ export function validateBackupAttestation(
     if (!attestation.restoreTestTimestamp || attestation.restoreTestTimestamp.trim() === "") {
       return {
         valid: false,
-        reason: "LOGICAL backup attestation requires restoreTestTimestamp to be explicitly provided.",
+        reason:
+          "LOGICAL backup attestation requires restoreTestTimestamp to be explicitly provided.",
       };
     }
     const rawRestoreTime = attestation.restoreTestTimestamp.trim();
@@ -723,7 +724,8 @@ export function validateBackupAttestation(
     if (restoreTimestampMs < backupTimestampMs) {
       return {
         valid: false,
-        reason: "LOGICAL backup restore-test timestamp cannot precede the backup completion timestamp.",
+        reason:
+          "LOGICAL backup restore-test timestamp cannot precede the backup completion timestamp.",
       };
     }
   }
@@ -1117,61 +1119,71 @@ export const EXPECTED_INDEX_DEFINITIONS: readonly ExpectedIndexDefinition[] = [
     indexName: "wallet_activity_wallet_time_idx",
     tableName: "wallet_activity",
     isUnique: false,
-    definitionPattern: /CREATE\s+INDEX\s+wallet_activity_wallet_time_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(wallet_id,\s*block_time\s+DESC\s+NULLS\s+LAST\)/i,
+    definitionPattern:
+      /CREATE\s+INDEX\s+wallet_activity_wallet_time_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(wallet_id,\s*block_time\s+DESC\s+NULLS\s+LAST\)/i,
   },
   {
     indexName: "wallet_activity_user_time_idx",
     tableName: "wallet_activity",
     isUnique: false,
-    definitionPattern: /CREATE\s+INDEX\s+wallet_activity_user_time_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(user_id,\s*block_time\s+DESC\s+NULLS\s+LAST\)/i,
+    definitionPattern:
+      /CREATE\s+INDEX\s+wallet_activity_user_time_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(user_id,\s*block_time\s+DESC\s+NULLS\s+LAST\)/i,
   },
   {
     indexName: "wallet_activity_signature_idx",
     tableName: "wallet_activity",
     isUnique: false,
-    definitionPattern: /CREATE\s+INDEX\s+wallet_activity_signature_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(signature\)/i,
+    definitionPattern:
+      /CREATE\s+INDEX\s+wallet_activity_signature_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(signature\)/i,
   },
   {
     indexName: "wallet_activity_repair_candidates_idx",
     tableName: "wallet_activity",
     isUnique: false,
-    definitionPattern: /CREATE\s+INDEX\s+wallet_activity_repair_candidates_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(wallet_id,\s*block_time\s+DESC\s+NULLS\s+LAST\)\s+WHERE\s+\(\(status\s*=\s*'unknown'::text\)\s+AND\s+\(fee_lamports\s+IS\s+NULL\)\s+AND\s+\(attempts\s*<\s*3\)\)/i,
+    definitionPattern:
+      /CREATE\s+INDEX\s+wallet_activity_repair_candidates_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(wallet_id,\s*block_time\s+DESC\s+NULLS\s+LAST\)\s+WHERE\s+\(\(status\s*=\s*'unknown'::text\)\s+AND\s+\(fee_lamports\s+IS\s+NULL\)\s+AND\s+\(attempts\s*<\s*3\)\)/i,
   },
   {
     indexName: "invoices_user_id_idx",
     tableName: "invoices",
     isUnique: false,
-    definitionPattern: /CREATE\s+INDEX\s+invoices_user_id_idx\s+ON\s+public\.invoices\s+USING\s+btree\s+\(user_id\)/i,
+    definitionPattern:
+      /CREATE\s+INDEX\s+invoices_user_id_idx\s+ON\s+public\.invoices\s+USING\s+btree\s+\(user_id\)/i,
   },
   {
     indexName: "invoices_status_idx",
     tableName: "invoices",
     isUnique: false,
-    definitionPattern: /CREATE\s+INDEX\s+invoices_status_idx\s+ON\s+public\.invoices\s+USING\s+btree\s+\(status\)/i,
+    definitionPattern:
+      /CREATE\s+INDEX\s+invoices_status_idx\s+ON\s+public\.invoices\s+USING\s+btree\s+\(status\)/i,
   },
   {
     indexName: "invoices_signature_idx",
     tableName: "invoices",
     isUnique: false,
-    definitionPattern: /CREATE\s+INDEX\s+invoices_signature_idx\s+ON\s+public\.invoices\s+USING\s+btree\s+\(payment_signature\)/i,
+    definitionPattern:
+      /CREATE\s+INDEX\s+invoices_signature_idx\s+ON\s+public\.invoices\s+USING\s+btree\s+\(payment_signature\)/i,
   },
   {
     indexName: "billing_payment_signatures_user_idx",
     tableName: "billing_payment_signatures",
     isUnique: false,
-    definitionPattern: /CREATE\s+INDEX\s+billing_payment_signatures_user_idx\s+ON\s+public\.billing_payment_signatures\s+USING\s+btree\s+\(user_id\)/i,
+    definitionPattern:
+      /CREATE\s+INDEX\s+billing_payment_signatures_user_idx\s+ON\s+public\.billing_payment_signatures\s+USING\s+btree\s+\(user_id\)/i,
   },
   {
     indexName: "telegram_link_tokens_user_idx",
     tableName: "telegram_link_tokens",
     isUnique: false,
-    definitionPattern: /CREATE\s+INDEX\s+telegram_link_tokens_user_idx\s+ON\s+public\.telegram_link_tokens\s+USING\s+btree\s+\(user_id\)/i,
+    definitionPattern:
+      /CREATE\s+INDEX\s+telegram_link_tokens_user_idx\s+ON\s+public\.telegram_link_tokens\s+USING\s+btree\s+\(user_id\)/i,
   },
   {
     indexName: "telegram_alert_deliveries_claim_idx",
     tableName: "telegram_alert_deliveries",
     isUnique: false,
-    definitionPattern: /CREATE\s+INDEX\s+telegram_alert_deliveries_claim_idx\s+ON\s+public\.telegram_alert_deliveries\s+USING\s+btree\s+\(user_id,\s*wallet_id,\s*status,\s*attempts\)/i,
+    definitionPattern:
+      /CREATE\s+INDEX\s+telegram_alert_deliveries_claim_idx\s+ON\s+public\.telegram_alert_deliveries\s+USING\s+btree\s+\(user_id,\s*wallet_id,\s*status,\s*attempts\)/i,
   },
   // Migration 0013 — partial index backing fair cron scheduling
   // (WHERE is_paused = false ORDER BY last_synced_at ASC NULLS FIRST).
@@ -1182,10 +1194,19 @@ export const EXPECTED_INDEX_DEFINITIONS: readonly ExpectedIndexDefinition[] = [
     definitionPattern:
       /CREATE\s+INDEX\s+tracked_wallets_cron_fairness_idx\s+ON\s+public\.tracked_wallets\s+USING\s+btree\s+\(last_synced_at(?:\s+ASC)?\s+NULLS\s+FIRST\)/i,
   },
+  // Migration 0018 — address-keyed activity feed
+  // (WHERE address = ? ORDER BY block_time DESC NULLS LAST LIMIT n).
+  {
+    indexName: "wallet_activity_address_time_idx",
+    tableName: "wallet_activity",
+    isUnique: false,
+    definitionPattern:
+      /CREATE\s+INDEX\s+wallet_activity_address_time_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(address,\s*block_time\s+DESC\s+NULLS\s+LAST\)/i,
+  },
 ];
 
 /**
- * Expected custom indexes across migrations 0000-0012.
+ * Expected custom indexes across migrations 0000-0018.
  */
 export const EXPECTED_INDEX_NAMES = EXPECTED_INDEX_DEFINITIONS.map((i) => i.indexName);
 
@@ -1322,7 +1343,9 @@ export async function verifyPostMigrationSchema(
   for (const p of policyRows) {
     const key = `${p.tablename}.${p.policyname}`;
     if (foundPolicyKeys.has(key)) {
-      errors.push(`Duplicate RLS policy detected: '${p.policyname}' on table 'public.${p.tablename}'`);
+      errors.push(
+        `Duplicate RLS policy detected: '${p.policyname}' on table 'public.${p.tablename}'`,
+      );
     }
     foundPolicyKeys.add(key);
   }
@@ -1332,7 +1355,9 @@ export async function verifyPostMigrationSchema(
       (p) => p.tablename === exp.tablename && p.policyname === exp.policyname,
     );
     if (!matched) {
-      errors.push(`Missing expected RLS policy: '${exp.policyname}' on table 'public.${exp.tablename}'`);
+      errors.push(
+        `Missing expected RLS policy: '${exp.policyname}' on table 'public.${exp.tablename}'`,
+      );
       continue;
     }
 
@@ -1372,11 +1397,15 @@ export async function verifyPostMigrationSchema(
   }
 
   // Reject unexpected public policies
-  const expectedPolicyKeys = new Set(EXPECTED_RLS_POLICIES.map((e) => `${e.tablename}.${e.policyname}`));
+  const expectedPolicyKeys = new Set(
+    EXPECTED_RLS_POLICIES.map((e) => `${e.tablename}.${e.policyname}`),
+  );
   for (const p of policyRows) {
     const key = `${p.tablename}.${p.policyname}`;
     if (!expectedPolicyKeys.has(key)) {
-      errors.push(`Unexpected RLS policy detected in 'public': '${p.policyname}' on table '${p.tablename}'`);
+      errors.push(
+        `Unexpected RLS policy detected in 'public': '${p.policyname}' on table '${p.tablename}'`,
+      );
     }
   }
 
@@ -1398,9 +1427,7 @@ export async function verifyPostMigrationSchema(
 
   for (const expTrig of EXPECTED_TRIGGERS) {
     const matched = triggerRows.find(
-      (t) =>
-        t.trigger_name === expTrig.triggerName &&
-        t.event_object_table === expTrig.tableName,
+      (t) => t.trigger_name === expTrig.triggerName && t.event_object_table === expTrig.tableName,
     );
     if (!matched) {
       errors.push(
@@ -2018,7 +2045,8 @@ export async function executeMigrations(
             }
 
             // Acquire advisory lock on the fresh recovery session
-            const recLockTimeoutMs = options.targetConfig?.lockTimeoutMs ?? MIGRATION_LOCK_TIMEOUT_MS;
+            const recLockTimeoutMs =
+              options.targetConfig?.lockTimeoutMs ?? MIGRATION_LOCK_TIMEOUT_MS;
             const recLockDeadline = Date.now() + recLockTimeoutMs;
             while (!recoveryLockAcquired) {
               const lockRes = await recoverySession<{ acquired: boolean }[]>`
@@ -2067,7 +2095,9 @@ export async function executeMigrations(
             }
           } finally {
             if (recoveryLockAcquired) {
-              await recoverySession`SELECT pg_advisory_unlock(${MIGRATION_ADVISORY_LOCK_KEY});`.catch(() => {});
+              await recoverySession`SELECT pg_advisory_unlock(${MIGRATION_ADVISORY_LOCK_KEY});`.catch(
+                () => {},
+              );
             }
             recoverySession.release();
           }

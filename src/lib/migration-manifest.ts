@@ -21,7 +21,7 @@ export function computeNormalizedSha256(content: string): string {
 }
 
 /**
- * Authoritative, immutable manifest of migrations 0000 through 0017.
+ * Authoritative, immutable manifest of migrations 0000 through 0018.
  * Hashes are computed over normalized LF content.
  */
 export const MIGRATION_MANIFEST: readonly MigrationManifestEntry[] = [
@@ -114,6 +114,11 @@ export const MIGRATION_MANIFEST: readonly MigrationManifestEntry[] = [
     sequence: 17,
     filename: "0017_service_role_activity_ingestion.sql",
     sha256: "4f1caeab4039d91ea2246a33e4a26e1517cba9be99a83cbf6b7d4b0110e117b9",
+  },
+  {
+    sequence: 18,
+    filename: "0018_wallet_activity_address_feed_index.sql",
+    sha256: "a37504ac1921401b1f8e4505f4020912582c74c0ae914035bfda0eb7452145db",
   },
 ] as const;
 

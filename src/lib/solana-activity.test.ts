@@ -1890,3 +1890,407 @@ describe("Window 2 — adversarial ingestion (malformed instructions & swap accu
     ]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Window 2 — Meteora DLMM / Raydium CPMM / Pump.fun dynamic-pool edge cases
+// ---------------------------------------------------------------------------
+
+describe("Window 2 — Meteora, Raydium CPMM and Pump.fun pool edge cases", () => {
+  const DLMM_WALLET = "5wJGoVtqi94wM19GZSGjZYsYz7FbJyLhM95Wz7e4v4eV";
+  const POOL_AUTHORITY = "9kYprBfpTgyiFFBcdWimh7zbkask3nh9XB9uAtDyi1CE";
+  const METEORA_DLMM = "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo";
+  const METEORA_DYNAMIC = "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB";
+  const RAYDIUM_CPMM = "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C";
+  const JUPITER_V6 = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
+  const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
+  const MINT_MEME = "48tB3zWseNAs2xwTg3WuLcghTcy9WWRYYNdCVkCFpump";
+  const MINT_WSOL = "So11111111111111111111111111111111111111112";
+  const WALLET_TOKEN_MEME = "WalletTokenMeme11111111111111111111111111";
+  const POOL_VAULT_MEME = "PoolVaultMeme1111111111111111111111111111";
+  const POOL_VAULT_WSOL = "PoolVaultWsol1111111111111111111111111111";
+  const dlmmInfo: SignatureInfo = {
+    signature: "5" + "w".repeat(63),
+    slot: 950,
+    blockTime: 1_700_000_950,
+    err: null,
+  };
+
+  it("registers Meteora DLMM, Meteora Dynamic Pools and Raydium CPMM as DEX venues", () => {
+    for (const programId of [METEORA_DLMM, METEORA_DYNAMIC, RAYDIUM_CPMM, JUPITER_V6]) {
+      expect(DEX_PROGRAM_IDS.has(programId)).toBe(true);
+    }
+  });
+
+  it("attributes a Meteora DLMM buy routed by Jupiter to the wallet only, with exact decimals", () => {
+    const meteoraDlmmBuy: RawTransaction = {
+      slot: 950,
+      blockTime: 1_700_000_950,
+      transaction: {
+        message: {
+          accountKeys: [
+            { pubkey: DLMM_WALLET, signer: true, writable: true },
+            WALLET_TOKEN_MEME,
+            POOL_VAULT_MEME,
+            POOL_VAULT_WSOL,
+            JUPITER_V6,
+            METEORA_DLMM,
+          ],
+          instructions: [{ programIdIndex: 4, accounts: [0, 1, 2, 3], data: "route" }],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000_000, 1, 1, 1, 1, 1],
+        postBalances: [949_995_000, 1, 1, 1, 1, 1],
+        preTokenBalances: [
+          {
+            accountIndex: 1,
+            mint: MINT_MEME,
+            owner: DLMM_WALLET,
+            uiTokenAmount: { amount: "0", decimals: 6, uiAmount: 0 },
+          },
+          {
+            accountIndex: 2,
+            mint: MINT_MEME,
+            owner: POOL_AUTHORITY,
+            uiTokenAmount: { amount: "1000000000000", decimals: 6, uiAmount: 1_000_000 },
+          },
+          {
+            accountIndex: 3,
+            mint: MINT_WSOL,
+            owner: POOL_AUTHORITY,
+            uiTokenAmount: { amount: "50000000000", decimals: 9, uiAmount: 50 },
+          },
+        ],
+        postTokenBalances: [
+          {
+            accountIndex: 1,
+            mint: MINT_MEME,
+            owner: DLMM_WALLET,
+            uiTokenAmount: { amount: "123456000000", decimals: 6, uiAmount: 123_456 },
+          },
+          {
+            accountIndex: 2,
+            mint: MINT_MEME,
+            owner: POOL_AUTHORITY,
+            uiTokenAmount: { amount: "999876544000", decimals: 6, uiAmount: 999_876.544 },
+          },
+          {
+            accountIndex: 3,
+            mint: MINT_WSOL,
+            owner: POOL_AUTHORITY,
+            uiTokenAmount: { amount: "49980000000", decimals: 9, uiAmount: 49.98 },
+          },
+        ],
+        innerInstructions: [
+          { index: 0, instructions: [{ programIdIndex: 5, accounts: [2, 3], data: "swap" }] },
+        ],
+      },
+    };
+
+    const row = normalizeActivity(dlmmInfo, meteoraDlmmBuy, DLMM_WALLET);
+    expect(row).not.toBeNull();
+    expect(row?.classification).toBe("swap");
+    expect(row?.token_metadata_status).toBe("complete");
+    // Pool vault snapshots belong to the pool authority and must never leak
+    // into the tracked wallet's balance.
+    expect(row?.token_deltas).toEqual([
+      { mint: MINT_MEME, amountDelta: "123456000000", decimals: 6, uiAmountDelta: 123_456 },
+    ]);
+    // -50,005,000 lamports net + 5,000 fee == -50,000,000 SOL spend.
+    expect(row?.intelligence.sol_delta_lamports).toBe("-50000000");
+    expect(row?.intelligence.involvement).toBe("SIGNER_FEE_PAYER");
+  });
+
+  it("keeps a u64-sized Meteora Dynamic Pools sell exact even when the UI float is unavailable", () => {
+    const meteoraDynamicSell: RawTransaction = {
+      slot: 951,
+      blockTime: 1_700_000_951,
+      transaction: {
+        message: {
+          accountKeys: [
+            { pubkey: DLMM_WALLET, signer: true, writable: true },
+            WALLET_TOKEN_MEME,
+            POOL_VAULT_MEME,
+            COMPUTE_BUDGET,
+          ],
+          instructions: [{ programId: COMPUTE_BUDGET, accounts: [], data: "limit" }],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000_000, 1, 1, 1],
+        postBalances: [999_995_000, 1, 1, 1],
+        preTokenBalances: [
+          {
+            accountIndex: 1,
+            mint: MINT_MEME,
+            owner: DLMM_WALLET,
+            uiTokenAmount: { amount: "18446744073709551615", decimals: 9, uiAmount: null },
+          },
+          {
+            accountIndex: 2,
+            mint: MINT_MEME,
+            owner: POOL_AUTHORITY,
+            uiTokenAmount: { amount: "0", decimals: 9, uiAmount: 0 },
+          },
+        ],
+        postTokenBalances: [
+          {
+            accountIndex: 1,
+            mint: MINT_MEME,
+            owner: DLMM_WALLET,
+            uiTokenAmount: { amount: "0", decimals: 9, uiAmount: 0 },
+          },
+          {
+            accountIndex: 2,
+            mint: MINT_MEME,
+            owner: POOL_AUTHORITY,
+            uiTokenAmount: { amount: "18446744073709551615", decimals: 9, uiAmount: null },
+          },
+        ],
+        // Inner routing only: the top-level instruction is a compute-budget call.
+        innerInstructions: [{ instructions: [{ programId: METEORA_DYNAMIC, accounts: [1, 2] }] }],
+      },
+    };
+
+    const row = normalizeActivity(dlmmInfo, meteoraDynamicSell, DLMM_WALLET);
+    expect(row).not.toBeNull();
+    expect(row?.classification).toBe("swap");
+    expect(row?.token_metadata_status).toBe("complete");
+    // The exact u64 raw value survives; the float view is refused rather than
+    // rounded, so UI code must use the raw string.
+    expect(row?.token_deltas).toEqual([
+      {
+        mint: MINT_MEME,
+        amountDelta: "-18446744073709551615",
+        decimals: 9,
+        uiAmountDelta: null,
+      },
+    ]);
+    expect(row?.intelligence.sol_delta_lamports).toBe("0");
+  });
+
+  it("parses a Raydium CPMM two-mint swap with 0- and 6-decimal accounts exactly", () => {
+    const cpmmSwap: RawTransaction = {
+      slot: 952,
+      blockTime: 1_700_000_952,
+      transaction: {
+        message: {
+          accountKeys: [
+            { pubkey: DLMM_WALLET, signer: true, writable: true },
+            "WalletTokenA111111111111111111111111111111",
+            "WalletTokenB111111111111111111111111111111",
+            COMPUTE_BUDGET,
+            "PoolVaultA11111111111111111111111111111111",
+            "PoolVaultB11111111111111111111111111111111",
+            RAYDIUM_CPMM,
+          ],
+          instructions: [{ programIdIndex: 3, accounts: [], data: "limit" }],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000_000, 1, 1, 1, 1, 1, 1],
+        postBalances: [999_995_000, 1, 1, 1, 1, 1, 1],
+        preTokenBalances: [
+          {
+            accountIndex: 1,
+            mint: MINT_MEME,
+            owner: DLMM_WALLET,
+            uiTokenAmount: { amount: "10", decimals: 0, uiAmount: 10 },
+          },
+          {
+            accountIndex: 2,
+            mint: MINT_WSOL,
+            owner: DLMM_WALLET,
+            uiTokenAmount: { amount: "0", decimals: 6, uiAmount: 0 },
+          },
+          {
+            accountIndex: 4,
+            mint: MINT_MEME,
+            owner: POOL_AUTHORITY,
+            uiTokenAmount: { amount: "0", decimals: 0, uiAmount: 0 },
+          },
+          {
+            accountIndex: 5,
+            mint: MINT_WSOL,
+            owner: POOL_AUTHORITY,
+            uiTokenAmount: { amount: "9000000", decimals: 6, uiAmount: 9 },
+          },
+        ],
+        postTokenBalances: [
+          {
+            accountIndex: 1,
+            mint: MINT_MEME,
+            owner: DLMM_WALLET,
+            uiTokenAmount: { amount: "0", decimals: 0, uiAmount: 0 },
+          },
+          {
+            accountIndex: 2,
+            mint: MINT_WSOL,
+            owner: DLMM_WALLET,
+            uiTokenAmount: { amount: "1500000", decimals: 6, uiAmount: 1.5 },
+          },
+          {
+            accountIndex: 4,
+            mint: MINT_MEME,
+            owner: POOL_AUTHORITY,
+            uiTokenAmount: { amount: "10", decimals: 0, uiAmount: 10 },
+          },
+          {
+            accountIndex: 5,
+            mint: MINT_WSOL,
+            owner: POOL_AUTHORITY,
+            uiTokenAmount: { amount: "7500000", decimals: 6, uiAmount: 7.5 },
+          },
+        ],
+        innerInstructions: [
+          { index: 0, instructions: [{ programIdIndex: 6, accounts: [1, 2, 4, 5] }] },
+        ],
+      },
+    };
+
+    const row = normalizeActivity(dlmmInfo, cpmmSwap, DLMM_WALLET);
+    expect(row).not.toBeNull();
+    expect(row?.classification).toBe("swap");
+    expect(row?.token_metadata_status).toBe("complete");
+
+    const byMint = Object.fromEntries(
+      (row?.token_deltas ?? []).map((delta) => [delta.mint, delta]),
+    );
+    expect(byMint[MINT_MEME]).toEqual({
+      mint: MINT_MEME,
+      amountDelta: "-10",
+      decimals: 0,
+      uiAmountDelta: -10,
+    });
+    expect(byMint[MINT_WSOL]).toEqual({
+      mint: MINT_WSOL,
+      amountDelta: "1500000",
+      decimals: 6,
+      uiAmountDelta: 1.5,
+    });
+    expect(row?.token_deltas).toHaveLength(2);
+  });
+
+  it("marks metadata partial when a pool vault snapshot omits its owner", () => {
+    const missingOwnerVault: RawTransaction = {
+      slot: 953,
+      blockTime: 1_700_000_953,
+      transaction: {
+        message: {
+          accountKeys: [
+            { pubkey: DLMM_WALLET, signer: true, writable: true },
+            WALLET_TOKEN_MEME,
+            POOL_VAULT_MEME,
+            METEORA_DLMM,
+          ],
+          instructions: [{ programId: METEORA_DLMM, accounts: [], data: "swap" }],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000_000, 1, 1, 1],
+        postBalances: [999_995_000, 1, 1, 1],
+        preTokenBalances: [
+          {
+            accountIndex: 1,
+            mint: MINT_MEME,
+            owner: DLMM_WALLET,
+            uiTokenAmount: { amount: "0", decimals: 6, uiAmount: 0 },
+          },
+          {
+            accountIndex: 2,
+            mint: MINT_MEME,
+            uiTokenAmount: { amount: "1000", decimals: 6, uiAmount: 0.001 },
+          },
+        ],
+        postTokenBalances: [
+          {
+            accountIndex: 1,
+            mint: MINT_MEME,
+            owner: DLMM_WALLET,
+            uiTokenAmount: { amount: "500", decimals: 6, uiAmount: 0.0005 },
+          },
+          {
+            accountIndex: 2,
+            mint: MINT_MEME,
+            uiTokenAmount: { amount: "500", decimals: 6, uiAmount: 0.0005 },
+          },
+        ],
+      },
+    };
+
+    const row = normalizeActivity(dlmmInfo, missingOwnerVault, DLMM_WALLET);
+    expect(row).not.toBeNull();
+    // Unknown ownership is never assumed to belong to the wallet, and never
+    // treated as proof of a zero balance: the snapshot is downgraded.
+    expect(row?.token_metadata_status).toBe("partial");
+    expect(row?.token_deltas).toEqual([
+      { mint: MINT_MEME, amountDelta: "500", decimals: 6, uiAmountDelta: 0.0005 },
+    ]);
+  });
+
+  it("attributes a Pump.fun bonding-curve sell that closes the wallet token account", () => {
+    const pumpSell: RawTransaction = {
+      slot: 954,
+      blockTime: 1_700_000_954,
+      transaction: {
+        message: {
+          accountKeys: [
+            { pubkey: DLMM_WALLET, signer: true, writable: true },
+            WALLET_TOKEN_MEME,
+            POOL_VAULT_MEME,
+            PUMPFUN_PROGRAM_ID,
+          ],
+          instructions: [{ programId: PUMPFUN_PROGRAM_ID, accounts: [0, 1, 2], data: "sell" }],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000_000, 1, 1, 1],
+        postBalances: [1_049_995_000, 1, 1, 1],
+        preTokenBalances: [
+          {
+            accountIndex: 1,
+            mint: MINT_MEME,
+            owner: DLMM_WALLET,
+            uiTokenAmount: { amount: "500000000", decimals: 6, uiAmount: 500 },
+          },
+          {
+            accountIndex: 2,
+            mint: MINT_MEME,
+            owner: POOL_AUTHORITY,
+            uiTokenAmount: { amount: "0", decimals: 6, uiAmount: 0 },
+          },
+        ],
+        // The wallet's token account is closed: no post entry exists for it.
+        postTokenBalances: [
+          {
+            accountIndex: 2,
+            mint: MINT_MEME,
+            owner: POOL_AUTHORITY,
+            uiTokenAmount: { amount: "500000000", decimals: 6, uiAmount: 500 },
+          },
+        ],
+      },
+    };
+
+    const row = normalizeActivity(dlmmInfo, pumpSell, DLMM_WALLET);
+    expect(row).not.toBeNull();
+    expect(row?.classification).toBe("swap");
+    expect(row?.token_metadata_status).toBe("complete");
+    expect(row?.token_deltas).toEqual([
+      { mint: MINT_MEME, amountDelta: "-500000000", decimals: 6, uiAmountDelta: -500 },
+    ]);
+    // +50,000,000 lamports net movement includes the fee: +50,005,000 - 5,000.
+    expect(row?.intelligence.sol_delta_lamports).toBe("50000000");
+    expect(row?.intelligence.involvement).toBe("SIGNER_FEE_PAYER");
+  });
+});

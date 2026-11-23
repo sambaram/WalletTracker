@@ -191,7 +191,7 @@ type TrackedWalletsWriteBuilder = {
   }>;
 };
 
-/** `upsert(rows, { onConflict, ignoreDuplicates }).select("id")`. */
+/** `upsert(rows, { onConflict, ignoreDuplicates }).select("id, signature")`. */
 type ActivityUpsertBuilder = {
   select: (columns: "id") => PromiseLike<{
     data: { id: string }[] | null;
@@ -368,7 +368,7 @@ export async function runSync(
             is_paused: false,
             checkpoint_at: new Date().toISOString(),
           },
-          { onConflict: "user_id,address" }
+          { onConflict: "user_id,address" },
         )
         .select("id, user_id, address, label, is_paused, checkpoint_signature")
         .maybeSingle();
@@ -453,18 +453,10 @@ export async function runSync(
     let pageSignatures: SignatureInfo[];
     try {
       pageSignatures = beforeCursor
-        ? await services.getSignaturesForAddress(
-            config,
-            wallet.address,
-            limit,
-            fetch,
-            { before: beforeCursor },
-          )
-        : await services.getSignaturesForAddress(
-            config,
-            wallet.address,
-            limit,
-          );
+        ? await services.getSignaturesForAddress(config, wallet.address, limit, fetch, {
+            before: beforeCursor,
+          })
+        : await services.getSignaturesForAddress(config, wallet.address, limit);
     } catch (error) {
       if (error instanceof SolanaRpcError) {
         console.error("syncWalletActivity:rpc", error.kind, error.status);
@@ -515,7 +507,11 @@ export async function runSync(
   // Fetch transaction details with bounded concurrency (5 parallel requests)
   // Bounded pool prevents overloading RPC, eliminates serverless timeout, and halts cleanly on rate limit.
   const defaultConcurrency =
-    typeof process !== "undefined" && process.env["VITEST"] && !process.env["SOLANA_SYNC_CONCURRENCY"] ? 1 : 5;
+    typeof process !== "undefined" &&
+    process.env["VITEST"] &&
+    !process.env["SOLANA_SYNC_CONCURRENCY"]
+      ? 1
+      : 5;
   const CONCURRENCY = Math.max(1, Math.min(5, params.concurrency ?? defaultConcurrency));
   const normalized: NormalizedActivity[] = [];
   let unavailable = 0;
@@ -635,10 +631,17 @@ export async function runSync(
 
   // ignoreDuplicates => the unique (wallet_id, signature) constraint makes
   // re-running a refresh idempotent instead of erroring.
+  //
+  // `signature` is requested alongside the id because ON CONFLICT DO NOTHING
+  // skips duplicates ANYWHERE in the batch, not just at the tail: the returned
+  // rows are exactly the ones PostgreSQL inserted. Correlating by signature
+  // (rather than array position) keeps every new id attached to its own
+  // normalized row, so an interleaved duplicate can never make an alert carry
+  // another transaction's signature or classification.
   const { data: insertedRows, error: insertError } = await supabase
     .from(ACTIVITY_TABLE)
     .upsert(rows, { onConflict: "wallet_id,signature", ignoreDuplicates: true })
-    .select("id");
+    .select("id, signature");
 
   if (insertError) {
     console.error("syncWalletActivity:insert", insertError.code);
@@ -684,6 +687,21 @@ export async function runSync(
   // carried in the result rather than re-queried later.
   const insertedActivityIds = (insertedRows ?? []).map((row: { id: string }) => row.id);
 
+  // Each returned row belongs to exactly one normalized row. Resolve that pair
+  // by signature: ON CONFLICT DO NOTHING can skip a duplicate in the MIDDLE of
+  // the batch, so position is not a valid correlation key. The positional
+  // fallback exists only for legacy fakes that do not echo the requested
+  // columns back; the real PostgREST response always includes `signature`.
+  type InsertedRow = { id: string; signature?: string | null };
+  const insertedRowList = (insertedRows ?? []) as InsertedRow[];
+  const normalizedBySignature = new Map<string, NormalizedActivity>(
+    normalized.map((item) => [item.signature, item]),
+  );
+  const resolveInsertedNormalized = (row: InsertedRow, index: number): NormalizedActivity | null =>
+    (typeof row.signature === "string" ? normalizedBySignature.get(row.signature) : undefined) ??
+    normalized[index] ??
+    null;
+
   // Stage B Per-User Telegram alert delivery & retry processing:
   // Evaluated for newly inserted activity items and any pending/retriable outbox deliveries for this wallet.
   // When an explicit user chat is linked, delivers per-user via outbox.
@@ -714,9 +732,10 @@ export async function runSync(
       }
     }
 
-    // Map newly inserted rows with their assigned IDs
-    const insertedActivityItems = (insertedRows ?? []).map((row: { id: string }, idx: number) => {
-      const norm = normalized[idx];
+    // Map newly inserted rows with their assigned IDs. Pairing is by
+    // signature, so each alert describes the row its id actually owns.
+    const insertedActivityItems = insertedRowList.map((row, idx) => {
+      const norm = resolveInsertedNormalized(row, idx);
       return {
         id: row.id,
         wallet_id: wallet.id,
@@ -757,7 +776,9 @@ export async function runSync(
       outboxRes.reason === "user_not_linked" &&
       operatorConfig?.chatId
     ) {
-      const insertedNormalized = normalized.slice(0, inserted);
+      const insertedNormalized = insertedRowList
+        .map((row, idx) => resolveInsertedNormalized(row, idx))
+        .filter((item): item is NormalizedActivity => item !== null);
       for (const item of insertedNormalized) {
         const message = formatTelegramAlert({
           signature: item.signature,
@@ -811,7 +832,7 @@ export const syncWalletActivity = createServerFn({ method: "POST" })
     const isWalletAuth = Boolean(
       (context as any).isWalletAuth ||
       (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
-      Boolean((context as any).walletAddress)
+      Boolean((context as any).walletAddress),
     );
     if (isWalletAuth) {
       try {
@@ -1076,14 +1097,11 @@ export async function executeListWalletActivity(
           row.has_sol_balance_change,
         token_metadata_status:
           intelligence?.token_metadata_status ?? row.token_metadata_status ?? null,
-        wallet_fee_lamports:
-          intelligence?.wallet_fee_lamports ?? row.wallet_fee_lamports ?? null,
+        wallet_fee_lamports: intelligence?.wallet_fee_lamports ?? row.wallet_fee_lamports ?? null,
         transaction_fee_lamports:
           intelligence?.transaction_fee_lamports ?? row.transaction_fee_lamports ?? null,
-        failure_message:
-          intelligence?.failure?.message ?? row.failure_message ?? null,
-        failure_program_id:
-          intelligence?.failure?.program_id ?? row.failure_program_id ?? null,
+        failure_message: intelligence?.failure?.message ?? row.failure_message ?? null,
+        failure_program_id: intelligence?.failure?.program_id ?? row.failure_program_id ?? null,
         failure_instruction_index:
           intelligence?.failure?.instruction_index ?? row.failure_instruction_index ?? null,
         mev_tip: intelligence?.mev_tip ?? row.mev_tip ?? null,
@@ -1102,7 +1120,7 @@ export const listWalletActivity = createServerFn({ method: "POST" })
     const isWalletAuth = Boolean(
       (context as any).isWalletAuth ||
       (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
-      Boolean((context as any).walletAddress)
+      Boolean((context as any).walletAddress),
     );
     let db = context.supabase as any;
     if (isWalletAuth) {

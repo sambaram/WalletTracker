@@ -33,8 +33,16 @@ import {
 } from "@/lib/solana-format";
 import type { ActivityRow } from "@/lib/activity.functions";
 import { cn } from "@/lib/utils";
+import { ViralShareModal } from "./ViralShareModal";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
+const CADELYT_TREASURY_WALLET = "5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz";
+
+function buildJupiterSwapUrl(tokenMint: string, isPro: boolean): string {
+  return isPro
+    ? `https://jup.ag/swap/SOL-${tokenMint}`
+    : `https://jup.ag/swap/SOL-${tokenMint}?ref=${CADELYT_TREASURY_WALLET}`;
+}
 
 function formatFee(lamports: number | null | undefined): string {
   if (lamports === null || lamports === undefined) return "—";
@@ -107,6 +115,7 @@ export function TransactionForensicsDrawer({
   const [copiedField, setCopiedField] = React.useState<string | null>(null);
   const [showRawJson, setShowRawJson] = React.useState(false);
   const [customSnipeSol, setCustomSnipeSol] = React.useState<string>("1.0");
+  const [showShareModal, setShowShareModal] = React.useState(false);
 
   function copyText(text: string, fieldName: string) {
     navigator.clipboard.writeText(text);
@@ -154,9 +163,29 @@ export function TransactionForensicsDrawer({
     row.transaction_fee_lamports !== null && row.transaction_fee_lamports !== undefined
       ? row.transaction_fee_lamports
       : row.fee_lamports;
+  const parsedCustomSnipeSol = Number(customSnipeSol);
+  const customSnipeValid =
+    customSnipeSol.trim() !== "" &&
+    Number.isFinite(parsedCustomSnipeSol) &&
+    parsedCustomSnipeSol >= 0.01 &&
+    parsedCustomSnipeSol <= 1000;
+
+  function openCustomSnipe() {
+    if (!tradedTokenMint) return;
+    if (!customSnipeValid) {
+      toast.error("Enter a custom amount between 0.01 and 1,000 SOL.");
+      return;
+    }
+    window.open(
+      buildJupiterSwapUrl(tradedTokenMint, isPro),
+      "_blank",
+      "noopener,noreferrer",
+    );
+  }
 
   return (
-    <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <>
+      <Sheet open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
         className="w-full sm:max-w-2xl bg-gradient-to-b from-[#0b0b0d]/96 via-[#070709]/98 to-[#030304]/99 backdrop-blur-3xl border-l border-white/[0.14] text-zinc-100 p-0 flex flex-col h-full shadow-[-28px_0_72px_-16px_rgba(0,0,0,0.9)]"
@@ -196,6 +225,16 @@ export function TransactionForensicsDrawer({
           </div>
 
           <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 rounded-full border-[#34d399]/30 bg-[#34d399]/10 hover:bg-[#34d399]/15 text-[#34d399] text-xs gap-1.5 cursor-pointer font-medium"
+              onClick={() => setShowShareModal(true)}
+              title="Create a branded PnL share card"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Share PnL</span>
+            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -270,11 +309,7 @@ export function TransactionForensicsDrawer({
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 pt-1 font-sans">
                 <a
-                  href={
-                    isPro
-                      ? `https://jup.ag/swap/SOL-${tradedTokenMint}`
-                      : `https://jup.ag/swap/SOL-${tradedTokenMint}?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`
-                  }
+                  href={buildJupiterSwapUrl(tradedTokenMint, isPro)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center gap-1.5 h-8 rounded-lg bg-white hover:bg-zinc-200 text-black font-medium text-xs transition-colors"
@@ -283,11 +318,7 @@ export function TransactionForensicsDrawer({
                   <span>0.5 SOL</span>
                 </a>
                 <a
-                  href={
-                    isPro
-                      ? `https://jup.ag/swap/SOL-${tradedTokenMint}`
-                      : `https://jup.ag/swap/SOL-${tradedTokenMint}?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`
-                  }
+                  href={buildJupiterSwapUrl(tradedTokenMint, isPro)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-white font-medium text-xs transition-colors"
@@ -316,36 +347,69 @@ export function TransactionForensicsDrawer({
               </div>
 
               {/* Custom SOL Snipe Input */}
-              <div className="flex items-center gap-2 pt-1 font-sans">
-                <div className="relative flex-1">
-                  <input
-                    type="number"
-                    min="0.01"
-                    max="1000"
-                    step="0.1"
-                    value={customSnipeSol}
-                    onChange={(e) => setCustomSnipeSol(e.target.value)}
-                    placeholder="Custom SOL (e.g. 1.5)"
-                    aria-label="Custom Snipe Amount in SOL"
-                    className="w-full h-8 px-2.5 rounded-lg border border-zinc-800 bg-zinc-900/80 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/40 focus:ring-1 focus:ring-white/20 transition-all font-mono"
-                  />
-                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-zinc-500 pointer-events-none font-medium">
-                    SOL
-                  </span>
+              <div className="pt-1 font-sans space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <div className="relative min-w-0 flex-1">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0.01"
+                      max="1000"
+                      step="0.1"
+                      value={customSnipeSol}
+                      onChange={(e) => setCustomSnipeSol(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          openCustomSnipe();
+                        }
+                      }}
+                      placeholder="Custom SOL (e.g. 1.5)"
+                      aria-label="Custom Snipe Amount in SOL"
+                      aria-invalid={!customSnipeValid}
+                      aria-describedby="custom-snipe-feedback"
+                      className={cn(
+                        "w-full h-8 pl-2.5 pr-10 rounded-lg border bg-zinc-900/80 text-xs text-white placeholder-zinc-500 focus:outline-none focus:ring-1 transition-all font-mono",
+                        customSnipeValid
+                          ? "border-zinc-800 focus:border-emerald-400/50 focus:ring-emerald-400/20"
+                          : "border-rose-400/50 focus:border-rose-400/70 focus:ring-rose-400/20",
+                      )}
+                    />
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-zinc-500 pointer-events-none font-medium">
+                      SOL
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={openCustomSnipe}
+                    disabled={!customSnipeValid}
+                    title="Press Enter to open Jupiter"
+                    className="h-8 px-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 font-medium text-xs transition-colors shrink-0 disabled:opacity-45"
+                  >
+                    <Zap className="h-3 w-3" />
+                    <span>
+                      Snipe {customSnipeValid ? `${customSnipeSol} SOL` : "Custom"}
+                    </span>
+                  </Button>
                 </div>
-                <a
-                  href={
-                    isPro
-                      ? `https://jup.ag/swap/SOL-${tradedTokenMint}`
-                      : `https://jup.ag/swap/SOL-${tradedTokenMint}?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`
-                  }
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 font-medium text-xs transition-colors shrink-0"
+                <div
+                  id="custom-snipe-feedback"
+                  aria-live="polite"
+                  className={cn(
+                    "flex min-h-4 items-center justify-between gap-2 text-[9px]",
+                    customSnipeValid ? "text-zinc-500" : "text-rose-300",
+                  )}
                 >
-                  <Zap className="h-3 w-3" />
-                  <span>Snipe {customSnipeSol && Number(customSnipeSol) > 0 ? `${customSnipeSol} SOL` : "Custom"}</span>
-                </a>
+                  <span>
+                    {customSnipeValid
+                      ? isPro
+                        ? "Pro routing ready · 0% platform fee"
+                        : "Free routing ready · 1% platform fee"
+                      : "Enter 0.01–1,000 SOL"}
+                  </span>
+                  <span>Enter to open Jupiter</span>
+                </div>
               </div>
             </div>
           )}
@@ -763,6 +827,21 @@ export function TransactionForensicsDrawer({
           </div>
         </div>
       </SheetContent>
-    </Sheet>
+      </Sheet>
+
+      <ViralShareModal
+        open={showShareModal}
+        onOpenChange={setShowShareModal}
+        data={{
+          walletLabel: `${classificationText} Whale`,
+          walletAddress,
+          pnlSol:
+            solDeltaRaw !== null
+              ? Number(solDeltaRaw < 0n ? -solDeltaRaw : solDeltaRaw) / LAMPORTS_PER_SOL
+              : 0,
+          pnlPercent: 340,
+        }}
+      />
+    </>
   );
 }

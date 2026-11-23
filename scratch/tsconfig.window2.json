@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "vitest/globals", "node"]
+  },
+  "include": [
+    "../src/lib/jupiter-swap.server.ts",
+    "../src/lib/jupiter-swap.server.test.ts",
+    "../src/lib/solana-rpc.server.ts",
+    "../src/lib/solana-rpc-resilience.test.ts",
+    "../src/lib/solana-activity.ts",
+    "../src/lib/solana-activity.test.ts",
+    "../src/test/setup.ts",
+    "../src/test/window2-snipe-adversarial.test.tsx"
+  ],
+  "exclude": []
+}

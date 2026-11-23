@@ -31,8 +31,8 @@ describe("safe-migration-runner unit logic", () => {
     expect(MIGRATION_HISTORY_TABLE_DDL).toContain("REVOKE ALL ON SCHEMA cadelyt_meta FROM PUBLIC");
   });
 
-  it("manifest exports exactly 17 migrations", () => {
-    expect(MIGRATION_MANIFEST.length).toBe(18);
+  it("manifest exports exactly 19 migrations", () => {
+    expect(MIGRATION_MANIFEST.length).toBe(19);
   });
 
   describe("validateTargetAllowList pure unit checks", () => {
@@ -103,7 +103,9 @@ describe("safe-migration-runner unit logic", () => {
         validStagingConfig,
       );
       expect(res.valid).toBe(false);
-      expect(res.reason).toContain("Target host (other-staging.example.com:5432) is not permitted by allow-list");
+      expect(res.reason).toContain(
+        "Target host (other-staging.example.com:5432) is not permitted by allow-list",
+      );
     });
 
     it("rejects unapproved port on allowed host", () => {
@@ -113,7 +115,9 @@ describe("safe-migration-runner unit logic", () => {
         validStagingConfig,
       );
       expect(res.valid).toBe(false);
-      expect(res.reason).toContain("Target host (db.zafbemoqtnhtbccubfgu.supabase.co:6543) is not permitted by allow-list");
+      expect(res.reason).toContain(
+        "Target host (db.zafbemoqtnhtbccubfgu.supabase.co:6543) is not permitted by allow-list",
+      );
     });
 
     it("rejects unauthorized database name", () => {
@@ -124,7 +128,9 @@ describe("safe-migration-runner unit logic", () => {
         validStagingConfig,
       );
       expect(res.valid).toBe(false);
-      expect(res.reason).toContain("Target database (production_db) is not permitted by allow-list");
+      expect(res.reason).toContain(
+        "Target database (production_db) is not permitted by allow-list",
+      );
     });
 
     it("rejects unauthorized database role/user", () => {
@@ -161,7 +167,9 @@ describe("safe-migration-runner unit logic", () => {
         ipRestrictedConfig,
       );
       expect(res.valid).toBe(false);
-      expect(res.reason).toContain("Target database server IP (198.51.100.99) does not match allowed server IPs allow-list");
+      expect(res.reason).toContain(
+        "Target database server IP (198.51.100.99) does not match allowed server IPs allow-list",
+      );
     });
   });
 
@@ -252,7 +260,9 @@ describe("safe-migration-runner unit logic", () => {
         validStagingConfig,
       );
       expect(res.valid).toBe(false);
-      expect(res.reason).toContain("Connected database role (unauthorized_user) is not permitted by allow-list");
+      expect(res.reason).toContain(
+        "Connected database role (unauthorized_user) is not permitted by allow-list",
+      );
     });
 
     it("strictly prevents staging mode from targeting production", () => {
@@ -312,7 +322,12 @@ describe("safe-migration-runner unit logic", () => {
 
     it("fails closed when allow-list configuration is missing or empty", () => {
       const resEmpty = validatePreConnectionTarget(
-        { host: "db.zafbemoqtnhtbccubfgu.supabase.co", port: 5432, database: "postgres", user: "postgres" },
+        {
+          host: "db.zafbemoqtnhtbccubfgu.supabase.co",
+          port: 5432,
+          database: "postgres",
+          user: "postgres",
+        },
         { allowedHosts: [], allowedDatabases: ["postgres"], allowedUsers: ["postgres"] },
       );
       expect(resEmpty.valid).toBe(false);
@@ -518,7 +533,9 @@ describe("safe-migration-runner unit logic", () => {
           wrongRefConfig,
         );
         expect(res.valid).toBe(false);
-        expect(res.reason).toContain("Production profile requires projectRef 'jlocpfuhffavjrnqirnb'");
+        expect(res.reason).toContain(
+          "Production profile requires projectRef 'jlocpfuhffavjrnqirnb'",
+        );
       });
 
       it("fails closed when host does not contain production project reference", () => {
@@ -556,7 +573,9 @@ describe("safe-migration-runner unit logic", () => {
           { environment: "production", projectRef: EXPECTED_PRODUCTION_PROJECT_REF },
         );
         expect(res.valid).toBe(false);
-        expect(res.reason).toContain("Production target allow-list configuration is incomplete or missing");
+        expect(res.reason).toContain(
+          "Production target allow-list configuration is incomplete or missing",
+        );
       });
     });
 
@@ -632,7 +651,9 @@ describe("safe-migration-runner unit logic", () => {
             now,
           );
           expect(unpermittedRes.valid).toBe(false);
-          expect(unpermittedRes.reason).toContain("evidenceSource 'UNVERIFIED_S3_BUCKET' is not permitted");
+          expect(unpermittedRes.reason).toContain(
+            "evidenceSource 'UNVERIFIED_S3_BUCKET' is not permitted",
+          );
         });
 
         it("fails closed when LOGICAL timestamp is invalid or PREFLIGHT-CHECK", () => {
@@ -688,14 +709,18 @@ describe("safe-migration-runner unit logic", () => {
             now,
           );
           expect(missingShaRes.valid).toBe(false);
-          expect(missingShaRes.reason).toContain("requires artifactSha256 to be explicitly provided");
+          expect(missingShaRes.reason).toContain(
+            "requires artifactSha256 to be explicitly provided",
+          );
 
           const invalidShaRes = validateBackupAttestation(
             { ...validLogicalAttestation, artifactSha256: "not-a-valid-sha256-hash" },
             now,
           );
           expect(invalidShaRes.valid).toBe(false);
-          expect(invalidShaRes.reason).toContain("must be a valid 64-character hexadecimal SHA-256 digest");
+          expect(invalidShaRes.reason).toContain(
+            "must be a valid 64-character hexadecimal SHA-256 digest",
+          );
         });
 
         it("fails closed when LOGICAL artifactSizeBytes is missing, zero, or negative", () => {
@@ -736,7 +761,9 @@ describe("safe-migration-runner unit logic", () => {
             now,
           );
           expect(missingStatusRes.valid).toBe(false);
-          expect(missingStatusRes.reason).toContain("requires restoreTestStatus to be explicitly provided");
+          expect(missingStatusRes.reason).toContain(
+            "requires restoreTestStatus to be explicitly provided",
+          );
 
           const failedStatusRes = validateBackupAttestation(
             { ...validLogicalAttestation, restoreTestStatus: "FAILED" },
@@ -752,7 +779,9 @@ describe("safe-migration-runner unit logic", () => {
             now,
           );
           expect(missingTimeRes.valid).toBe(false);
-          expect(missingTimeRes.reason).toContain("requires restoreTestTimestamp to be explicitly provided");
+          expect(missingTimeRes.reason).toContain(
+            "requires restoreTestTimestamp to be explicitly provided",
+          );
 
           const futureRestoreRes = validateBackupAttestation(
             {
@@ -774,7 +803,9 @@ describe("safe-migration-runner unit logic", () => {
             now,
           );
           expect(restoreBeforeBackupRes.valid).toBe(false);
-          expect(restoreBeforeBackupRes.reason).toContain("cannot precede the backup completion timestamp");
+          expect(restoreBeforeBackupRes.reason).toContain(
+            "cannot precede the backup completion timestamp",
+          );
         });
 
         it("fails closed when LOGICAL projectRef does not match production", () => {
@@ -1041,22 +1072,26 @@ describe("safe-migration-runner unit logic", () => {
         {
           indexname: "wallet_activity_wallet_time_idx",
           tablename: "wallet_activity",
-          indexdef: "CREATE INDEX wallet_activity_wallet_time_idx ON public.wallet_activity USING btree (wallet_id, block_time DESC NULLS LAST)",
+          indexdef:
+            "CREATE INDEX wallet_activity_wallet_time_idx ON public.wallet_activity USING btree (wallet_id, block_time DESC NULLS LAST)",
         },
         {
           indexname: "wallet_activity_user_time_idx",
           tablename: "wallet_activity",
-          indexdef: "CREATE INDEX wallet_activity_user_time_idx ON public.wallet_activity USING btree (user_id, block_time DESC NULLS LAST)",
+          indexdef:
+            "CREATE INDEX wallet_activity_user_time_idx ON public.wallet_activity USING btree (user_id, block_time DESC NULLS LAST)",
         },
         {
           indexname: "wallet_activity_signature_idx",
           tablename: "wallet_activity",
-          indexdef: "CREATE INDEX wallet_activity_signature_idx ON public.wallet_activity USING btree (signature)",
+          indexdef:
+            "CREATE INDEX wallet_activity_signature_idx ON public.wallet_activity USING btree (signature)",
         },
         {
           indexname: "wallet_activity_repair_candidates_idx",
           tablename: "wallet_activity",
-          indexdef: "CREATE INDEX wallet_activity_repair_candidates_idx ON public.wallet_activity USING btree (wallet_id, block_time DESC NULLS LAST) WHERE ((status = 'unknown'::text) AND (fee_lamports IS NULL) AND (attempts < 3))",
+          indexdef:
+            "CREATE INDEX wallet_activity_repair_candidates_idx ON public.wallet_activity USING btree (wallet_id, block_time DESC NULLS LAST) WHERE ((status = 'unknown'::text) AND (fee_lamports IS NULL) AND (attempts < 3))",
         },
         {
           indexname: "invoices_user_id_idx",
@@ -1071,28 +1106,40 @@ describe("safe-migration-runner unit logic", () => {
         {
           indexname: "invoices_signature_idx",
           tablename: "invoices",
-          indexdef: "CREATE INDEX invoices_signature_idx ON public.invoices USING btree (payment_signature)",
+          indexdef:
+            "CREATE INDEX invoices_signature_idx ON public.invoices USING btree (payment_signature)",
         },
         {
           indexname: "billing_payment_signatures_user_idx",
           tablename: "billing_payment_signatures",
-          indexdef: "CREATE INDEX billing_payment_signatures_user_idx ON public.billing_payment_signatures USING btree (user_id)",
+          indexdef:
+            "CREATE INDEX billing_payment_signatures_user_idx ON public.billing_payment_signatures USING btree (user_id)",
         },
         {
           indexname: "telegram_link_tokens_user_idx",
           tablename: "telegram_link_tokens",
-          indexdef: "CREATE INDEX telegram_link_tokens_user_idx ON public.telegram_link_tokens USING btree (user_id)",
+          indexdef:
+            "CREATE INDEX telegram_link_tokens_user_idx ON public.telegram_link_tokens USING btree (user_id)",
         },
         {
           indexname: "telegram_alert_deliveries_claim_idx",
           tablename: "telegram_alert_deliveries",
-          indexdef: "CREATE INDEX telegram_alert_deliveries_claim_idx ON public.telegram_alert_deliveries USING btree (user_id, wallet_id, status, attempts)",
+          indexdef:
+            "CREATE INDEX telegram_alert_deliveries_claim_idx ON public.telegram_alert_deliveries USING btree (user_id, wallet_id, status, attempts)",
         },
         // Migration 0013
         {
           indexname: "tracked_wallets_cron_fairness_idx",
           tablename: "tracked_wallets",
-          indexdef: "CREATE INDEX tracked_wallets_cron_fairness_idx ON public.tracked_wallets USING btree (last_synced_at ASC NULLS FIRST) WHERE (is_paused = false)",
+          indexdef:
+            "CREATE INDEX tracked_wallets_cron_fairness_idx ON public.tracked_wallets USING btree (last_synced_at ASC NULLS FIRST) WHERE (is_paused = false)",
+        },
+        // Migration 0018
+        {
+          indexname: "wallet_activity_address_time_idx",
+          tablename: "wallet_activity",
+          indexdef:
+            "CREATE INDEX wallet_activity_address_time_idx ON public.wallet_activity USING btree (address, block_time DESC NULLS LAST)",
         },
       ];
 
@@ -1175,7 +1222,9 @@ describe("safe-migration-runner unit logic", () => {
         const mockSql = createExactMockSql({ policies: missingPolicy });
         const res = await verifyPostMigrationSchema(mockSql, MIGRATION_MANIFEST);
         expect(res.valid).toBe(false);
-        expect(res.errors.some((e) => e.includes("Missing expected RLS policy: 'own wallets delete'"))).toBe(true);
+        expect(
+          res.errors.some((e) => e.includes("Missing expected RLS policy: 'own wallets delete'")),
+        ).toBe(true);
       });
 
       it("detects altered RLS policy command, roles, or predicates", async () => {
@@ -1188,8 +1237,14 @@ describe("safe-migration-runner unit logic", () => {
         const mockSql = createExactMockSql({ policies: alteredPolicies });
         const res = await verifyPostMigrationSchema(mockSql, MIGRATION_MANIFEST);
         expect(res.valid).toBe(false);
-        expect(res.errors.some((e) => e.includes("command mismatch: expected SELECT, got ALL"))).toBe(true);
-        expect(res.errors.some((e) => e.includes("roles mismatch: expected [anon, authenticated], got [anon]"))).toBe(true);
+        expect(
+          res.errors.some((e) => e.includes("command mismatch: expected SELECT, got ALL")),
+        ).toBe(true);
+        expect(
+          res.errors.some((e) =>
+            e.includes("roles mismatch: expected [anon, authenticated], got [anon]"),
+          ),
+        ).toBe(true);
       });
 
       it("detects duplicate or unexpected RLS policy", async () => {
@@ -1207,7 +1262,11 @@ describe("safe-migration-runner unit logic", () => {
         const mockSql = createExactMockSql({ policies: withUnexpected });
         const res = await verifyPostMigrationSchema(mockSql, MIGRATION_MANIFEST);
         expect(res.valid).toBe(false);
-        expect(res.errors.some((e) => e.includes("Unexpected RLS policy detected in 'public': 'rogue_backdoor_policy'"))).toBe(true);
+        expect(
+          res.errors.some((e) =>
+            e.includes("Unexpected RLS policy detected in 'public': 'rogue_backdoor_policy'"),
+          ),
+        ).toBe(true);
       });
 
       it("detects missing or altered triggers", async () => {
@@ -1217,7 +1276,9 @@ describe("safe-migration-runner unit logic", () => {
         const mockSql = createExactMockSql({ triggers: badTriggers });
         const res = await verifyPostMigrationSchema(mockSql, MIGRATION_MANIFEST);
         expect(res.valid).toBe(false);
-        expect(res.errors.some((e) => e.includes("Missing expected trigger: 'tracked_wallets_limit'"))).toBe(true);
+        expect(
+          res.errors.some((e) => e.includes("Missing expected trigger: 'tracked_wallets_limit'")),
+        ).toBe(true);
       });
 
       it("detects incorrect SECURITY DEFINER or missing search_path", async () => {
@@ -1230,7 +1291,9 @@ describe("safe-migration-runner unit logic", () => {
         const mockSql = createExactMockSql({ functions: badFunctions });
         const res = await verifyPostMigrationSchema(mockSql, MIGRATION_MANIFEST);
         expect(res.valid).toBe(false);
-        expect(res.errors.some((e) => e.includes("enforce_wallet_limit' SECURITY DEFINER mismatch"))).toBe(true);
+        expect(
+          res.errors.some((e) => e.includes("enforce_wallet_limit' SECURITY DEFINER mismatch")),
+        ).toBe(true);
         expect(res.errors.some((e) => e.includes("has no search_path configuration"))).toBe(true);
       });
 
@@ -1244,7 +1307,9 @@ describe("safe-migration-runner unit logic", () => {
         const mockSql = createExactMockSql({ functions: badFunctions });
         const res = await verifyPostMigrationSchema(mockSql, MIGRATION_MANIFEST);
         expect(res.valid).toBe(false);
-        expect(res.errors.some((e) => e.includes("grants default EXECUTE privileges to PUBLIC"))).toBe(true);
+        expect(
+          res.errors.some((e) => e.includes("grants default EXECUTE privileges to PUBLIC")),
+        ).toBe(true);
       });
 
       it("detects missing expected indexes", async () => {
@@ -1254,7 +1319,11 @@ describe("safe-migration-runner unit logic", () => {
         const mockSql = createExactMockSql({ indexes: missingIdx });
         const res = await verifyPostMigrationSchema(mockSql, MIGRATION_MANIFEST);
         expect(res.valid).toBe(false);
-        expect(res.errors.some((e) => e.includes("Missing expected index: 'wallet_activity_signature_idx'"))).toBe(true);
+        expect(
+          res.errors.some((e) =>
+            e.includes("Missing expected index: 'wallet_activity_signature_idx'"),
+          ),
+        ).toBe(true);
       });
 
       it("detects wrong indexed columns, order, or missing partial predicate", async () => {
@@ -1263,7 +1332,8 @@ describe("safe-migration-runner unit logic", () => {
             // Missing partial predicate WHERE clause
             return {
               ...i,
-              indexdef: "CREATE INDEX wallet_activity_repair_candidates_idx ON public.wallet_activity USING btree (wallet_id, block_time ASC)",
+              indexdef:
+                "CREATE INDEX wallet_activity_repair_candidates_idx ON public.wallet_activity USING btree (wallet_id, block_time ASC)",
             };
           }
           return i;
@@ -1271,7 +1341,11 @@ describe("safe-migration-runner unit logic", () => {
         const mockSql = createExactMockSql({ indexes: alteredIdx });
         const res = await verifyPostMigrationSchema(mockSql, MIGRATION_MANIFEST);
         expect(res.valid).toBe(false);
-        expect(res.errors.some((e) => e.includes("Index 'wallet_activity_repair_candidates_idx' definition mismatch"))).toBe(true);
+        expect(
+          res.errors.some((e) =>
+            e.includes("Index 'wallet_activity_repair_candidates_idx' definition mismatch"),
+          ),
+        ).toBe(true);
       });
 
       it("detects incorrect own activity insert policy with check expression", async () => {
@@ -1279,7 +1353,8 @@ describe("safe-migration-runner unit logic", () => {
           if (p.policyname === "own activity insert") {
             return {
               ...p,
-              with_check: "((auth.uid() = user_id) AND (public.is_trusted_writer_session() IS TRUE))",
+              with_check:
+                "((auth.uid() = user_id) AND (public.is_trusted_writer_session() IS TRUE))",
             };
           }
           return p;
@@ -1287,7 +1362,13 @@ describe("safe-migration-runner unit logic", () => {
         const mockSql = createExactMockSql({ policies: badPolicy });
         const res = await verifyPostMigrationSchema(mockSql, MIGRATION_MANIFEST);
         expect(res.valid).toBe(false);
-        expect(res.errors.some((e) => e.includes("RLS policy 'own activity insert' on 'public.wallet_activity' WITH CHECK expression mismatch"))).toBe(true);
+        expect(
+          res.errors.some((e) =>
+            e.includes(
+              "RLS policy 'own activity insert' on 'public.wallet_activity' WITH CHECK expression mismatch",
+            ),
+          ),
+        ).toBe(true);
       });
     });
 
@@ -1427,7 +1508,9 @@ describe("safe-migration-runner unit logic", () => {
               bypassAllowListForTesting: true,
             },
           }),
-        ).rejects.toThrow("Ambiguous COMMIT resolved: migration '0000_migration.sql' was successfully committed to database history before disconnect. Execution halted safely without retry.");
+        ).rejects.toThrow(
+          "Ambiguous COMMIT resolved: migration '0000_migration.sql' was successfully committed to database history before disconnect. Execution halted safely without retry.",
+        );
 
         expect(commitAttempted).toBe(true);
       });
@@ -1508,7 +1591,9 @@ describe("safe-migration-runner unit logic", () => {
               bypassAllowListForTesting: true,
             },
           }),
-        ).rejects.toThrow("Ambiguous COMMIT outcome: COMMIT failed and migration '0000_migration.sql' is absent from migration_history. OUTCOME_UNKNOWN — no automatic retry permitted.");
+        ).rejects.toThrow(
+          "Ambiguous COMMIT outcome: COMMIT failed and migration '0000_migration.sql' is absent from migration_history. OUTCOME_UNKNOWN — no automatic retry permitted.",
+        );
       });
 
       it("handles failure to re-acquire advisory lock during ambiguous COMMIT recovery", async () => {
@@ -1586,7 +1671,9 @@ describe("safe-migration-runner unit logic", () => {
               lockTimeoutMs: 200,
             },
           }),
-        ).rejects.toThrow("Ambiguous COMMIT recovery failed to re-acquire PostgreSQL advisory lock");
+        ).rejects.toThrow(
+          "Ambiguous COMMIT recovery failed to re-acquire PostgreSQL advisory lock",
+        );
       });
     });
   });

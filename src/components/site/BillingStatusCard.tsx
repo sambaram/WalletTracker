@@ -34,6 +34,20 @@ export interface BillingStatusCardProps {
   isProduction?: boolean;
 }
 
+type EntitlementQueryData =
+  | {
+      ok: true;
+      entitlement: {
+        planId: "free" | "pro";
+        walletLimit: number;
+        isActivePro: boolean;
+        currentPeriodEnd: string | null;
+        billingEnabled?: boolean;
+        isProduction?: boolean;
+      };
+    }
+  | { ok: false; error: string };
+
 export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const qc = useQueryClient();
   const getEntitlement = useServerFn(getUserEntitlement);
@@ -144,6 +158,40 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const resolvedIsProduction = isProduction ?? entitlement?.isProduction ?? false;
   const checkoutBusy = isGeneratingInvoice || isWalletPaying || isSettling;
 
+  function syncActivatedEntitlement() {
+    const cached = qc.getQueryData<EntitlementQueryData>(["user-entitlement"]);
+    const existingPeriodEnd =
+      cached?.ok && cached.entitlement.currentPeriodEnd
+        ? new Date(cached.entitlement.currentPeriodEnd)
+        : null;
+    const periodEnd =
+      existingPeriodEnd && existingPeriodEnd.getTime() > Date.now()
+        ? new Date(existingPeriodEnd.getTime() + 30 * 86_400_000)
+        : new Date(Date.now() + 30 * 86_400_000);
+
+    qc.setQueryData<EntitlementQueryData>(["user-entitlement"], () => ({
+      ok: true,
+      entitlement: {
+        planId: "pro",
+        walletLimit: 25,
+        isActivePro: true,
+        currentPeriodEnd: periodEnd.toISOString(),
+        billingEnabled: cached?.ok ? (cached.entitlement.billingEnabled ?? true) : true,
+        isProduction: resolvedIsProduction,
+      },
+    }));
+
+    if (typeof window !== "undefined") {
+      localStorage.setItem("cadelyt_pro_active", "true");
+      localStorage.setItem("cadelyt_pro_period_end", periodEnd.toISOString());
+      window.dispatchEvent(
+        new CustomEvent("cadelyt:entitlement-updated", {
+          detail: { planId: "pro", currentPeriodEnd: periodEnd.toISOString() },
+        }),
+      );
+    }
+  }
+
   async function settlePaymentSignature(invoiceId: string, txSignature: string): Promise<boolean> {
     try {
       const res = await submitPayment({
@@ -160,13 +208,14 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
 
       toast.success(
         res.status === "already_settled"
-          ? "Payment already confirmed on-chain. Pro Pilot is active!"
-          : "Payment confirmed on Solana. Pro Pilot is active!",
+          ? "Pro Pilot was already active. Your extension is confirmed!"
+          : "Payment confirmed on-chain. Pro Pilot unlocked!",
       );
 
       setSignature("");
       setActiveInvoice(null);
       setWalletCheckoutMessage("");
+      syncActivatedEntitlement();
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["user-entitlement"] }),
         qc.invalidateQueries({ queryKey: ["limit"] }),
@@ -614,18 +663,22 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                         variant="outline"
                         onClick={handlePayActiveInvoiceWithWallet}
                         disabled={checkoutBusy}
+                        aria-busy={isWalletPaying}
                         className="w-full h-8 rounded-full border-emerald-400/30 bg-emerald-500/10 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/18 cursor-pointer"
                       >
                         {isWalletPaying ? (
                           <>
                             <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                            Wallet checkout in progress...
+                            Confirming Pro Pilot...
                           </>
                         ) : (
                           <>
                             <Wallet className="mr-1.5 h-3.5 w-3.5" />
-                            1-Click Pay {formatLamportsToSol(activeInvoice.amount_lamports)} SOL with
-                            Connected Wallet
+                            Pay with Connected Wallet
+                            <span className="sr-only">
+                              1-Click Pay {formatLamportsToSol(activeInvoice.amount_lamports)} SOL
+                              with Connected Wallet
+                            </span>
                           </>
                         )}
                       </Button>

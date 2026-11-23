@@ -74,7 +74,7 @@ function makeClient(opts: {
   wallet?: { checkpoint_signature: string | null; is_paused?: boolean } | null;
   updateResult?: { error: PostgrestError | null; rows: number };
   upsert?: (rows: Record<string, unknown>[]) => Promise<{
-    data: { id: string }[] | null;
+    data: { id: string; signature?: string | null }[] | null;
     error: PostgrestError | null;
   }>;
   wait?: Promise<void>;
@@ -125,10 +125,20 @@ function makeClient(opts: {
           };
           return chain;
         },
-        upsert(rows: Record<string, unknown>[], options: { onConflict: string; ignoreDuplicates: boolean }) {
+        upsert(
+          rows: Record<string, unknown>[],
+          options: { onConflict: string; ignoreDuplicates: boolean },
+        ) {
           calls.push({ table, kind: "upsert", rows, options });
           const run =
-            opts.upsert ?? (async () => ({ data: rows.map((_, i) => ({ id: `id-${i}` })), error: null }));
+            opts.upsert ??
+            (async () => ({
+              data: rows.map((r, i) => ({
+                id: `id-${i}`,
+                signature: typeof r["signature"] === "string" ? r["signature"] : null,
+              })),
+              error: null,
+            }));
           return { select: (_columns: "id") => run(rows) };
         },
       };
@@ -160,7 +170,10 @@ const upserts = (calls: WriteCall[]) => calls.filter((c) => c.kind === "upsert")
 /** The Nth write of a kind, failing the test with a clear message if absent. */
 function nth(calls: WriteCall[], kind: WriteCall["kind"], index = 0): WriteCall {
   const call = calls.filter((c) => c.kind === kind)[index];
-  if (!call) throw new Error(`expected ${kind} call #${index + 1}, saw: ${calls.map((c) => c.kind).join(",")}`);
+  if (!call)
+    throw new Error(
+      `expected ${kind} call #${index + 1}, saw: ${calls.map((c) => c.kind).join(",")}`,
+    );
   return call;
 }
 const firstUpdate = (calls: WriteCall[]) => nth(calls, "update");
@@ -188,9 +201,9 @@ describe("planCheckpointWrite", () => {
   it("omits the key (never writes NULL) when the run stopped early on a rate limit", () => {
     // `null` => the spread writes no key, so the stored checkpoint survives.
     expect(planCheckpointWrite("sig-b", { stoppedEarly: true, partial: true })).toBeNull();
-    expect({ ...planCheckpointWrite("sig-b", { stoppedEarly: true, partial: true }) }).not.toHaveProperty(
-      "checkpoint_signature",
-    );
+    expect({
+      ...planCheckpointWrite("sig-b", { stoppedEarly: true, partial: true }),
+    }).not.toHaveProperty("checkpoint_signature");
   });
 
   it("omits the key when some transactions were unresolved (partial)", () => {
@@ -224,9 +237,7 @@ describe("runSync - successful commit", () => {
     expect(insert.table).toBe(ACTIVITY_TABLE);
     expect(insert.rows).toHaveLength(2);
     expect(insert.rows).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ wallet_id: WALLET_ID, address: ADDRESS }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ wallet_id: WALLET_ID, address: ADDRESS })]),
     );
     // Dedupe contract unchanged: unique (wallet_id, signature) + ignoreDuplicates,
     // so a replayed insert can neither error nor double-write.
@@ -265,7 +276,9 @@ describe("runSync - checkpoint advancement fails after activity committed", () =
     // No silent discard: the failure is logged with a stable prefix + code.
     const logged = errorSpy.mock.calls.map((c) => c.join(" "));
     expect(
-      logged.some((line) => line.includes("syncWalletActivity:checkpoint") && line.includes("XX000")),
+      logged.some(
+        (line) => line.includes("syncWalletActivity:checkpoint") && line.includes("XX000"),
+      ),
     ).toBe(true);
     // PostgREST error TEXT never reaches the client payload.
     expect(JSON.stringify(res)).not.toContain("update failed");
@@ -336,7 +349,10 @@ describe("runSync - retry after a failed checkpoint write", () => {
     const res = await run(client, services);
 
     // Exactly two transactions fetched - and the checkpoint itself is not one.
-    expect(vi.mocked(services.getTransaction).mock.calls.map((c) => c[1])).toEqual(["sig-c", "sig-b"]);
+    expect(vi.mocked(services.getTransaction).mock.calls.map((c) => c[1])).toEqual([
+      "sig-c",
+      "sig-b",
+    ]);
     expect(firstUpsert(calls).rows).toHaveLength(2);
     expect(res).toMatchObject({ ok: true, inserted: 2, checkpoint_saved: true });
     // The advance is the oldest newly processed signature.
@@ -370,6 +386,37 @@ describe("runSync - inserted activity ids (alert input)", () => {
     expect(res).toMatchObject({ inserted_activity_ids: ["zzz", "aaa"] });
   });
 
+  it("pairs a returned id with its OWN normalized row when an earlier row was a duplicate", async () => {
+    // ON CONFLICT DO NOTHING skips duplicates anywhere in the batch. Here the
+    // FIRST row already exists, so RETURNING contains only the second row.
+    // Position-based pairing would attach the new id to the duplicate's
+    // signature and send the wrong alert payload; signature pairing must not.
+    const captured: { id: string; signature: string }[] = [];
+    const services = makeServices({
+      getSignaturesForAddress: vi.fn(async () => page(["sig-new", "sig-dup"])),
+    });
+    services.processOutboxAlerts = vi.fn(async (params) => {
+      for (const item of params.newActivities ?? []) {
+        captured.push({ id: item.id, signature: item.signature });
+      }
+      return { enqueued: 0, sent: 0, skipped: true, reason: "user_not_linked" };
+    }) as unknown as NonNullable<SyncServices["processOutboxAlerts"]>;
+
+    const { client } = makeClient({
+      upsert: async (rows) => ({
+        // Exactly what PostgREST's RETURNING yields when row 0 conflicts:
+        // only the inserted row, carrying its own signature.
+        data: [{ id: "new-1", signature: String(rows[1]?.["signature"] ?? "") }],
+        error: null,
+      }),
+    });
+
+    const res = await run(client, services);
+
+    expect(res).toMatchObject({ ok: true, inserted: 1, duplicates: 1 });
+    expect(captured).toEqual([{ id: "new-1", signature: "sig-dup" }]);
+  });
+
   it("a retried sync reports NO new ids, so it cannot produce duplicate events", async () => {
     const { client } = makeClient({
       upsert: async () => ({ data: [], error: null }), // every row already present
@@ -382,7 +429,10 @@ describe("runSync - inserted activity ids (alert input)", () => {
 
   it("reports no ids when there is nothing to insert at all", async () => {
     const { client } = makeClient({});
-    const res = await run(client, makeServices({ getSignaturesForAddress: vi.fn(async () => page([])) }));
+    const res = await run(
+      client,
+      makeServices({ getSignaturesForAddress: vi.fn(async () => page([])) }),
+    );
     expect(res).toMatchObject({ ok: true, inserted: 0, inserted_activity_ids: [] });
   });
 
@@ -443,7 +493,12 @@ describe("runSync - offline by construction", () => {
     rpcMocks.getSignaturesForAddress.mockResolvedValue(page([]));
     const { client } = makeClient({});
 
-    const res = await runSync({ walletId: WALLET_ID, limit: undefined, userId: USER_ID, supabase: client });
+    const res = await runSync({
+      walletId: WALLET_ID,
+      limit: undefined,
+      userId: USER_ID,
+      supabase: client,
+    });
 
     expect(rpcMocks.readRpcConfig).toHaveBeenCalled();
     expect(rpcMocks.getSignaturesForAddress).toHaveBeenCalledWith(config, ADDRESS, 25);
@@ -502,7 +557,10 @@ describe("runSync - rate-limit stop is preserved", () => {
 
   it("reports a page with no new signatures without inventing a checkpoint", async () => {
     const { client, calls } = makeClient({});
-    const res = await run(client, makeServices({ getSignaturesForAddress: vi.fn(async () => page([])) }));
+    const res = await run(
+      client,
+      makeServices({ getSignaturesForAddress: vi.fn(async () => page([])) }),
+    );
 
     expect(res).toMatchObject({ ok: true, inserted: 0, duplicates: 0, checkpoint_saved: true });
     expect(upserts(calls)).toHaveLength(0);
@@ -536,7 +594,9 @@ describe("runSync - RLS scope and identity are preserved", () => {
 
   it("a paused wallet is skipped before any RPC call or write", async () => {
     const services = makeServices();
-    const { client, calls } = makeClient({ wallet: { checkpoint_signature: null, is_paused: true } });
+    const { client, calls } = makeClient({
+      wallet: { checkpoint_signature: null, is_paused: true },
+    });
 
     const res = await run(client, services);
 
@@ -774,14 +834,20 @@ describe("Local development mock mode (PGRST205 fallback)", () => {
 
   it("hard-refuses mock mode in production environments even if flag is set", async () => {
     const { isLocalDevMockEnabled } = await import("./activity.functions");
-    expect(isLocalDevMockEnabled({ LOCAL_DEV_MOCK_ACTIVITY: "true", NODE_ENV: "production" })).toBe(false);
-    expect(isLocalDevMockEnabled({ LOCAL_DEV_MOCK_ACTIVITY: "true", VERCEL_ENV: "production" })).toBe(false);
+    expect(isLocalDevMockEnabled({ LOCAL_DEV_MOCK_ACTIVITY: "true", NODE_ENV: "production" })).toBe(
+      false,
+    );
+    expect(
+      isLocalDevMockEnabled({ LOCAL_DEV_MOCK_ACTIVITY: "true", VERCEL_ENV: "production" }),
+    ).toBe(false);
     expect(isLocalDevMockEnabled({ LOCAL_DEV_MOCK_ACTIVITY: "true", CF_PAGES: "1" })).toBe(false);
   });
 
   it("enables mock mode only when explicitly opt-in in development", async () => {
     const { isLocalDevMockEnabled } = await import("./activity.functions");
-    expect(isLocalDevMockEnabled({ LOCAL_DEV_MOCK_ACTIVITY: "true", NODE_ENV: "development" })).toBe(true);
+    expect(
+      isLocalDevMockEnabled({ LOCAL_DEV_MOCK_ACTIVITY: "true", NODE_ENV: "development" }),
+    ).toBe(true);
     expect(isLocalDevMockEnabled({ LOCAL_DEV_MOCK_ACTIVITY: "true" })).toBe(true);
   });
 
@@ -801,12 +867,9 @@ describe("Local development mock mode (PGRST205 fallback)", () => {
       }),
     };
 
-    const res = await executeListWalletActivity(
-      mockSupabase,
-      WALLET_ID,
-      25,
-      { LOCAL_DEV_MOCK_ACTIVITY: "true" },
-    );
+    const res = await executeListWalletActivity(mockSupabase, WALLET_ID, 25, {
+      LOCAL_DEV_MOCK_ACTIVITY: "true",
+    });
 
     expect(res.ok).toBe(true);
     if (res.ok) {
@@ -833,12 +896,9 @@ describe("Local development mock mode (PGRST205 fallback)", () => {
       }),
     };
 
-    const res = await executeListWalletActivity(
-      mockSupabase,
-      WALLET_ID,
-      25,
-      { LOCAL_DEV_MOCK_ACTIVITY: "false" },
-    );
+    const res = await executeListWalletActivity(mockSupabase, WALLET_ID, 25, {
+      LOCAL_DEV_MOCK_ACTIVITY: "false",
+    });
 
     expect(res.ok).toBe(false);
     if (!res.ok) {
@@ -862,12 +922,9 @@ describe("Local development mock mode (PGRST205 fallback)", () => {
       }),
     };
 
-    const res = await executeListWalletActivity(
-      mockSupabase,
-      WALLET_ID,
-      25,
-      { LOCAL_DEV_MOCK_ACTIVITY: "true" },
-    );
+    const res = await executeListWalletActivity(mockSupabase, WALLET_ID, 25, {
+      LOCAL_DEV_MOCK_ACTIVITY: "true",
+    });
 
     expect(res.ok).toBe(false);
     if (!res.ok) {

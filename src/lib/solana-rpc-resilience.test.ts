@@ -97,19 +97,27 @@ describe("Solana RPC Resilience: Rate Limiting, Backoff & Semaphore (solana-rpc.
 
   describe("isRetryableRpcError", () => {
     it("identifies rate_limited, network, and timeout as retryable", () => {
-      expect(isRetryableRpcError(new SolanaRpcError("rate_limited", "Too many requests"))).toBe(true);
+      expect(isRetryableRpcError(new SolanaRpcError("rate_limited", "Too many requests"))).toBe(
+        true,
+      );
       expect(isRetryableRpcError(new SolanaRpcError("network", "Fetch failed"))).toBe(true);
       expect(isRetryableRpcError(new SolanaRpcError("timeout", "Request timed out"))).toBe(true);
     });
 
     it("identifies 502, 503, 504 server errors as retryable", () => {
       expect(isRetryableRpcError(new SolanaRpcError("rpc_error", "Bad Gateway", 502))).toBe(true);
-      expect(isRetryableRpcError(new SolanaRpcError("rpc_error", "Service Unavailable", 503))).toBe(true);
-      expect(isRetryableRpcError(new SolanaRpcError("rpc_error", "Gateway Timeout", 504))).toBe(true);
+      expect(isRetryableRpcError(new SolanaRpcError("rpc_error", "Service Unavailable", 503))).toBe(
+        true,
+      );
+      expect(isRetryableRpcError(new SolanaRpcError("rpc_error", "Gateway Timeout", 504))).toBe(
+        true,
+      );
     });
 
     it("rejects non-retryable errors like unauthorized, malformed, 400, 401, 403", () => {
-      expect(isRetryableRpcError(new SolanaRpcError("unauthorized", "Unauthorized", 401))).toBe(false);
+      expect(isRetryableRpcError(new SolanaRpcError("unauthorized", "Unauthorized", 401))).toBe(
+        false,
+      );
       expect(isRetryableRpcError(new SolanaRpcError("unauthorized", "Forbidden", 403))).toBe(false);
       expect(isRetryableRpcError(new SolanaRpcError("malformed", "Malformed JSON"))).toBe(false);
       expect(isRetryableRpcError(new SolanaRpcError("rpc_error", "Bad Request", 400))).toBe(false);
@@ -213,11 +221,12 @@ describe("Solana RPC Resilience: Rate Limiting, Backoff & Semaphore (solana-rpc.
 
   describe("callRpcWithRetry", () => {
     it("propagates HTTP Retry-After as retryAfterMs on a 429", async () => {
-      const fetchMock = vi.fn(async () =>
-        new Response(JSON.stringify({ error: "rate limit" }), {
-          status: 429,
-          headers: { "content-type": "application/json", "retry-after": "7" },
-        }),
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "rate limit" }), {
+            status: 429,
+            headers: { "content-type": "application/json", "retry-after": "7" },
+          }),
       );
 
       await expect(callRpc(config, "getSlot", [], fetchMock as any)).rejects.toMatchObject({
@@ -229,17 +238,22 @@ describe("Solana RPC Resilience: Rate Limiting, Backoff & Semaphore (solana-rpc.
 
     it("propagates provider reset headers from a JSON-RPC 429 inside HTTP 200", async () => {
       const resetAtSeconds = Math.floor(Date.now() / 1000) + 5;
-      const fetchMock = vi.fn(async () =>
-        new Response(
-          JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "rate limit" } }),
-          {
-            status: 200,
-            headers: {
-              "content-type": "application/json",
-              "x-ratelimit-reset": String(resetAtSeconds),
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              error: { code: -32005, message: "rate limit" },
+            }),
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                "x-ratelimit-reset": String(resetAtSeconds),
+              },
             },
-          },
-        ),
+          ),
       );
 
       try {
@@ -270,19 +284,13 @@ describe("Solana RPC Resilience: Rate Limiting, Backoff & Semaphore (solana-rpc.
             },
           });
         }
-        return new Response(
-          JSON.stringify({ jsonrpc: "2.0", id: 1, result: { slot: 100 } }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { slot: 100 } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
       });
 
-      const res = await callRpcWithRetry(
-        config,
-        "getSlot",
-        [],
-        fetchMock as any,
-        2,
-      );
+      const res = await callRpcWithRetry(config, "getSlot", [], fetchMock as any, 2);
 
       expect(res).toEqual({ slot: 100 });
       expect(callCount).toBe(2);
@@ -300,19 +308,13 @@ describe("Solana RPC Resilience: Rate Limiting, Backoff & Semaphore (solana-rpc.
         if (callCount === 1) {
           return new Response("Service Unavailable", { status: 503 });
         }
-        return new Response(
-          JSON.stringify({ jsonrpc: "2.0", id: 1, result: 42 }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: 42 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
       });
 
-      const res = await callRpcWithRetry(
-        config,
-        "getSlot",
-        [],
-        fetchMock as any,
-        2,
-      );
+      const res = await callRpcWithRetry(config, "getSlot", [], fetchMock as any, 2);
 
       expect(res).toBe(42);
       expect(callCount).toBe(2);
@@ -327,13 +329,7 @@ describe("Solana RPC Resilience: Rate Limiting, Backoff & Semaphore (solana-rpc.
       });
 
       await expect(
-        callRpcWithRetry(
-          config,
-          "getSlot",
-          [],
-          fetchMock as any,
-          2,
-        ),
+        callRpcWithRetry(config, "getSlot", [], fetchMock as any, 2),
       ).rejects.toMatchObject({
         kind: "rate_limited",
       });
@@ -355,18 +351,204 @@ describe("Solana RPC Resilience: Rate Limiting, Backoff & Semaphore (solana-rpc.
       });
 
       await expect(
-        callRpcWithRetry(
-          config,
-          "getSlot",
-          [],
-          fetchMock as any,
-          3,
-        ),
+        callRpcWithRetry(config, "getSlot", [], fetchMock as any, 3),
       ).rejects.toMatchObject({
         kind: "unauthorized",
       });
 
       expect(callCount).toBe(1); // No retries
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Window 2 — 100-response rate-limit / connection-loss storms
+// ---------------------------------------------------------------------------
+
+describe("Window 2 — RPC 429 & connection-loss storms", () => {
+  const config: RpcConfig = {
+    url: "https://storm.example.invalid/secret-key",
+    host: "storm.example.invalid",
+    timeoutMs: 2000,
+  };
+
+  beforeEach(() => {
+    resetRpcMetrics();
+  });
+
+  function trackUnhandledRejections() {
+    let count = 0;
+    const handler = () => {
+      count += 1;
+    };
+    process.on("unhandledRejection", handler);
+    return () => {
+      process.off("unhandledRejection", handler);
+      return count;
+    };
+  }
+
+  it("survives 100 consecutive HTTP 429 responses with bounded retries and no leaks", async () => {
+    const limiter = new RpcConcurrencyLimiter(100, 200);
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: "rate limit" }), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "0" },
+        }),
+    );
+    const stopTracking = trackUnhandledRejections();
+
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 100 }, () =>
+          callRpcWithRetry(config, "getSlot", [], fetchMock as never, undefined, {
+            limiter,
+          }).then(
+            () => ({ ok: true as const }),
+            (error: unknown) => ({ ok: false as const, error }),
+          ),
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(result.error).toBeInstanceOf(SolanaRpcError);
+          expect((result.error as SolanaRpcError).kind).toBe("rate_limited");
+        }
+      }
+
+      // Every call exhausts the retry budget: 1 initial attempt + 3 retries.
+      expect(fetchMock).toHaveBeenCalledTimes(400);
+
+      const metrics = getRpcMetrics();
+      expect(metrics.totalRequests).toBe(400);
+      expect(metrics.retriesCount).toBe(300);
+      expect(metrics.rateLimitResponses).toBe(400);
+      expect(metrics.activeRequests).toBe(0);
+      expect(metrics.queueDepth).toBe(0);
+      expect(limiter.getActiveCount()).toBe(0);
+      expect(limiter.getQueueDepth()).toBe(0);
+    } finally {
+      expect(stopTracking()).toBe(0);
+    }
+  });
+
+  it("survives 100 consecutive connection failures with no uncaught rejections", async () => {
+    const limiter = new RpcConcurrencyLimiter(100, 200);
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const stopTracking = trackUnhandledRejections();
+
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 100 }, () =>
+          callRpcWithRetry(config, "getTransaction", [], fetchMock as never, 2, {
+            limiter,
+          }).then(
+            () => ({ ok: true as const }),
+            (error: unknown) => ({ ok: false as const, error }),
+          ),
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(result.error).toBeInstanceOf(SolanaRpcError);
+          expect((result.error as SolanaRpcError).kind).toBe("network");
+        }
+      }
+
+      // 1 initial attempt + 2 retries per call.
+      expect(fetchMock).toHaveBeenCalledTimes(300);
+      const metrics = getRpcMetrics();
+      expect(metrics.totalRequests).toBe(300);
+      expect(metrics.retriesCount).toBe(200);
+      expect(metrics.activeRequests).toBe(0);
+      expect(limiter.getActiveCount()).toBe(0);
+      expect(limiter.getQueueDepth()).toBe(0);
+    } finally {
+      expect(stopTracking()).toBe(0);
+    }
+  });
+
+  it("classifies 100 JSON-RPC rate-limit errors inside HTTP 200 as rate_limited", async () => {
+    const limiter = new RpcConcurrencyLimiter(100, 200);
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "rate" } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    );
+
+    const results = await Promise.all(
+      Array.from({ length: 100 }, () =>
+        callRpcWithRetry(config, "getSlot", [], fetchMock as never, 0, { limiter }).then(
+          () => ({ ok: true as const }),
+          (error: unknown) => ({ ok: false as const, error }),
+        ),
+      ),
+    );
+
+    for (const result of results) {
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect((result.error as SolanaRpcError).kind).toBe("rate_limited");
+      }
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(100);
+    expect(getRpcMetrics().rateLimitResponses).toBe(100);
+    expect(getRpcMetrics().activeRequests).toBe(0);
+    expect(limiter.getActiveCount()).toBe(0);
+  });
+
+  it("releases every abort listener across a burst of retried calls", async () => {
+    const controller = new AbortController();
+    const addSpy = vi.spyOn(controller.signal, "addEventListener");
+    const removeSpy = vi.spyOn(controller.signal, "removeEventListener");
+    const limiter = new RpcConcurrencyLimiter(50, 200);
+    const fetchMock = vi.fn(
+      async () => new Response("{}", { status: 429, headers: { "retry-after": "0" } }),
+    );
+
+    await Promise.allSettled(
+      Array.from({ length: 20 }, () =>
+        callRpcWithRetry(config, "getSlot", [], fetchMock as never, 2, {
+          limiter,
+          signal: controller.signal,
+        }),
+      ),
+    );
+
+    expect(addSpy.mock.calls.length).toBeGreaterThan(0);
+    expect(removeSpy.mock.calls.length).toBe(addSpy.mock.calls.length);
+    expect(limiter.getActiveCount()).toBe(0);
+    expect(limiter.getQueueDepth()).toBe(0);
+  });
+
+  it("releases unread 401/429/503 response bodies during a storm", async () => {
+    for (const status of [401, 429, 503]) {
+      const cancel = vi.fn().mockResolvedValue(undefined);
+      const response = {
+        status,
+        ok: false,
+        headers: new Headers(status === 429 ? { "retry-after": "0" } : {}),
+        body: { cancel },
+      };
+      const fetchMock = vi.fn(async () => response);
+
+      await expect(
+        callRpc(config, "getSlot", [], fetchMock as unknown as typeof fetch),
+      ).rejects.toBeInstanceOf(SolanaRpcError);
+
+      expect(cancel).toHaveBeenCalledTimes(1);
+    }
   });
 });

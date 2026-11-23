@@ -21,14 +21,16 @@ import {
   answerTelegramCallbackQuery,
   type TelegramConfig,
 } from "./telegram.server";
-import { buildTraderExecutionLinks } from "./jupiter-swap.server";
+import { buildTraderExecutionLinks, WSOL_MINT } from "./jupiter-swap.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+
+const MAX_SNIPE_SOL = 1_000;
 
 type TelegramCallbackDb = {
   from(table: "telegram_links"): {
     select(columns: "user_id"): {
       eq(
-        column: "telegram_chat_id",
+        column: "chat_id",
         value: string,
       ): {
         maybeSingle(): Promise<{ data: { user_id?: string } | null }>;
@@ -36,16 +38,63 @@ type TelegramCallbackDb = {
     };
   };
   from(table: "subscriptions"): {
-    select(columns: "status, plan_id"): {
+    select(columns: "status, plan_id, current_period_end"): {
       eq(
         column: "user_id",
         value: string,
       ): {
-        maybeSingle(): Promise<{ data: { status?: string; plan_id?: string } | null }>;
+        maybeSingle(): Promise<{
+          data: {
+            status?: string;
+            plan_id?: string;
+            current_period_end?: string | null;
+          } | null;
+        }>;
       };
     };
   };
 };
+
+export function isActiveTelegramProSubscription(
+  subscription: {
+    status?: string;
+    plan_id?: string;
+    current_period_end?: string | null;
+  } | null,
+  now = new Date(),
+): boolean {
+  if (
+    !subscription ||
+    subscription.plan_id !== "pro" ||
+    (subscription.status !== "active" && subscription.status !== "trialing") ||
+    !subscription.current_period_end
+  ) {
+    return false;
+  }
+  const periodEnd = new Date(subscription.current_period_end);
+  return !Number.isNaN(periodEnd.getTime()) && periodEnd.getTime() > now.getTime();
+}
+
+export function buildTelegramSnipeSwapUrl(
+  tokenMint: string,
+  amountSol: number,
+  isPro: boolean,
+): string {
+  if (
+    !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(tokenMint) ||
+    !Number.isFinite(amountSol) ||
+    amountSol <= 0 ||
+    amountSol > MAX_SNIPE_SOL
+  ) {
+    throw new Error("Invalid snipe parameters.");
+  }
+
+  const url = new URL(buildTraderExecutionLinks(tokenMint, isPro).jupiterUrl);
+  url.searchParams.set("amount", String(amountSol));
+  url.searchParams.set("inputMint", WSOL_MINT);
+  url.searchParams.set("outputMint", tokenMint);
+  return url.toString();
+}
 
 export async function handleTelegramWebhookRequest(
   request: Request,
@@ -144,6 +193,7 @@ export async function handleTelegramWebhookRequest(
         });
       }
 
+      const amountSol = parsed.amountSol;
       let isProUser = false;
       try {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -152,17 +202,15 @@ export async function handleTelegramWebhookRequest(
           const { data: link } = await callbackDb
             .from("telegram_links")
             .select("user_id")
-            .eq("telegram_chat_id", parsed.chatId)
+            .eq("chat_id", parsed.chatId)
             .maybeSingle();
           if (link?.user_id) {
             const { data: sub } = await callbackDb
               .from("subscriptions")
-              .select("status, plan_id")
+              .select("status, plan_id, current_period_end")
               .eq("user_id", link.user_id)
               .maybeSingle();
-            if (sub && sub.status === "active" && sub.plan_id === "pro") {
-              isProUser = true;
-            }
+            isProUser = isActiveTelegramProSubscription(sub);
           }
         }
       } catch {
@@ -170,6 +218,8 @@ export async function handleTelegramWebhookRequest(
       }
 
       const links = buildTraderExecutionLinks(parsed.tokenMint, isProUser);
+      const executionUrl = buildTelegramSnipeSwapUrl(parsed.tokenMint, amountSol, isProUser);
+      links.jupiterUrl = executionUrl;
       const text = [
         "⚡ <b>CADELYT 1-Click Execution Terminal</b>",
         "",
