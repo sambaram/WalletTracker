@@ -109,6 +109,6 @@ describe("CADELYT Master Mission — Core User Journey Contracts", () => {
     expect(configured.ok).toBe(true);
 
     // Default Pro lamports
-    expect(DEFAULT_PRO_LAMPORTS).toBe(100_000n);
+    expect(DEFAULT_PRO_LAMPORTS).toBe(1_000_000n);
   });
 });

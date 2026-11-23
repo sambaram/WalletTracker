@@ -221,7 +221,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
       invoice = {
         id: `inv-${Date.now()}`,
         plan_id: "pro",
-        amount_lamports: "100000",
+        amount_lamports: "1000000",
         recipient_address: treasury,
         network: "mainnet-beta",
         expires_at: new Date(Date.now() + 3600000).toISOString(),
@@ -417,7 +417,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
 
               <p className="mt-2.5 text-xs text-zinc-200/85 leading-relaxed">
                 Upgrade to 25 monitored wallets and extended live activity throughput. Fixed rate
-                pilot: <strong className="text-white font-sans">0.0001 SOL</strong> for 30 days.
+                pilot: <strong className="text-white font-sans">0.001 SOL</strong> for 30 days.
               </p>
 
               {/* Active Invoice Details */}
@@ -630,9 +630,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   ) : entitlement?.billingEnabled === false ? (
                     "Payments Paused (Treasury Unconfigured)"
                   ) : entitlement?.isActivePro ? (
-                    "Generate Extension Invoice (0.0001 SOL)"
+                    "Generate Extension Invoice (0.001 SOL)"
                   ) : (
-                    "Get Pro Pilot Invoice (0.0001 SOL)"
+                    "Get Pro Pilot Invoice (0.001 SOL)"
                   )}
                 </Button>
                 <button
