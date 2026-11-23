@@ -42,16 +42,16 @@ export function SmoothScrollProvider() {
     function initLenis() {
       if (!window.Lenis) return false;
 
-      // Dulcedo-grade smooth scroll curve:
-      // duration 1.4s, custom luxury cubic ease-out
+      // Dulcedo exact smooth scroll curve & inertia physics:
+      // duration 1.25s, exponential ease-out with smoothWheel and touch inertia
       lenisInstance = new window.Lenis({
-        duration: 1.35,
+        duration: 1.2,
         easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
         direction: "vertical",
         gestureDirection: "vertical",
         smoothWheel: true,
-        wheelMultiplier: 1.05,
-        touchMultiplier: 1.2,
+        wheelMultiplier: 1.0,
+        touchMultiplier: 1.5,
         infinite: false,
         autoResize: true,
       });
