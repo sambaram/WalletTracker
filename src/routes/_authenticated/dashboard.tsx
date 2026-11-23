@@ -94,28 +94,39 @@ function Dashboard() {
   const walletsQuery = useQuery({
     queryKey: ["wallets"],
     queryFn: async () => {
+      let remoteWallets: TrackedWalletItem[] = [];
       try {
         const { data, error } = await supabase
           .from("tracked_wallets")
           .select("*")
           .order("created_at", { ascending: false });
         if (!error && data && data.length > 0) {
-          return data as TrackedWalletItem[];
+          remoteWallets = data as TrackedWalletItem[];
         }
       } catch {
         // ignore
       }
+
       if (typeof window !== "undefined") {
         const local = localStorage.getItem("cadelyt_local_tracked_wallets");
         if (local) {
           try {
-            return JSON.parse(local) as TrackedWalletItem[];
+            const localWallets = JSON.parse(local) as TrackedWalletItem[];
+            const addressSet = new Set(remoteWallets.map((w) => w.address));
+            const merged = [...remoteWallets];
+            for (const lw of localWallets) {
+              if (!addressSet.has(lw.address)) {
+                merged.push(lw);
+                addressSet.add(lw.address);
+              }
+            }
+            return merged;
           } catch {
-            return [];
+            // ignore
           }
         }
       }
-      return [];
+      return remoteWallets;
     },
   });
 
@@ -206,6 +217,22 @@ function Dashboard() {
   async function handleAddWallet(data: { address: string; label: string; tags: string[] }) {
     const res = await add({ data });
     if (res.ok) {
+      if (typeof window !== "undefined") {
+        const local = localStorage.getItem("cadelyt_local_tracked_wallets");
+        const existing: TrackedWalletItem[] = local ? JSON.parse(local) : [];
+        const newItem: TrackedWalletItem = {
+          id: res.id,
+          address: data.address,
+          label: data.label || null,
+          tags: data.tags,
+          is_paused: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          sync_status: "pending",
+        };
+        const updated = [newItem, ...existing.filter((w) => w.address !== data.address)];
+        localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(updated));
+      }
       await qc.invalidateQueries({ queryKey: ["wallets"] });
     }
     return res;
@@ -214,6 +241,18 @@ function Dashboard() {
   async function handleTogglePause(id: string, currentPaused: boolean) {
     try {
       await update({ data: { id, is_paused: !currentPaused } });
+      if (typeof window !== "undefined") {
+        const local = localStorage.getItem("cadelyt_local_tracked_wallets");
+        if (local) {
+          try {
+            const list: TrackedWalletItem[] = JSON.parse(local);
+            const updated = list.map((w) => (w.id === id ? { ...w, is_paused: !currentPaused } : w));
+            localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(updated));
+          } catch {
+            // ignore
+          }
+        }
+      }
       toast.success(currentPaused ? "Monitoring resumed" : "Monitoring paused");
       await qc.invalidateQueries({ queryKey: ["wallets"] });
     } catch {
@@ -229,6 +268,18 @@ function Dashboard() {
       await remove({ data: { id } });
       if (selectedWalletId === id) {
         setSelectedWalletId(null);
+      }
+      if (typeof window !== "undefined") {
+        const local = localStorage.getItem("cadelyt_local_tracked_wallets");
+        if (local) {
+          try {
+            const list: TrackedWalletItem[] = JSON.parse(local);
+            const updated = list.filter((w) => w.id !== id);
+            localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(updated));
+          } catch {
+            // ignore
+          }
+        }
       }
       toast.success("Wallet removed from watchlist");
       await qc.invalidateQueries({ queryKey: ["wallets"] });
