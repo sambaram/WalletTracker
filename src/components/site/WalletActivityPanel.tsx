@@ -102,7 +102,15 @@ function LiveStatusIndicator({ status }: { status: LiveConnectionStatus }) {
   );
 }
 
-export function WalletActivityPanel({ walletId, address }: { walletId: string; address: string }) {
+export function WalletActivityPanel({
+  walletId,
+  address,
+  isPro = false,
+}: {
+  walletId: string;
+  address: string;
+  isPro?: boolean;
+}) {
   const qc = useQueryClient();
   const sync = useServerFn(syncWalletActivity);
   const list = useServerFn(listWalletActivity);
@@ -606,19 +614,30 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
                               (t) => t.mint && t.mint !== "So11111111111111111111111111111111111111112",
                             )?.mint && (
                               <a
-                                href={`https://jup.ag/swap/SOL-${
-                                  row.token_deltas.find(
-                                    (t) => t.mint && t.mint !== "So11111111111111111111111111111111111111112",
-                                  )?.mint
-                                }?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`}
+                                href={
+                                  isPro
+                                    ? `https://jup.ag/swap/SOL-${
+                                        row.token_deltas.find(
+                                          (t) => t.mint && t.mint !== "So11111111111111111111111111111111111111112",
+                                        )?.mint
+                                      }`
+                                    : `https://jup.ag/swap/SOL-${
+                                        row.token_deltas.find(
+                                          (t) => t.mint && t.mint !== "So11111111111111111111111111111111111111112",
+                                        )?.mint
+                                      }?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`
+                                }
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
                                 className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-[10px] font-sans font-semibold text-emerald-300 uppercase tracking-wider transition-all cursor-pointer shadow-[0_0_10px_rgba(16,185,129,0.2)]"
-                                title="1-Click Quick Snipe via Jupiter"
+                                title={isPro ? "PRO VIP // 0% Platform Fee Enabled" : "1-Click Quick Snipe (1% Fee // Pro: 0% Fee)"}
                               >
                                 <Zap className="h-3 w-3 fill-emerald-400 text-emerald-400" />
                                 <span>Snipe</span>
+                                {isPro && (
+                                  <span className="text-[9px] bg-emerald-400/20 text-emerald-300 px-1 rounded font-mono">0%</span>
+                                )}
                               </a>
                             )}
                             <button
@@ -922,6 +941,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
         isOpen={Boolean(forensicRow)}
         onClose={() => setForensicRow(null)}
         walletAddress={address}
+        isPro={isPro}
       />
     </section>
   );

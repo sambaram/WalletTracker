@@ -94,6 +94,7 @@ interface TransactionForensicsDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   walletAddress: string;
+  isPro?: boolean;
 }
 
 export function TransactionForensicsDrawer({
@@ -101,6 +102,7 @@ export function TransactionForensicsDrawer({
   isOpen,
   onClose,
   walletAddress,
+  isPro = false,
 }: TransactionForensicsDrawerProps) {
   const [copiedField, setCopiedField] = React.useState<string | null>(null);
   const [showRawJson, setShowRawJson] = React.useState(false);
@@ -250,6 +252,15 @@ export function TransactionForensicsDrawer({
                   <span className="text-[11px] uppercase tracking-wider text-zinc-400 font-medium">
                     Jupiter V6 Execution
                   </span>
+                  {isPro ? (
+                    <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 tracking-wider">
+                      PRO VIP // 0% FEE
+                    </span>
+                  ) : (
+                    <span className="px-1.5 py-0.5 rounded text-[9px] font-medium bg-zinc-800 text-zinc-400 tracking-wider">
+                      1% FEE (PRO: 0%)
+                    </span>
+                  )}
                 </div>
                 <span className="text-[10px] text-zinc-500 font-mono">
                   Mint: {shortAddress(tradedTokenMint, 4)}
@@ -258,7 +269,11 @@ export function TransactionForensicsDrawer({
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 pt-1 font-sans">
                 <a
-                  href={`https://jup.ag/swap/SOL-${tradedTokenMint}?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`}
+                  href={
+                    isPro
+                      ? `https://jup.ag/swap/SOL-${tradedTokenMint}`
+                      : `https://jup.ag/swap/SOL-${tradedTokenMint}?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`
+                  }
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center gap-1.5 h-8 rounded-lg bg-white hover:bg-zinc-200 text-black font-medium text-xs transition-colors"
@@ -267,7 +282,11 @@ export function TransactionForensicsDrawer({
                   <span>0.5 SOL</span>
                 </a>
                 <a
-                  href={`https://jup.ag/swap/SOL-${tradedTokenMint}?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`}
+                  href={
+                    isPro
+                      ? `https://jup.ag/swap/SOL-${tradedTokenMint}`
+                      : `https://jup.ag/swap/SOL-${tradedTokenMint}?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`
+                  }
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-white font-medium text-xs transition-colors"

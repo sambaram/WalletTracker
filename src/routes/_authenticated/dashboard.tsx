@@ -402,6 +402,7 @@ function Dashboard() {
                   <WalletActivityPanel
                     walletId={selectedWallet.id}
                     address={selectedWallet.address}
+                    isPro={isPro}
                   />
                 </div>
               )}
@@ -455,6 +456,7 @@ function Dashboard() {
                   <WalletActivityPanel
                     walletId={selectedWallet.id}
                     address={selectedWallet.address}
+                    isPro={isPro}
                   />
                 </div>
               ) : null}

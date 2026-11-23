@@ -81,14 +81,40 @@ export async function handleTelegramWebhookRequest(
         text: `⚡ Preparing ${parsed.amountSol} SOL Snipe...`,
       });
 
-      const links = buildTraderExecutionLinks(parsed.tokenMint);
+      let isProUser = false;
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        if (supabaseAdmin) {
+          const { data: link } = await (supabaseAdmin as any)
+            .from("telegram_links")
+            .select("user_id")
+            .eq("telegram_chat_id", parsed.chatId)
+            .maybeSingle();
+          if (link?.user_id) {
+            const { data: sub } = await (supabaseAdmin as any)
+              .from("subscriptions")
+              .select("status, plan_id")
+              .eq("user_id", link.user_id)
+              .maybeSingle();
+            if (sub && sub.status === "active" && sub.plan_id === "pro") {
+              isProUser = true;
+            }
+          }
+        }
+      } catch {
+        // fallback
+      }
+
+      const links = buildTraderExecutionLinks(parsed.tokenMint, isProUser);
       const text = [
         "⚡ <b>CADELYT 1-Click Execution Terminal</b>",
         "",
         `🎯 <b>Target Mint:</b> <code>${parsed.tokenMint}</code>`,
         `💵 <b>Amount:</b> ${parsed.amountSol} SOL`,
         "🛡 <b>MEV Protection:</b> Enabled (Anti-Sandwich)",
-        "💎 <b>Platform Fee:</b> 1% (routed to treasury)",
+        isProUser
+          ? "👑 <b>Fee Tier:</b> PRO VIP // 0% Platform Fee"
+          : "💎 <b>Fee Tier:</b> Free (1% Platform Fee // Upgrade to Pro for 0%)",
         "",
         "Select your preferred swap execution route below:",
       ].join("\n");

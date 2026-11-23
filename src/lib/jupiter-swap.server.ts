@@ -196,16 +196,21 @@ export async function createJupiterSwapTransaction(
 
 /**
  * Builds 1-click execution fallback URLs for traders.
+ * For Pro subscribers, routes at 0% platform fee for true VIP execution.
+ * For Free tier, includes the 1% treasury referral fee.
  */
-export function buildTraderExecutionLinks(tokenMint: string): {
+export function buildTraderExecutionLinks(tokenMint: string, isPro: boolean = false): {
   jupiterUrl: string;
   dexScreenerUrl: string;
   photonUrl: string;
   solscanUrl: string;
 } {
   const mint = encodeURIComponent(tokenMint.trim());
+  const jupiterUrl = isPro
+    ? `https://jup.ag/swap/SOL-${mint}`
+    : `https://jup.ag/swap/SOL-${mint}?ref=${CADELYT_TREASURY_WALLET}`;
   return {
-    jupiterUrl: `https://jup.ag/swap/SOL-${mint}?ref=${CADELYT_TREASURY_WALLET}`,
+    jupiterUrl,
     dexScreenerUrl: `https://dexscreener.com/solana/${mint}`,
     photonUrl: `https://photon-sol.tinyastro.io/en/lp/${mint}`,
     solscanUrl: `https://solscan.io/token/${mint}`,

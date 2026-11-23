@@ -33,6 +33,7 @@ export const PRICING_PLANS: PlanItem[] = [
       "Up to 3 tracked wallets",
       "Core activity monitoring",
       "Standard telemetry stream",
+      "1-Click Jupiter Swaps (1% Fee)",
       "No credit card required",
     ],
     cta: "Start free",
@@ -48,6 +49,7 @@ export const PRICING_PLANS: PlanItem[] = [
     popular: true,
     features: [
       "Up to 25 tracked wallets",
+      "0% Platform Fee on 1-Click Swaps (VIP Routing)",
       "5-minute sync cadence",
       "Real-time alert notifications",
       "Sub-340ms priority Telegram alert dispatch",

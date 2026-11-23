@@ -165,6 +165,12 @@ describe("buildTraderExecutionLinks", () => {
     expect(links.photonUrl).toBe(`https://photon-sol.tinyastro.io/en/lp/${mint}`);
     expect(links.solscanUrl).toBe(`https://solscan.io/token/${mint}`);
   });
+
+  it("routes swap with 0% platform fee (no ref) when user is Pro subscriber", () => {
+    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const links = buildTraderExecutionLinks(mint, true);
+    expect(links.jupiterUrl).toBe(`https://jup.ag/swap/SOL-${mint}`);
+  });
 });
 
 describe("calculateReferralSplit", () => {
