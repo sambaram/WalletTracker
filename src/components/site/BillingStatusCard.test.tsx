@@ -11,6 +11,7 @@ vi.mock("@/lib/billing.functions", async (importOriginal) => {
     getUserEntitlement: vi.fn(),
     createBillingInvoice: vi.fn(),
     submitPaymentSignature: vi.fn(),
+    getSolanaRecentBlockhash: vi.fn().mockResolvedValue({ ok: true, blockhash: "11111111111111111111111111111111" }),
   };
 });
 

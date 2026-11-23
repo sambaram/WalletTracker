@@ -25,11 +25,13 @@ vi.mock("@/lib/wallet/standard", () => ({
 const mockGetUserEntitlement = vi.fn();
 const mockCreateBillingInvoice = vi.fn();
 const mockSubmitPaymentSignature = vi.fn();
+const mockGetSolanaRecentBlockhash = vi.fn().mockResolvedValue({ ok: true, blockhash: "11111111111111111111111111111111" });
 
 vi.mock("@/lib/billing.functions", () => ({
   getUserEntitlement: () => mockGetUserEntitlement(),
   createBillingInvoice: (args: unknown) => mockCreateBillingInvoice(args),
   submitPaymentSignature: (args: unknown) => mockSubmitPaymentSignature(args),
+  getSolanaRecentBlockhash: () => mockGetSolanaRecentBlockhash(),
 }));
 
 describe("BillingStatusCard — Wallet-First & Renewal Flow", () => {

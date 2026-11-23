@@ -169,8 +169,8 @@ export function DashboardSidebar({
               className={cn(
                 "w-full relative flex items-center justify-between px-4 py-3 rounded-xl text-xs font-medium transition-all duration-300 text-left group cursor-pointer",
                 isActive
-                  ? "bg-white text-black font-semibold shadow-[0_4px_20px_rgba(255,255,255,0.15)]"
-                  : "text-zinc-400 hover:text-white hover:bg-white/[0.04]",
+                  ? "bg-white text-black font-semibold shadow-[0_4px_24px_rgba(255,255,255,0.30)] scale-[1.01]"
+                  : "text-zinc-400 hover:text-white hover:bg-white/[0.06] hover:translate-x-0.5",
               )}
             >
               <div className="flex items-center gap-3">

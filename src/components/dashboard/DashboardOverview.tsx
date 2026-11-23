@@ -38,7 +38,7 @@ export function DashboardOverview({
       {/* Top Asymmetric Bento Cluster */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
         {/* Left: Telemetry Overview Hero (7 cols) */}
-        <div className="lg:col-span-7 rounded-3xl border border-white/[0.08] bg-zinc-950/70 p-8 sm:p-10 flex flex-col justify-between transition-all duration-500 hover:border-white/20">
+        <div className="lg:col-span-7 cadelyt-dashboard-card rounded-3xl p-8 sm:p-10 flex flex-col justify-between">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-white/[0.04] border border-white/15 px-3.5 py-1 text-[10px] font-sans uppercase tracking-[0.2em] text-zinc-300">
               <span className="relative flex h-1.5 w-1.5">
@@ -72,7 +72,7 @@ export function DashboardOverview({
 
               <div className="mt-4 h-1.5 w-56 max-w-full rounded-full bg-white/10 overflow-hidden">
                 <div
-                  className="h-full rounded-full transition-all duration-500 bg-white"
+                  className="h-full rounded-full transition-all duration-700 bg-white"
                   style={{ width: `${quotaRatio}%` }}
                 />
               </div>
@@ -94,14 +94,14 @@ export function DashboardOverview({
                 size="sm"
                 variant="outline"
                 onClick={() => onNavigateTab("wallets")}
-                className="h-10 px-5 rounded-full border-white/20 bg-transparent hover:bg-white/5 text-white text-xs font-medium tracking-wide transition-all"
+                className="h-10 px-5 rounded-full border-white/20 bg-transparent hover:bg-white/10 text-white text-xs font-medium tracking-wide transition-all duration-300"
               >
                 <Plus className="mr-1.5 h-3.5 w-3.5" /> Track Target
               </Button>
               <Button
                 size="sm"
                 onClick={() => onNavigateTab("activity")}
-                className="h-10 px-6 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-medium tracking-wide transition-all"
+                className="h-10 px-6 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-medium tracking-wide transition-all duration-300 shadow-[0_4px_24px_rgba(255,255,255,0.25)] hover:shadow-[0_6px_30px_rgba(255,255,255,0.4)]"
               >
                 Open Live Stream <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
               </Button>
@@ -112,7 +112,7 @@ export function DashboardOverview({
         {/* Right: Live Stream Pulse + Twin Cards (5 cols) */}
         <div className="lg:col-span-5 flex flex-col gap-6">
           {/* Solana Stream Pulse Card */}
-          <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/70 p-6 flex items-center justify-between gap-6 transition-all duration-500 hover:border-white/20">
+          <div className="cadelyt-dashboard-card rounded-3xl p-6 flex items-center justify-between gap-6">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-[10px] font-sans uppercase tracking-[0.2em] text-zinc-400">
                 <span className="relative flex h-2 w-2">
@@ -137,7 +137,7 @@ export function DashboardOverview({
               type="button"
               onClick={() => onNavigateTab("activity")}
               title="Open Live Activity Stream"
-              className="shrink-0 group cursor-pointer focus:outline-none p-2 rounded-xl bg-white/[0.02] border border-white/[0.08] hover:border-white/30 transition-all"
+              className="shrink-0 group cursor-pointer focus:outline-none p-2.5 rounded-2xl bg-white/[0.03] border border-white/[0.12] hover:border-white/40 hover:bg-white/[0.08] transition-all duration-300"
             >
               <svg
                 width="96"
@@ -149,7 +149,7 @@ export function DashboardOverview({
               >
                 <path
                   d="M2 23 H18 L24 14 L30 33 L38 7 L46 37 L53 20 L60 23 H90"
-                  stroke="rgba(255, 255, 255, 0.25)"
+                  stroke="rgba(255, 255, 255, 0.35)"
                   strokeWidth="1.75"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -163,7 +163,7 @@ export function DashboardOverview({
           {/* Twin Spatial Tiles */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 flex-1">
             {/* Activity Forensics */}
-            <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/70 p-6 flex flex-col justify-between transition-all duration-500 hover:border-white/20">
+            <div className="cadelyt-dashboard-card rounded-3xl p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-sans uppercase tracking-[0.2em] text-zinc-500">
@@ -193,7 +193,7 @@ export function DashboardOverview({
             </div>
 
             {/* Entitlement */}
-            <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/70 p-6 flex flex-col justify-between transition-all duration-500 hover:border-white/20">
+            <div className="cadelyt-dashboard-card rounded-3xl p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-sans uppercase tracking-[0.2em] text-zinc-500">
@@ -226,7 +226,7 @@ export function DashboardOverview({
       </div>
 
       {/* Bottom Row: Minimalist Precision Watchlist Table */}
-      <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/70 p-8 sm:p-10 transition-all duration-500 hover:border-white/20">
+      <div className="cadelyt-dashboard-card rounded-3xl p-8 sm:p-10">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-white/[0.08]">
           <div>
             <div className="text-[10px] font-sans uppercase tracking-[0.2em] text-zinc-500">
