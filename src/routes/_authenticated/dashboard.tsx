@@ -209,26 +209,7 @@ function Dashboard() {
   }
 
   return (
-    <div className="relative min-h-screen bg-black text-white flex flex-col md:flex-row antialiased overflow-x-clip selection:bg-white selection:text-black">
-      {/* Subtle editorial atmospheric grain and ambient lighting */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 overflow-hidden z-0"
-      >
-        <div
-          className="absolute -top-[20%] left-[20%] h-[800px] w-[600px] rounded-full blur-[130px] opacity-40 pointer-events-none"
-          style={{
-            background: "radial-gradient(circle, rgba(255, 255, 255, 0.08) 0%, transparent 70%)",
-          }}
-        />
-        <div
-          className="absolute bottom-[-10%] right-[10%] h-[600px] w-[500px] rounded-full blur-[140px] opacity-30 pointer-events-none"
-          style={{
-            background: "radial-gradient(circle, rgba(255, 255, 255, 0.06) 0%, transparent 70%)",
-          }}
-        />
-      </div>
-
+    <div className="relative min-h-screen bg-black text-white flex flex-col md:flex-row antialiased selection:bg-white selection:text-black">
       {/* Desktop Persistent Sidebar */}
       <div className="relative z-10 hidden md:block w-72 shrink-0">
         <DashboardSidebar
@@ -240,7 +221,7 @@ function Dashboard() {
           isPro={isPro}
           selectedWallet={selectedWallet}
           onSignOut={handleSignOut}
-          className="fixed inset-y-0 left-0 w-72 z-30 border-r border-white/[0.08] bg-black/95 backdrop-blur-2xl"
+          className="fixed inset-y-0 left-0 w-72 z-30 border-r border-zinc-900 bg-black"
         />
       </div>
 
