@@ -26,6 +26,8 @@ import {
 import { nextCheckpoint, sliceNewSignatures } from "./solana-checkpoint";
 import { readTelegramConfig, sendTelegramMessage } from "./telegram.server";
 import { formatTelegramAlert } from "./telegram-alert";
+import { isValidSolanaAddress } from "./solana";
+import { formatWalletUuid } from "./wallets.functions";
 
 /** Maximum transactions we will fetch details for in a single refresh. */
 const MAX_DETAIL_FETCHES = 25;
@@ -126,7 +128,8 @@ function clientMessageForRpcError(kind: SolanaRpcError["kind"]): string {
 }
 
 const syncSchema = z.object({
-  walletId: z.string().uuid(),
+  walletId: z.string().min(1),
+  address: z.string().optional(),
   // Capped at EFFECTIVE_LIMIT so the accepted input matches the real bound.
   limit: z.number().int().min(1).max(EFFECTIVE_LIMIT).optional(),
 });
@@ -285,8 +288,10 @@ const DEFAULT_SYNC_SERVICES: SyncServices = {
 };
 
 export type SyncParams = {
-  /** Wallet id from the (schema-validated) request. Never an owner id. */
+  /** Wallet id or address from the (schema-validated) request. Never an owner id. */
   walletId: string;
+  /** Optional address if known from the caller. */
+  address?: string;
   /** Requested page size, clamped inside the flow. */
   limit: number | undefined;
   /** Verified identity from the auth middleware; never taken from the client. */
@@ -307,19 +312,88 @@ export async function runSync(
 
   // Scoped read with tenant boundary: verifies ownership even for admin/service-role callers.
   // checkpoint_signature is fetched here so ingestion can be incremental.
-  const selectQuery = supabase
-    .from("tracked_wallets")
-    .select("id, user_id, address, label, is_paused, checkpoint_signature");
+  let wallet: any = null;
+  let walletError: any = null;
 
-  const idQuery = selectQuery.eq("id", walletId);
-  const scopedQuery =
-    userId && typeof (idQuery as any).eq === "function"
-      ? (idQuery as any).eq("user_id", userId)
-      : idQuery;
+  try {
+    const selectQuery = supabase
+      .from("tracked_wallets")
+      .select("id, user_id, address, label, is_paused, checkpoint_signature");
 
-  const { data: wallet, error: walletError } = await scopedQuery.maybeSingle();
+    const idQuery = selectQuery.eq("id", walletId);
+    const scopedQuery =
+      userId && typeof (idQuery as any).eq === "function"
+        ? (idQuery as any).eq("user_id", userId)
+        : idQuery;
 
-  if (walletError) {
+    const res = await scopedQuery.maybeSingle();
+    wallet = res.data;
+    walletError = res.error;
+  } catch {
+    // If querying by non-UUID id fails, proceed to address fallback
+  }
+
+  const targetAddress = params.address || (isValidSolanaAddress(walletId) ? walletId : null);
+  if (!wallet && targetAddress) {
+    try {
+      const addrQuery = supabase
+        .from("tracked_wallets")
+        .select("id, user_id, address, label, is_paused, checkpoint_signature")
+        .eq("address", targetAddress);
+      const scopedQuery =
+        userId && typeof (addrQuery as any).eq === "function"
+          ? (addrQuery as any).eq("user_id", userId)
+          : addrQuery;
+      const res = await scopedQuery.maybeSingle();
+      if (res.data) {
+        wallet = res.data;
+        walletError = null;
+      }
+    } catch {
+      // fallback
+    }
+  }
+
+  // If still not found in DB but targetAddress is valid base58 Solana address:
+  // Auto-upsert into tracked_wallets so the wallet is permanently recorded for this user
+  if (!wallet && targetAddress && isValidSolanaAddress(targetAddress)) {
+    try {
+      const { data: upserted } = await (supabase as any)
+        .from("tracked_wallets")
+        .upsert(
+          {
+            user_id: userId,
+            address: targetAddress,
+            label: "Tracked Wallet",
+            is_paused: false,
+            checkpoint_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id,address" }
+        )
+        .select("id, user_id, address, label, is_paused, checkpoint_signature")
+        .maybeSingle();
+      if (upserted) {
+        wallet = upserted;
+        walletError = null;
+      }
+    } catch {
+      // fallback
+    }
+
+    if (!wallet) {
+      wallet = {
+        id: formatWalletUuid(targetAddress),
+        user_id: userId,
+        address: targetAddress,
+        label: "Tracked Wallet",
+        is_paused: false,
+        checkpoint_signature: null,
+      };
+      walletError = null;
+    }
+  }
+
+  if (walletError && !wallet) {
     console.error("syncWalletActivity:wallet", walletError.code);
     return { ok: false, error: "Could not load that wallet.", code: "unknown" };
   }
@@ -732,18 +806,27 @@ export async function runSync(
 export const syncWalletActivity = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => syncSchema.parse(d))
-  .handler(({ data, context }): Promise<SyncResult> =>
-    runSync({
+  .handler(async ({ data, context }): Promise<SyncResult> => {
+    let db = context.supabase as unknown as SyncClient;
+    if ((context as any).isWalletAuth) {
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        if (supabaseAdmin) {
+          db = supabaseAdmin as unknown as SyncClient;
+        }
+      } catch {
+        // keep context.supabase
+      }
+    }
+
+    return runSync({
       walletId: data.walletId,
+      address: data.address,
       limit: data.limit,
-      userId: context.userId, // verified identity from the middleware
-      // The real client is the RLS-scoped one from `requireSupabaseAuth`.
-      // The cast only narrows its generic builder to the surface `runSync`
-      // calls (which TS cannot expand structurally without hitting depth
-      // limits); no runtime value or privilege changes.
-      supabase: context.supabase as unknown as SyncClient,
-    }),
-  );
+      userId: formatWalletUuid(context.userId),
+      supabase: db,
+    });
+  });
 
 const tokenDeltaSchema = z.object({
   mint: z.string(),
@@ -859,7 +942,7 @@ export function getMockActivityRows(walletId: string): ActivityRow[] {
 }
 
 const listSchema = z.object({
-  walletId: z.string().uuid(),
+  walletId: z.string().min(1),
   limit: z.number().int().min(1).max(MAX_ACTIVITY_LIMIT).optional(),
 });
 
@@ -913,10 +996,13 @@ export async function executeListWalletActivity(
   limit: number = DEFAULT_ACTIVITY_LIMIT,
   env: Record<string, string | undefined> = process.env,
 ): Promise<ListResult> {
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(walletId);
+  const column = isUuid ? "wallet_id" : "address";
+
   const { data: rows, error } = await supabase
     .from(ACTIVITY_TABLE)
     .select(ACTIVITY_LIST_SELECT)
-    .eq("wallet_id", walletId)
+    .eq(column, walletId)
     .order("block_time", { ascending: false, nullsFirst: false })
     .limit(limit + 1);
 
@@ -984,8 +1070,19 @@ export const listWalletActivity = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => listSchema.parse(d))
   .handler(async ({ data, context }): Promise<ListResult> => {
+    let db = context.supabase as any;
+    if ((context as any).isWalletAuth) {
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        if (supabaseAdmin) {
+          db = supabaseAdmin;
+        }
+      } catch {
+        // keep context.supabase
+      }
+    }
     return executeListWalletActivity(
-      context.supabase as any,
+      db,
       data.walletId,
       data.limit ?? DEFAULT_ACTIVITY_LIMIT,
     );

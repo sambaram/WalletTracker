@@ -150,7 +150,59 @@ export async function handleTelegramWebhookRequest(
     });
   }
 
-  // 3. Handle Bot Commands (/referral, /help, /start)
+  // 3. Handle Direct Wallet Linking (/link <wallet_address>)
+  if (parsed.kind === "direct_link") {
+    if (botToken) {
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { formatWalletUuid } = await import("./wallets.functions");
+        const userId = formatWalletUuid(parsed.walletAddress);
+
+        await supabaseAdmin
+          .from("telegram_links")
+          .upsert(
+            {
+              user_id: userId,
+              chat_id: parsed.chatId,
+              linked_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "user_id" },
+          );
+
+        const text = [
+          "✅ <b>Telegram Alerts Successfully Activated!</b>",
+          "",
+          `🎯 <b>Linked Account:</b> <code>${parsed.walletAddress}</code>`,
+          "⚡ <b>Real-Time Dispatch:</b> Sub-340ms alerts with 1-click execution",
+          "🛡 <b>MEV Protection:</b> Anti-sandwich enabled",
+          "",
+          "You will receive instant alerts for all transactions on your monitored wallets.",
+          "Manage watchlist: https://cadelyt.com/dashboard",
+        ].join("\n");
+
+        await sendTelegramMessage(
+          text,
+          { botToken, chatId: parsed.chatId, timeoutMs: 8000 },
+          fetch,
+          { parse_mode: "HTML" },
+        );
+      } catch (err: unknown) {
+        await sendTelegramMessage(
+          `❌ Failed to link wallet: ${err instanceof Error ? err.message : "Database error"}`,
+          { botToken, chatId: parsed.chatId, timeoutMs: 8000 },
+          fetch,
+        );
+      }
+    }
+
+    return new Response(JSON.stringify({ ok: true, action: "direct_link" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  // 4. Handle Bot Commands (/referral, /help, /start)
   if (parsed.kind === "command") {
     if (botToken) {
       let text = "";
@@ -162,7 +214,7 @@ export async function handleTelegramWebhookRequest(
           "Commissions are settled directly to your wallet in native SOL.",
           "",
           "🔗 <b>Your Personal Invite Link:</b>",
-          `<code>https://t.me/cadelyt_bot?start=ref_${parsed.chatId}</code>`,
+          `<code>https://t.me/CADELYTbot?start=ref_${parsed.chatId}</code>`,
           "",
           "🌐 <b>Web App:</b> https://cadelyt.com",
         ].join("\n");
@@ -175,7 +227,12 @@ export async function handleTelegramWebhookRequest(
           "• 1-Click Execution Buttons (0.5 SOL & 2.0 SOL)",
           "• 35% SOL Referral Commissions",
           "",
+          "🔗 <b>Activate Real-Time Alerts:</b>",
+          "Reply with: <code>/link &lt;your_solana_wallet_address&gt;</code>",
+          "Or connect in 1 click at: https://cadelyt.com/dashboard?tab=settings",
+          "",
           "<b>Commands:</b>",
+          "/link &lt;address&gt; - Bind your Telegram for instant alerts",
           "/referral - View your referral link & commission earnings",
           "/help - Show this guide",
         ].join("\n");

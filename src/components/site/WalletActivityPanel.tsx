@@ -145,8 +145,11 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
   );
 
   const handleGapRecovery = React.useCallback(async () => {
+    try {
+      await sync({ data: { walletId, address } });
+    } catch {}
     await qc.invalidateQueries({ queryKey: ["activity", walletId] });
-  }, [qc, walletId]);
+  }, [qc, walletId, address, sync]);
 
   const { status: liveStatus } = useLiveActivity({
     walletId,
@@ -155,6 +158,23 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
     onNewActivity: handleNewActivity,
     onGapRecovery: handleGapRecovery,
   });
+
+  // Auto-sync on-chain activity when panel opens
+  React.useEffect(() => {
+    let active = true;
+    if (walletId && address) {
+      Promise.resolve(sync({ data: { walletId, address } }))
+        .then((res) => {
+          if (active && res && res.ok && res.inserted > 0) {
+            qc.invalidateQueries({ queryKey: ["activity", walletId] });
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, [walletId, address, sync, qc]);
 
   const activity = useQuery({
     queryKey: ["activity", walletId],
@@ -169,7 +189,7 @@ export function WalletActivityPanel({ walletId, address }: { walletId: string; a
     setSyncing(true);
     setNotice(null);
     try {
-      const res = await sync({ data: { walletId } });
+      const res = await sync({ data: { walletId, address } });
       if (!res.ok) {
         setNotice(res.error);
         toast.error(res.error);

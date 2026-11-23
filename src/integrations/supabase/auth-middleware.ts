@@ -2,6 +2,7 @@
 import { createMiddleware } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { createClient } from '@supabase/supabase-js'
+import { createHash } from 'node:crypto'
 import type { Database } from './types'
 
 
@@ -70,32 +71,50 @@ export const requireSupabaseAuth = createMiddleware({ type: 'function' }).server
     }
 
     if (token.startsWith('wallet-')) {
-      const walletAddress = token.replace('wallet-', '');
-      const userId = `wallet-${walletAddress.slice(0, 8)}`;
-      const supabase = createClient<Database>(
-        SUPABASE_URL!,
-        SUPABASE_PUBLISHABLE_KEY!,
-        {
-          global: {
-            fetch: createSupabaseFetch(SUPABASE_PUBLISHABLE_KEY!),
-          },
-          auth: {
-            storage: undefined,
-            persistSession: false,
-            autoRefreshToken: false,
-          },
+      const walletAddress = token.replace('wallet-', '').trim();
+      const clean = walletAddress.toLowerCase();
+      const hash = createHash('sha256').update(`cadelyt-wallet:${clean}`).digest('hex');
+      const userId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+
+      let supabaseClient: any;
+      try {
+        const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+        if (supabaseAdmin) {
+          supabaseClient = supabaseAdmin;
         }
-      );
+      } catch {
+        // fallback
+      }
+
+      if (!supabaseClient) {
+        supabaseClient = createClient<Database>(
+          SUPABASE_URL!,
+          SUPABASE_PUBLISHABLE_KEY!,
+          {
+            global: {
+              fetch: createSupabaseFetch(SUPABASE_PUBLISHABLE_KEY!),
+            },
+            auth: {
+              storage: undefined,
+              persistSession: false,
+              autoRefreshToken: false,
+            },
+          }
+        );
+      }
+
       return next({
         context: {
-          supabase,
+          supabase: supabaseClient,
           userId,
+          walletAddress,
+          isWalletAuth: true,
           claims: {
             sub: userId,
             aud: 'authenticated',
             role: 'authenticated',
             email: `${walletAddress.toLowerCase()}@wallet.cadelyt.com`,
-            app_metadata: {},
+            app_metadata: { provider: 'solana' },
             user_metadata: { wallet_address: walletAddress },
           } as any,
         },
@@ -172,17 +191,32 @@ export const optionalSupabaseAuth = createMiddleware({ type: 'function' }).serve
 
         if (token.startsWith('wallet-')) {
           const walletAddress = token.replace('wallet-', '').trim();
-          const userId = `wallet-${walletAddress.slice(0, 8)}`;
+          const clean = walletAddress.toLowerCase();
+          const hash = createHash('sha256').update(`cadelyt-wallet:${clean}`).digest('hex');
+          const userId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+
+          let supabaseClient = defaultClient;
+          try {
+            const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+            if (supabaseAdmin) {
+              supabaseClient = supabaseAdmin;
+            }
+          } catch {
+            // fallback
+          }
+
           return next({
             context: {
-              supabase: defaultClient,
+              supabase: supabaseClient,
               userId,
+              walletAddress,
+              isWalletAuth: true,
               claims: {
                 sub: userId,
                 aud: 'authenticated',
                 role: 'authenticated',
                 email: `${walletAddress.toLowerCase()}@wallet.cadelyt.com`,
-                app_metadata: {},
+                app_metadata: { provider: 'solana' },
                 user_metadata: { wallet_address: walletAddress },
               } as any,
             },

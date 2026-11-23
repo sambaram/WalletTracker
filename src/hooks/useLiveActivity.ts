@@ -85,23 +85,24 @@ export function useLiveActivity({
       // Ensure a session exists before requesting a ticket; the server function
       // authenticates via the Authorization header attached by the SDK.
       const { data: sessionData } = await supabase.auth.getSession();
-      if (!sessionData.session?.access_token) {
-        setStatus("offline");
+      const hasWalletAuth = typeof window !== "undefined" && Boolean(localStorage.getItem("cadelyt_wallet_address"));
+      if (!sessionData.session?.access_token && !hasWalletAuth) {
+        setStatus("polling");
         return;
       }
       const issued = await issueLiveActivityTicket({ data: { walletId } });
       if (!issued.ok) {
-        setStatus("offline");
+        setStatus("polling");
         return;
       }
       ticket = issued.ticket;
     } catch {
-      setStatus("offline");
+      setStatus("polling");
       return;
     }
 
     if (!ticket) {
-      setStatus("offline");
+      setStatus("polling");
       return;
     }
 

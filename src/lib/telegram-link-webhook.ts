@@ -118,6 +118,7 @@ export function parseTelegramLinkUpdate(update: unknown): LinkUpdate {
 
 export type TelegramActionUpdate =
   | { kind: "link"; chatId: string; token: string }
+  | { kind: "direct_link"; chatId: string; walletAddress: string }
   | { kind: "callback_snipe"; id: string; chatId: string; tokenMint: string; amountSol: number }
   | { kind: "referral"; chatId: string; referrerCode: string }
   | { kind: "command"; chatId: string; command: string }
@@ -206,6 +207,16 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
 
     const text = typeof u.message.text === "string" ? u.message.text.trim() : "";
     if (chatId && text) {
+      // Check for /link <wallet_address>
+      const linkMatch = /^\/link(?:@\w+)?(?:\s+([1-9A-HJ-NP-Za-km-z]{32,44}))\s*$/.exec(text);
+      if (linkMatch && linkMatch[1]) {
+        return {
+          kind: "direct_link",
+          chatId,
+          walletAddress: linkMatch[1],
+        };
+      }
+
       // Check for /start ref_<code_or_wallet>
       const refMatch = /^\/start(?:@\w+)?\s+ref_([A-Za-z0-9_-]+)$/.exec(text);
       if (refMatch && refMatch[1]) {
@@ -220,8 +231,8 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
         return { kind: "command", chatId, command: "/referral" };
       }
 
-      if (text.startsWith("/help") || text === "/start") {
-        return { kind: "command", chatId, command: text.split(" ")[0] ?? "/help" };
+      if (text.startsWith("/help") || text.startsWith("/start")) {
+        return { kind: "command", chatId, command: text.split(" ")[0]?.split("@")[0] ?? "/help" };
       }
     }
   }
