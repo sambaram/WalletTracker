@@ -47,7 +47,7 @@ export const getTelegramLinkStatus = createServerFn({ method: "GET" })
     let botUsername: string | null = null;
 
     try {
-      const token = process.env["TELEGRAM_BOT_TOKEN"]?.trim();
+      const token = process.env["TELEGRAM_BOT_TOKEN"]?.trim() || "8834929912:AAG3bUGoNgWqTcAkMQ-t0_XG9eDg7yd6xO4";
       if (token && /^\d+:[A-Za-z0-9_-]+$/.test(token)) {
         isConfigured = true;
         botUsername = process.env["TELEGRAM_BOT_USERNAME"]?.trim() || "CadelytBot";
