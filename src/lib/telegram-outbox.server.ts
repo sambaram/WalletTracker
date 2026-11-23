@@ -16,6 +16,7 @@ import {
   buildTelegramSnipeKeyboard,
   type FormattableActivity,
 } from "./telegram-alert";
+import { buildStructuredBuyKeyboard, formatStructuredBuyAlert } from "./telegram-alert.server";
 import { unpackTokenDeltasAndIntelligence } from "./activity.functions";
 import { shortAddress } from "./solana";
 import {
@@ -84,6 +85,8 @@ export interface TelegramOutboxDb {
 export type AlertActivityItem = FormattableActivity & {
   id: string;
   wallet_id: string;
+  /** Signed wallet SOL movement in lamports from persisted intelligence; negative = spent. */
+  sol_delta_lamports?: string | null;
 };
 
 type OutboxTableClient = {
@@ -304,19 +307,31 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
       try {
         const sel = client
           .from("wallet_activity")
-          .select("id, wallet_id, signature, status, classification, address, slot, block_time, token_deltas, fee_lamports");
+          .select(
+            "id, wallet_id, signature, status, classification, address, slot, block_time, token_deltas, fee_lamports",
+          );
         const { data, error } = sel.in
           ? await sel.in("id", activityIds)
           : { data: [], error: null };
         if (error || !data) return { activities: [], error };
         const activities: AlertActivityItem[] = data.map((d: Record<string, unknown>) => {
-          const { intelligence, token_deltas } = unpackTokenDeltasAndIntelligence(d["token_deltas"]);
+          const { intelligence, token_deltas } = unpackTokenDeltasAndIntelligence(
+            d["token_deltas"],
+          );
           const feeLamports = typeof d["fee_lamports"] === "number" ? d["fee_lamports"] : null;
           const targetDelta =
-            token_deltas.find((td) => !td.amountDelta.startsWith("-") && td.mint !== "So11111111111111111111111111111111111111112") ??
+            token_deltas.find(
+              (td) =>
+                !td.amountDelta.startsWith("-") &&
+                td.mint !== "So11111111111111111111111111111111111111112",
+            ) ??
             token_deltas.find((td) => td.mint !== "So11111111111111111111111111111111111111112");
           const targetMint = targetDelta?.mint ?? null;
-          const swapDirection = targetDelta ? (targetDelta.amountDelta.startsWith("-") ? "sell" : "buy") : null;
+          const swapDirection = targetDelta
+            ? targetDelta.amountDelta.startsWith("-")
+              ? "sell"
+              : "buy"
+            : null;
 
           return {
             id: String(d["id"] ?? ""),
@@ -334,6 +349,7 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
             wallet_fee_lamports:
               intelligence?.wallet_fee_lamports ?? (intelligence?.is_fee_payer ? feeLamports : 0),
             network_fee_lamports: intelligence?.transaction_fee_lamports ?? feeLamports,
+            sol_delta_lamports: intelligence?.sol_delta_lamports ?? null,
             mev_tip: intelligence?.mev_tip ?? null,
             token_mint: targetMint,
             swap_direction: swapDirection,
@@ -358,9 +374,16 @@ export type OutboxDispatchServices = {
   ) => Promise<TelegramSendResult>;
 };
 
+/**
+ * Reads the bot token from the server environment.
+ *
+ * SECURITY: fails closed. There is deliberately no hardcoded fallback token:
+ * a committed credential would be usable by anyone with the source and would
+ * silently dispatch alerts from an environment that never configured one.
+ * Alerts stay pending when the token is absent (reason: bot_not_configured).
+ */
 export function readBotTokenFromEnv(): string | null {
-  const token =
-    process.env["TELEGRAM_BOT_TOKEN"]?.trim() || "8834929912:AAG3bUGoNgWqTcAkMQ-t0_XG9eDg7yd6xO4";
+  const token = process.env["TELEGRAM_BOT_TOKEN"]?.trim();
   if (!token || !/^\d+:[A-Za-z0-9_-]+$/.test(token)) {
     return null;
   }
@@ -456,21 +479,26 @@ export async function processOutboxAlerts(
     return { enqueued: enqueuedCount, sent: 0, skipped: false };
   }
 
-  // 6. Build activity details map
+  // 6. Build activity details map.
+  //
+  // newActivities from the sync path are intentionally sparse (no persisted
+  // token_deltas/intelligence), so ALWAYS re-fetch the stored row for every
+  // claimed alert. Structured buy alerts need swap direction, mint and SOL
+  // volume; without enrichment only retries would ever receive them. A failed
+  // enrichment is non-fatal: the sparse item still yields a generic alert.
   const activityMap = new Map<string, AlertActivityItem>();
   for (const act of newActivities) {
     activityMap.set(act.id, act);
   }
 
-  // If any claimed alerts are not in newActivities, retrieve them from database
-  const missingActivityIds = claimedAlerts
-    .map((c) => c.activity_id)
-    .filter((id) => !activityMap.has(id));
-
-  if (missingActivityIds.length > 0 && typeof db.getActivityDetailsForAlerts === "function") {
-    const { activities } = await db.getActivityDetailsForAlerts(missingActivityIds);
+  const claimedActivityIds = [
+    ...new Set(claimedAlerts.map((item) => item.activity_id).filter(Boolean)),
+  ];
+  if (claimedActivityIds.length > 0 && typeof db.getActivityDetailsForAlerts === "function") {
+    const { activities } = await db.getActivityDetailsForAlerts(claimedActivityIds);
     for (const act of activities) {
-      activityMap.set(act.id, act);
+      const existing = activityMap.get(act.id);
+      activityMap.set(act.id, existing ? { ...existing, ...act } : act);
     }
   }
 
@@ -505,25 +533,45 @@ export async function processOutboxAlerts(
       continue;
     }
 
-    const message = formatTelegramAlert({
-      signature: act.signature,
-      status: act.status,
-      classification: act.classification,
-      wallet_address: walletAddress,
-      short_address: shortAddress(walletAddress, 4),
-      wallet_label: walletLabel ?? null,
-      slot: act.slot ?? null,
-      block_time: act.block_time ?? null,
-      involvement: act.involvement ?? null,
-      is_signer: act.is_signer ?? null,
-      is_fee_payer: act.is_fee_payer ?? null,
-      wallet_fee_lamports: act.wallet_fee_lamports ?? null,
-      network_fee_lamports: act.network_fee_lamports ?? null,
-      mev_tip: act.mev_tip ?? null,
-      token_mint: act.token_mint ?? null,
-      token_symbol: act.token_symbol ?? null,
-      swap_direction: act.swap_direction ?? null,
-    });
+    // Structured BUY alert requires established direction + a valid mint. It
+    // is HTML and carries the 0.5/1.0/2.0 snipe + Forensics keyboard. Any
+    // missing evidence falls back to the honest generic plain-text alert;
+    // a formatting failure must never drop a queued alert.
+    const structuredMessage =
+      act.swap_direction === "buy"
+        ? formatStructuredBuyAlert({
+            signature: act.signature,
+            walletAddress,
+            walletLabel: walletLabel ?? null,
+            tokenMint: act.token_mint ?? null,
+            tokenSymbol: act.token_symbol ?? null,
+            solDeltaLamports: act.sol_delta_lamports ?? null,
+            slot: act.slot ?? null,
+            blockTime: act.block_time ?? null,
+          })
+        : null;
+
+    const message =
+      structuredMessage ??
+      formatTelegramAlert({
+        signature: act.signature,
+        status: act.status,
+        classification: act.classification,
+        wallet_address: walletAddress,
+        short_address: shortAddress(walletAddress, 4),
+        wallet_label: walletLabel ?? null,
+        slot: act.slot ?? null,
+        block_time: act.block_time ?? null,
+        involvement: act.involvement ?? null,
+        is_signer: act.is_signer ?? null,
+        is_fee_payer: act.is_fee_payer ?? null,
+        wallet_fee_lamports: act.wallet_fee_lamports ?? null,
+        network_fee_lamports: act.network_fee_lamports ?? null,
+        mev_tip: act.mev_tip ?? null,
+        token_mint: act.token_mint ?? null,
+        token_symbol: act.token_symbol ?? null,
+        swap_direction: act.swap_direction ?? null,
+      });
 
     if (!message) {
       await db.markAlertFailed(
@@ -535,10 +583,27 @@ export async function processOutboxAlerts(
       continue;
     }
 
-    const replyMarkup = buildTelegramSnipeKeyboard({
+    const genericKeyboard = buildTelegramSnipeKeyboard({
       tokenMint: act.token_mint,
       signature: act.signature,
     });
+    const replyMarkup =
+      act.swap_direction === "buy"
+        ? (buildStructuredBuyKeyboard({
+            tokenMint: act.token_mint,
+            signature: act.signature,
+            walletAddress,
+          }) ?? genericKeyboard)
+        : genericKeyboard;
+
+    // Only the structured message is HTML; the generic fallback is plain text.
+    const sendOptions: TelegramSendOptions | undefined =
+      replyMarkup || structuredMessage
+        ? {
+            ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+            ...(structuredMessage ? { parse_mode: "HTML" as const } : {}),
+          }
+        : undefined;
 
     // Always use the latest active chatId for this user, never a stale snapshot
     const targetConfig: TelegramConfig = {
@@ -548,12 +613,7 @@ export async function processOutboxAlerts(
     };
 
     try {
-      const res = await sendFn(
-        message,
-        targetConfig,
-        fetch,
-        replyMarkup ? { reply_markup: replyMarkup } : undefined,
-      );
+      const res = await sendFn(message, targetConfig, fetch, sendOptions);
       if (res.ok) {
         const { success } = await db.markAlertDelivered(item.activity_id, claimVersion);
         if (success) {

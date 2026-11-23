@@ -10,6 +10,7 @@ import {
   Settings,
   ChevronRight,
   Users,
+  TrendingUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -167,6 +168,17 @@ export function DashboardSidebar({
             </button>
           );
         })}
+        <Link
+          to="/smart-money"
+          onClick={onCloseMobile}
+          className="mt-2 flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs text-zinc-400 transition-colors hover:bg-zinc-950 hover:text-white"
+        >
+          <div className="flex items-center gap-2.5">
+            <TrendingUp className="h-3.5 w-3.5 text-zinc-500" />
+            <span>Smart Money</span>
+          </div>
+          <ChevronRight className="h-3.5 w-3.5 text-zinc-600" />
+        </Link>
       </nav>
 
       {/* User Session & Logout */}

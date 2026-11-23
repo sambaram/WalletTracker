@@ -1890,3 +1890,147 @@ describe("Window 2 — adversarial ingestion (malformed instructions & swap accu
     ]);
   });
 });
+
+describe("Window 2 Sprint 2 — Meteora DLMM & Dynamic Pools", () => {
+  const METEORA_DLMM = "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo";
+  const METEORA_DYNAMIC = "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB";
+  const SOL_WALLET = "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9";
+  const METEORA_POOL = "8f7a2sD8T8kmRJu9K6nuW5RTFD2WitfNbwFDYJJuuBF4";
+  const MINT_IN = "48tB3zWseNAs2xwTg3WuLcghTcy9WWRYYNdCVkCFpump";
+  const MINT_OUT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
+
+  it("registers the verified Meteora DLMM and Dynamic Pools program IDs", () => {
+    expect(DEX_PROGRAM_IDS.has(METEORA_DLMM)).toBe(true);
+    expect(DEX_PROGRAM_IDS.has(METEORA_DYNAMIC)).toBe(true);
+  });
+
+  it("identifies a Meteora DLMM buy and separates SOL spend from the network fee", () => {
+    const dlmmBuy: RawTransaction = {
+      slot: 910,
+      blockTime: 1_700_000_910,
+      transaction: {
+        message: {
+          accountKeys: [
+            SOL_WALLET,
+            METEORA_POOL,
+            "MeteoraPoolTokenAccount",
+            "WalletTokenAccountDlmm",
+            METEORA_DLMM,
+          ],
+          instructions: [{ programIdIndex: 4, accounts: [0, 1, 2, 3], data: "swap" }],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        // 10 SOL - 2.5 SOL spend - 5,000 lamport fee
+        preBalances: [10_000_000_000, 5_000_000_000, 1, 1, 1],
+        postBalances: [7_499_995_000, 7_500_000_000, 1, 1, 1],
+        preTokenBalances: [
+          {
+            accountIndex: 2,
+            mint: MINT_IN,
+            owner: METEORA_POOL,
+            uiTokenAmount: { amount: "1000000000000", decimals: 6, uiAmount: 1_000_000 },
+          },
+        ],
+        postTokenBalances: [
+          {
+            accountIndex: 2,
+            mint: MINT_IN,
+            owner: METEORA_POOL,
+            uiTokenAmount: { amount: "900000000000", decimals: 6, uiAmount: 900_000 },
+          },
+          {
+            accountIndex: 3,
+            mint: MINT_IN,
+            owner: SOL_WALLET,
+            uiTokenAmount: { amount: "100000000000", decimals: 6, uiAmount: 100_000 },
+          },
+        ],
+      },
+    };
+
+    const row = normalizeActivity(info, dlmmBuy, SOL_WALLET);
+    expect(row).not.toBeNull();
+    expect(row?.classification).toBe("swap");
+    expect(row?.token_deltas).toEqual([
+      { mint: MINT_IN, amountDelta: "100000000000", decimals: 6, uiAmountDelta: 100_000 },
+    ]);
+    // Pure SOL movement excludes the fee: -2,500,005,000 + 5,000.
+    expect(row?.intelligence.sol_delta_lamports).toBe("-2500000000");
+    expect(row?.intelligence.wallet_fee_lamports).toBe(5000);
+    expect(row?.intelligence.transaction_fee_lamports).toBe(5000);
+    expect(row?.fee_lamports).toBe(5000);
+  });
+
+  it("identifies a Meteora Dynamic Pools swap routed only through an inner instruction", () => {
+    const dynamicSwap: RawTransaction = {
+      slot: 911,
+      blockTime: 1_700_000_911,
+      transaction: {
+        message: {
+          accountKeys: [
+            SOL_WALLET,
+            "WalletTokenAccountIn",
+            "WalletTokenAccountOut",
+            COMPUTE_BUDGET,
+            METEORA_DYNAMIC,
+          ],
+          instructions: [{ programIdIndex: 3, accounts: [], data: "limit" }],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000_000, 1, 1, 1, 1],
+        postBalances: [999_995_000, 1, 1, 1, 1],
+        preTokenBalances: [
+          {
+            accountIndex: 1,
+            mint: MINT_IN,
+            owner: SOL_WALLET,
+            uiTokenAmount: { amount: "5000000", decimals: 6, uiAmount: 5 },
+          },
+          {
+            accountIndex: 2,
+            mint: MINT_OUT,
+            owner: SOL_WALLET,
+            uiTokenAmount: { amount: "0", decimals: 6, uiAmount: 0 },
+          },
+        ],
+        postTokenBalances: [
+          {
+            accountIndex: 1,
+            mint: MINT_IN,
+            owner: SOL_WALLET,
+            uiTokenAmount: { amount: "0", decimals: 6, uiAmount: 0 },
+          },
+          {
+            accountIndex: 2,
+            mint: MINT_OUT,
+            owner: SOL_WALLET,
+            uiTokenAmount: { amount: "200000", decimals: 6, uiAmount: 0.2 },
+          },
+        ],
+        innerInstructions: [
+          { index: 0, instructions: [{ programIdIndex: 4, accounts: [0, 1, 2], data: "swap" }] },
+        ],
+      },
+    };
+
+    const row = normalizeActivity(info, dynamicSwap, SOL_WALLET);
+    expect(row).not.toBeNull();
+    expect(row?.classification).toBe("swap");
+
+    const deltasByMint = Object.fromEntries(
+      (row?.token_deltas ?? []).map((delta) => [delta.mint, delta]),
+    );
+    expect(deltasByMint[MINT_IN]?.amountDelta).toBe("-5000000");
+    expect(deltasByMint[MINT_OUT]?.amountDelta).toBe("200000");
+    // Fee-only SOL movement: network fee is reported separately, never as spend.
+    expect(row?.intelligence.sol_delta_lamports).toBe("0");
+    expect(row?.intelligence.wallet_fee_lamports).toBe(5000);
+  });
+});
