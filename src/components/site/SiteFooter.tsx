@@ -2,68 +2,69 @@ import { Link } from "@tanstack/react-router";
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-white/[0.08] bg-black text-white">
-      <div className="mx-auto max-w-7xl px-8 py-24 md:px-12 md:py-32">
-        <div className="grid gap-16 md:grid-cols-12">
-          {/* Main Editorial Brand Statement */}
-          <div className="space-y-6 md:col-span-5">
-            <span className="text-xl font-medium tracking-[0.24em] font-sans">
+    <footer className="border-t border-zinc-900 bg-black text-white">
+      <div className="mx-auto max-w-7xl px-6 py-16 md:px-12 md:py-20">
+        <div className="grid gap-12 md:grid-cols-12">
+          {/* Brand & Description */}
+          <div className="space-y-4 md:col-span-5">
+            <span className="text-lg font-semibold tracking-wider font-sans text-white">
               CADELYT
             </span>
-            <p className="max-w-md text-sm font-light leading-relaxed text-zinc-400">
-              The culture-defining Solana surveillance terminal. Built for capital allocators, on-chain investigators, and high-conviction traders observing real-time ledger velocity.
+            <p className="max-w-sm text-xs leading-relaxed text-zinc-400 font-light">
+              Real-time Solana wallet tracking and smart money telemetry. Inspect transactions, follow high-conviction wallets, and receive instant Telegram alerts.
             </p>
-            <div className="pt-2 flex items-center gap-2 text-xs font-sans text-zinc-500">
-              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-              <span>SOLANA MAINNET · REAL-TIME TELEMETRY</span>
+            <div className="flex items-center gap-2 text-xs font-sans text-zinc-500 pt-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span>Solana Mainnet Telemetry</span>
             </div>
           </div>
 
-          {/* Directory Navigation Columns */}
-          <div className="md:col-span-2 space-y-4">
-            <span className="text-[11px] font-sans uppercase tracking-[0.2em] text-zinc-500 block">
-              PLATFORM
+          {/* Navigation Columns */}
+          <div className="md:col-span-2 space-y-3">
+            <span className="text-[11px] font-sans uppercase tracking-wider text-zinc-400 font-medium block">
+              Product
             </span>
-            <ul className="space-y-3 text-sm font-light text-zinc-400">
+            <ul className="space-y-2.5 text-xs text-zinc-400">
               <li><Link to="/wallet-intelligence" className="hover:text-white transition-colors">Wallet Intelligence</Link></li>
-              <li><Link to="/smart-money" className="hover:text-white transition-colors">Smart Money Q1 2027</Link></li>
-              <li><Link to="/pricing" className="hover:text-white transition-colors">Membership</Link></li>
-              <li><Link to="/docs" className="hover:text-white transition-colors">API Docs</Link></li>
+              <li><Link to="/pricing" className="hover:text-white transition-colors">Pricing</Link></li>
+              <li><Link to="/dashboard" className="hover:text-white transition-colors">Terminal</Link></li>
+              <li><Link to="/docs" className="hover:text-white transition-colors">Documentation</Link></li>
             </ul>
           </div>
 
-          <div className="md:col-span-2 space-y-4">
-            <span className="text-[11px] font-sans uppercase tracking-[0.2em] text-zinc-500 block">
-              RESEARCH
+          <div className="md:col-span-2 space-y-3">
+            <span className="text-[11px] font-sans uppercase tracking-wider text-zinc-400 font-medium block">
+              Resources
             </span>
-            <ul className="space-y-3 text-sm font-light text-zinc-400">
-              <li><Link to="/docs" className="hover:text-white transition-colors">Methodology</Link></li>
-              <li><Link to="/wallet-intelligence" className="hover:text-white transition-colors">Whale Forensics</Link></li>
-              <li><Link to="/wallet-intelligence" className="hover:text-white transition-colors">MEV Isolation</Link></li>
-              <li><Link to="/terms" className="hover:text-white transition-colors">Audit Integrity</Link></li>
+            <ul className="space-y-2.5 text-xs text-zinc-400">
+              <li><Link to="/docs" className="hover:text-white transition-colors">Quick Start</Link></li>
+              <li><Link to="/terms" className="hover:text-white transition-colors">Security &amp; Privacy</Link></li>
+              <li><Link to="/terms" className="hover:text-white transition-colors">Terms of Service</Link></li>
             </ul>
           </div>
 
-          <div className="md:col-span-3 space-y-4">
-            <span className="text-[11px] font-sans uppercase tracking-[0.2em] text-zinc-500 block">
-              HEADQUARTERS
+          <div className="md:col-span-3 space-y-3">
+            <span className="text-[11px] font-sans uppercase tracking-wider text-zinc-400 font-medium block">
+              Contact
             </span>
-            <div className="text-xs font-sans text-zinc-400 space-y-1.5 leading-relaxed">
-              <div>SINGAPORE // TOKYO // REMOTE</div>
-              <div className="text-zinc-500">Decentralized Solana Validator Nodes</div>
-              <div className="pt-4 text-zinc-400 font-sans text-xs">
-                Inquiries: <span className="text-white">intel@cadelyt.com</span>
-              </div>
+            <div className="text-xs text-zinc-400 space-y-2 leading-relaxed font-light">
+              <p>For questions or feedback, reach out to our team:</p>
+              <a
+                href="mailto:contact@cadelyt.com"
+                className="text-white hover:underline block font-sans"
+              >
+                contact@cadelyt.com
+              </a>
             </div>
           </div>
         </div>
 
-        {/* Bottom Editorial Bar */}
-        <div className="mt-24 pt-8 border-t border-white/[0.06] flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-xs font-sans text-zinc-500">
-          <div>© {new Date().getFullYear()} CADELYT MANAGEMENT. ALL RIGHTS RESERVED.</div>
+        {/* Bottom Bar */}
+        <div className="mt-16 pt-8 border-t border-zinc-900 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-sans text-zinc-500">
+          <div>© {new Date().getFullYear()} CADELYT. All rights reserved.</div>
           <div className="flex items-center gap-6">
-            <Link to="/privacy" className="hover:text-zinc-300 transition-colors">PRIVACY POLICY</Link>
-            <Link to="/terms" className="hover:text-zinc-300 transition-colors">TERMS OF SERVICE</Link>
+            <Link to="/privacy" className="hover:text-zinc-300 transition-colors">Privacy Policy</Link>
+            <Link to="/terms" className="hover:text-zinc-300 transition-colors">Terms of Service</Link>
           </div>
         </div>
       </div>
