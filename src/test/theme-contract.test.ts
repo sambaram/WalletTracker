@@ -68,7 +68,6 @@ describe("Global Black & White Theme Contract", () => {
       "index.tsx",
       "dashboard.tsx",
       "WhaleRadar.tsx",
-      "SeasonOneBanner.tsx",
     ]);
 
     function scanDir(dir: string): string[] {
