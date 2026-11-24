@@ -14,6 +14,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 import { SmoothScrollProvider } from "@/components/site/SmoothScrollProvider";
+import { CookieConsentBanner } from "@/components/site/CookieConsentBanner";
 
 function NotFoundComponent() {
   return (
@@ -137,6 +138,7 @@ function RootComponent() {
       <SmoothScrollProvider />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
+      <CookieConsentBanner />
       <Toaster />
     </QueryClientProvider>
   );
