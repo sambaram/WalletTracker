@@ -6,10 +6,10 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 gsap.registerPlugin(ScrollTrigger);
 
 // -----------------------------------------------------------------------------
-// 1. Shaders: Holographic Data Globe Core
+// Shaders: Atmospheric Ionosphere Halo (Volumetric Limb Glow)
 // -----------------------------------------------------------------------------
 
-const GLOBE_VERTEX_SHADER = /* glsl */ `
+const ATMOSPHERE_VERTEX_SHADER = /* glsl */ `
   precision highp float;
 
   varying vec3 vNormal;
@@ -23,12 +23,11 @@ const GLOBE_VERTEX_SHADER = /* glsl */ `
   }
 `;
 
-const GLOBE_FRAGMENT_SHADER = /* glsl */ `
+const ATMOSPHERE_FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
 
   uniform vec3 uSolanaPurple;
   uniform vec3 uSolanaGreen;
-  uniform vec3 uBaseColor;
 
   varying vec3 vNormal;
   varying vec3 vViewPosition;
@@ -38,20 +37,19 @@ const GLOBE_FRAGMENT_SHADER = /* glsl */ `
     vec3 V = normalize(vViewPosition);
 
     float NdotV = max(dot(N, V), 0.0);
-    // Smooth, deep Fresnel rim halo
-    float fresnel = pow(1.0 - NdotV, 2.8);
+    // Ethereal limb atmosphere curve (Earth / sci-fi planetary limb)
+    float fresnel = pow(1.0 - NdotV, 3.2);
 
-    // Dual rim colors: Emerald on right, Violet on left
     float side = clamp(N.x * 0.5 + 0.5, 0.0, 1.0);
-    vec3 rimColor = mix(uSolanaPurple, uSolanaGreen, side);
+    vec3 haloColor = mix(uSolanaPurple, uSolanaGreen, side);
 
-    vec3 finalColor = uBaseColor + rimColor * fresnel * 0.95;
-    gl_FragColor = vec4(finalColor, 0.94);
+    // Glowing limb fade
+    gl_FragColor = vec4(haloColor, fresnel * 0.85);
   }
 `;
 
 // -----------------------------------------------------------------------------
-// Component: LusionExperience (3D Solana Data Globe & Network Topology)
+// Component: LusionExperience (Hyper-Tactile Luxury 3D Data Globe)
 // -----------------------------------------------------------------------------
 
 export function LusionExperience() {
@@ -78,7 +76,9 @@ export function LusionExperience() {
     let width = container.clientWidth || window.innerWidth;
     let height = container.clientHeight || window.innerHeight;
 
-    // 1. Scene, Camera, Renderer
+    // -------------------------------------------------------------------------
+    // 1. Scene, Camera, High-Performance WebGL Renderer
+    // -------------------------------------------------------------------------
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
     camera.position.set(0, 0, 5.4);
@@ -88,17 +88,45 @@ export function LusionExperience() {
       alpha: true,
       powerPreference: "high-performance",
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(width, height);
     renderer.setClearColor(0x000000, 0);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
     container.appendChild(renderer.domElement);
+
+    // -------------------------------------------------------------------------
+    // 2. High-End Cinema 4D Studio Lighting Pipeline
+    // -------------------------------------------------------------------------
+    // Ambient fill for deep aerospace shadows
+    const ambientLight = new THREE.AmbientLight(0x040810, 1.8);
+    scene.add(ambientLight);
+
+    // Key Specular Studio Light (Creates sharp, luxury watch-crystal highlights)
+    const keyLight = new THREE.DirectionalLight(0xffffff, 4.5);
+    keyLight.position.set(4, 5, 5);
+    scene.add(keyLight);
+
+    // Cold Blue Fill Light (Front-left fill for volumetric depth)
+    const fillLight = new THREE.DirectionalLight(0x182438, 2.2);
+    fillLight.position.set(-4, -2, 4);
+    scene.add(fillLight);
+
+    // Opposing Solana Rim Lights (Grazing angles for high-tech neon silhouette)
+    const rimEmerald = new THREE.PointLight(0x00ffa3, 8.5, 14, 1.2);
+    rimEmerald.position.set(3.8, 1.2, -0.8);
+    scene.add(rimEmerald);
+
+    const rimViolet = new THREE.PointLight(0x9945ff, 7.5, 14, 1.2);
+    rimViolet.position.set(-3.8, -1.0, -0.8);
+    scene.add(rimViolet);
 
     // Master 3D Group
     const sceneRoot = new THREE.Group();
     scene.add(sceneRoot);
 
     // -------------------------------------------------------------------------
-    // 2. 3D Solana Data Globe / Network Topology (Right side in Hero)
+    // 3. The 3D Solana Data Globe (Right Side in Hero)
     // -------------------------------------------------------------------------
     const globeGroup = new THREE.Group();
     globeGroup.position.set(width > 768 ? 1.65 : 0, 0, 0);
@@ -108,41 +136,62 @@ export function LusionExperience() {
 
     const GLOBE_RADIUS = 1.45;
 
-    // Holographic Inner Core
-    const innerGeometry = new THREE.SphereGeometry(GLOBE_RADIUS * 0.985, 48, 48);
-    const innerMaterial = new THREE.ShaderMaterial({
-      vertexShader: GLOBE_VERTEX_SHADER,
-      fragmentShader: GLOBE_FRAGMENT_SHADER,
-      uniforms: {
-        uSolanaPurple: { value: new THREE.Color("#9945FF") },
-        uSolanaGreen: { value: new THREE.Color("#00FFA3") },
-        uBaseColor: { value: new THREE.Color("#020408") },
-      },
-      transparent: true,
+    // (A) Polished Smoked Obsidian Titanium Core (Hyper-tactile Swiss watch feel)
+    const coreGeometry = new THREE.SphereGeometry(GLOBE_RADIUS * 0.985, 64, 48);
+    const coreMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0x03060a,
+      metalness: 0.92,
+      roughness: 0.12,
+      clearcoat: 1.0,            // Mirror polished glass outer coat
+      clearcoatRoughness: 0.05,  // Razor-sharp specular glint
+      reflectivity: 0.98,
+      ior: 1.54,
+      sheen: 0.8,
+      sheenColor: new THREE.Color(0x00ffa3),
       depthTest: true,
       depthWrite: true,
     });
-    const innerGlobe = new THREE.Mesh(innerGeometry, innerMaterial);
-    globeGroup.add(innerGlobe);
+    const coreGlobe = new THREE.Mesh(coreGeometry, coreMaterial);
+    globeGroup.add(coreGlobe);
 
-    // Geodesic Wireframe Coordinate Lat-Long Grid
-    const wireframeGeometry = new THREE.SphereGeometry(GLOBE_RADIUS, 32, 20);
+    // (B) Atmospheric Ionosphere Halo Shell (Soft glowing sci-fi limb)
+    const atmosphereGeometry = new THREE.SphereGeometry(GLOBE_RADIUS * 1.025, 48, 48);
+    const atmosphereMaterial = new THREE.ShaderMaterial({
+      vertexShader: ATMOSPHERE_VERTEX_SHADER,
+      fragmentShader: ATMOSPHERE_FRAGMENT_SHADER,
+      uniforms: {
+        uSolanaPurple: { value: new THREE.Color("#9945FF") },
+        uSolanaGreen: { value: new THREE.Color("#00FFA3") },
+      },
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      side: THREE.BackSide,
+      depthWrite: false,
+    });
+    const atmosphereGlobe = new THREE.Mesh(atmosphereGeometry, atmosphereMaterial);
+    globeGroup.add(atmosphereGlobe);
+
+    // (C) Micro-Etched Laser Geodesic Coordinate Grid (Planetary latitude/longitude)
+    const wireframeGeometry = new THREE.IcosahedronGeometry(GLOBE_RADIUS * 1.003, 3);
     const wireframeMaterial = new THREE.MeshBasicMaterial({
-      color: 0x00FFA3,
+      color: 0x00ffa3,
       wireframe: true,
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
     });
     const wireframeGlobe = new THREE.Mesh(wireframeGeometry, wireframeMaterial);
     globeGroup.add(wireframeGlobe);
 
-    // 160 True 3D Instanced Data Nodes (Fibonacci Golden Spiral)
+    // (D) 160 Luminous Gem-Grade Validator Nodes (Fibonacci Golden Spiral)
     const nodeCount = 160;
-    const nodeSphereGeometry = new THREE.SphereGeometry(0.024, 10, 8);
-    const nodeMaterial = new THREE.MeshBasicMaterial({
+    const nodeSphereGeometry = new THREE.SphereGeometry(0.026, 12, 10);
+    const nodeMaterial = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      transparent: true,
-      opacity: 0.92,
+      metalness: 0.95,
+      roughness: 0.08,
+      emissive: 0x00ffa3,
+      emissiveIntensity: 1.8,
     });
     const nodeMesh = new THREE.InstancedMesh(nodeSphereGeometry, nodeMaterial, nodeCount);
 
@@ -179,11 +228,11 @@ export function LusionExperience() {
     if (nodeMesh.instanceColor) nodeMesh.instanceColor.needsUpdate = true;
     globeGroup.add(nodeMesh);
 
-    // Great Circle Network Arcs with Travelling Photons
+    // (E) Glowing Laser Transaction Arcs with Incandescent Travelling Packets
     const arcGroup = new THREE.Group();
     globeGroup.add(arcGroup);
 
-    const arcCount = 24;
+    const arcCount = 26;
     const arcCurves: THREE.QuadraticBezierCurve3[] = [];
     const arcPhases: number[] = [];
 
@@ -196,7 +245,7 @@ export function LusionExperience() {
       const p2 = nodeVectors[idx2]!;
       const dist = p1.distanceTo(p2);
 
-      if (dist < 0.6 || dist > 2.2) continue;
+      if (dist < 0.65 || dist > 2.2) continue;
 
       const mid = p1.clone().add(p2).multiplyScalar(0.5);
       const arcAltitude = GLOBE_RADIUS + dist * 0.28;
@@ -206,24 +255,27 @@ export function LusionExperience() {
       arcCurves.push(curve);
       arcPhases.push(Math.random());
 
-      const points = curve.getPoints(24);
+      const points = curve.getPoints(28);
       const lineGeometry = new THREE.BufferGeometry().setFromPoints(points);
       const isGreen = a % 2 === 0;
       const lineMaterial = new THREE.LineBasicMaterial({
         color: isGreen ? 0x00FFA3 : 0x9945FF,
         transparent: true,
-        opacity: 0.35,
+        opacity: 0.38,
+        blending: THREE.AdditiveBlending,
       });
       const line = new THREE.Line(lineGeometry, lineMaterial);
       arcGroup.add(line);
     }
 
+    // Incandescent Glowing Photons (Real 3D light beacons flying along arcs)
     const photonCount = arcCurves.length;
-    const photonGeometry = new THREE.SphereGeometry(0.02, 8, 8);
+    const photonGeometry = new THREE.SphereGeometry(0.022, 10, 8);
     const photonMaterial = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
       opacity: 0.95,
+      blending: THREE.AdditiveBlending,
     });
     const photonMesh = new THREE.InstancedMesh(photonGeometry, photonMaterial, photonCount);
     for (let p = 0; p < photonCount; p++) {
@@ -237,49 +289,73 @@ export function LusionExperience() {
     if (photonMesh.instanceColor) photonMesh.instanceColor.needsUpdate = true;
     arcGroup.add(photonMesh);
 
-    // Orbital Telemetry Rings
+    // -------------------------------------------------------------------------
+    // 4. Precision Chronometer / Gyroscope Orbital Telemetry Rings
+    // -------------------------------------------------------------------------
     const ringGroup = new THREE.Group();
     globeGroup.add(ringGroup);
 
+    // Ring 1: Primary Equatorial Chrono Ring with Precision Tick Marks
     const ring1Geometry = new THREE.BufferGeometry();
     const ring1Points: THREE.Vector3[] = [];
-    const r1Radius = GLOBE_RADIUS * 1.35;
-    for (let r = 0; r <= 64; r++) {
-      const angle = (r / 64) * Math.PI * 2;
+    const r1Radius = GLOBE_RADIUS * 1.38;
+    for (let r = 0; r <= 80; r++) {
+      const angle = (r / 80) * Math.PI * 2;
       ring1Points.push(new THREE.Vector3(Math.cos(angle) * r1Radius, 0, Math.sin(angle) * r1Radius));
     }
     ring1Geometry.setFromPoints(ring1Points);
     const ring1Material = new THREE.LineBasicMaterial({
       color: 0x00FFA3,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
     });
     const ring1 = new THREE.Line(ring1Geometry, ring1Material);
-    ring1.rotation.x = THREE.MathUtils.degToRad(20);
+    ring1.rotation.x = THREE.MathUtils.degToRad(22);
     ringGroup.add(ring1);
 
+    // Ring 2: Polar Telemetry Gimbal Ring
     const ring2Geometry = new THREE.BufferGeometry();
     const ring2Points: THREE.Vector3[] = [];
-    const r2Radius = GLOBE_RADIUS * 1.48;
-    for (let r = 0; r <= 64; r++) {
-      const angle = (r / 64) * Math.PI * 2;
+    const r2Radius = GLOBE_RADIUS * 1.52;
+    for (let r = 0; r <= 80; r++) {
+      const angle = (r / 80) * Math.PI * 2;
       ring2Points.push(new THREE.Vector3(Math.cos(angle) * r2Radius, Math.sin(angle) * r2Radius, 0));
     }
     ring2Geometry.setFromPoints(ring2Points);
     const ring2Material = new THREE.LineBasicMaterial({
       color: 0x9945FF,
       transparent: true,
-      opacity: 0.25,
+      opacity: 0.38,
+      blending: THREE.AdditiveBlending,
     });
     const ring2 = new THREE.Line(ring2Geometry, ring2Material);
-    ring2.rotation.y = THREE.MathUtils.degToRad(50);
+    ring2.rotation.y = THREE.MathUtils.degToRad(55);
     ringGroup.add(ring2);
 
-    // Ambient Mempool Telemetry Dust (160 micro-satellites with true 3D world sizing)
-    const dustCount = 160;
+    // Telemetry Orbital Satellites (Tiny diamond beacons on the rings)
+    const satelliteGeometry = new THREE.OctahedronGeometry(0.024, 0);
+    const satelliteMaterial = new THREE.MeshBasicMaterial({
+      color: 0x00FFA3,
+      wireframe: false,
+    });
+    const satellite1 = new THREE.Mesh(satelliteGeometry, satelliteMaterial);
+    ringGroup.add(satellite1);
+
+    const satelliteMaterial2 = new THREE.MeshBasicMaterial({
+      color: 0x9945FF,
+      wireframe: false,
+    });
+    const satellite2 = new THREE.Mesh(satelliteGeometry, satelliteMaterial2);
+    ringGroup.add(satellite2);
+
+    // -------------------------------------------------------------------------
+    // 5. Ambient Mempool Telemetry Dust (180 micro-diamonds)
+    // -------------------------------------------------------------------------
+    const dustCount = 180;
     const dustPositions = new Float32Array(dustCount * 3);
     for (let d = 0; d < dustCount; d++) {
-      const r = GLOBE_RADIUS * 1.1 + Math.random() * 0.7;
+      const r = GLOBE_RADIUS * 1.08 + Math.random() * 0.75;
       const th = Math.random() * Math.PI * 2;
       const ph = Math.acos(Math.random() * 2 - 1);
       dustPositions[d * 3 + 0] = r * Math.sin(ph) * Math.cos(th);
@@ -289,12 +365,13 @@ export function LusionExperience() {
     const dustGeometry = new THREE.BufferGeometry();
     dustGeometry.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
     const dustMaterial = new THREE.PointsMaterial({
-      size: 0.035,
+      size: 0.038,
       sizeAttenuation: true,
       color: 0x00FFA3,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.55,
       blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
     const dustPoints = new THREE.Points(dustGeometry, dustMaterial);
     globeGroup.add(dustPoints);
@@ -310,7 +387,7 @@ export function LusionExperience() {
     window.addEventListener("mousemove", onMouseMove, { passive: true });
 
     // -------------------------------------------------------------------------
-    // 3. GSAP ScrollTrigger Choreography (Smooth Scene Transitions Across Sections)
+    // 6. GSAP ScrollTrigger Choreography (Cinematic Scene Transitions)
     // -------------------------------------------------------------------------
     const ctx = gsap.context(() => {
       const tl = gsap.timeline({
@@ -399,7 +476,7 @@ export function LusionExperience() {
     });
 
     // -------------------------------------------------------------------------
-    // 4. Render Loop (60-120 FPS Clock with Visibility Pausing)
+    // 7. Render Loop (60-120 FPS Clock with Visibility Pausing)
     // -------------------------------------------------------------------------
     const clock = new THREE.Clock();
     let animId = 0;
@@ -429,9 +506,9 @@ export function LusionExperience() {
       // 1. Continuous Globe Axial Rotation
       globeGroup.rotation.y = elapsedTime * 0.12 + currentMouse.x * 0.35;
 
-      // 2. Node Pulsing
+      // 2. Node Pulsing (Breathing heart rate)
       for (let i = 0; i < nodeCount; i++) {
-        const pulse = 0.8 + 0.35 * Math.sin(elapsedTime * 3.2 + nodePhases[i]!);
+        const pulse = 0.82 + 0.38 * Math.sin(elapsedTime * 3.2 + nodePhases[i]!);
         dummy.position.copy(nodeVectors[i]!);
         dummy.scale.setScalar(pulse);
         dummy.updateMatrix();
@@ -444,20 +521,30 @@ export function LusionExperience() {
         const progress = (elapsedTime * 0.32 + arcPhases[p]!) % 1.0;
         const pt = arcCurves[p]!.getPoint(progress);
         dummy.position.copy(pt);
-        dummy.scale.setScalar(1.0 + 0.3 * Math.sin(progress * Math.PI));
+        dummy.scale.setScalar(1.0 + 0.35 * Math.sin(progress * Math.PI));
         dummy.updateMatrix();
         photonMesh.setMatrixAt(p, dummy.matrix);
       }
       photonMesh.instanceMatrix.needsUpdate = true;
 
-      // 4. Orbital Ring Rotations
+      // 4. Orbital Ring & Satellite Rotations
       ring1.rotation.y = elapsedTime * 0.18;
       ring2.rotation.z = -elapsedTime * 0.14;
 
-      // 5. Ambient dust rotation
+      const sat1Angle = elapsedTime * 0.45;
+      satellite1.position.set(Math.cos(sat1Angle) * r1Radius, 0, Math.sin(sat1Angle) * r1Radius);
+
+      const sat2Angle = -elapsedTime * 0.38;
+      satellite2.position.set(Math.cos(sat2Angle) * r2Radius, Math.sin(sat2Angle) * r2Radius, 0);
+
+      // 5. Dynamic Studio Lighting Reaction to Cursor
+      keyLight.position.x = 4 + currentMouse.x * 2.0;
+      keyLight.position.y = 5 + currentMouse.y * 2.0;
+
+      // 6. Ambient dust rotation
       dustPoints.rotation.y = -elapsedTime * 0.06;
 
-      // 6. Subtle camera float with mouse
+      // 7. Subtle camera parallax
       camera.position.x = currentMouse.x * 0.15;
       camera.position.y = currentMouse.y * 0.15;
       camera.lookAt(0, 0, 0);
@@ -467,7 +554,7 @@ export function LusionExperience() {
     animate();
 
     // -------------------------------------------------------------------------
-    // 5. Responsive Viewport Resize Handler
+    // 8. Responsive Viewport Resize Handler
     // -------------------------------------------------------------------------
     function onResize() {
       if (!container) return;
@@ -478,14 +565,14 @@ export function LusionExperience() {
       camera.updateProjectionMatrix();
 
       renderer.setSize(width, height);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 
       globeGroup.position.x = width > 768 ? 1.65 : 0;
     }
     window.addEventListener("resize", onResize);
 
     // -------------------------------------------------------------------------
-    // 6. Cleanup & Memory Disposal
+    // 9. Cleanup & Memory Disposal
     // -------------------------------------------------------------------------
     return () => {
       cancelAnimationFrame(animId);
@@ -494,8 +581,10 @@ export function LusionExperience() {
       window.removeEventListener("resize", onResize);
       ctx.revert();
 
-      innerGeometry.dispose();
-      innerMaterial.dispose();
+      coreGeometry.dispose();
+      coreMaterial.dispose();
+      atmosphereGeometry.dispose();
+      atmosphereMaterial.dispose();
       wireframeGeometry.dispose();
       wireframeMaterial.dispose();
       nodeSphereGeometry.dispose();
@@ -508,6 +597,9 @@ export function LusionExperience() {
       ring1Material.dispose();
       ring2Geometry.dispose();
       ring2Material.dispose();
+      satelliteGeometry.dispose();
+      satelliteMaterial.dispose();
+      satelliteMaterial2.dispose();
       dustGeometry.dispose();
       dustMaterial.dispose();
       renderer.dispose();
