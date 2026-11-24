@@ -25,6 +25,11 @@ import {
   type TelegramSendOptions,
   type TelegramSendResult,
 } from "./telegram.server";
+import {
+  dispatchPublicChannelAlerts,
+  type PublicChannelDispatchServices,
+} from "./telegram-public.server";
+import type { TokenDelta } from "./solana-activity";
 
 export const MAX_ALERT_ATTEMPTS = 3;
 export const DEFAULT_LEASE_SECONDS = 120;
@@ -102,6 +107,8 @@ export interface TelegramOutboxDb {
 export type AlertActivityItem = FormattableActivity & {
   id: string;
   wallet_id: string;
+  token_deltas?: TokenDelta[] | null;
+  sol_delta_lamports?: string | null;
 };
 
 type OutboxTableClient = {
@@ -380,6 +387,7 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
 export type OutboxDispatchServices = {
   db: TelegramOutboxDb;
   readBotToken?: () => string | null;
+  publicChannelServices?: PublicChannelDispatchServices;
   sendTelegramMessage?: (
     text: string,
     config: TelegramConfig,
@@ -457,15 +465,47 @@ export async function processOutboxAlerts(
   reason?: string;
   error?: string;
   cooldownSeconds?: number;
+  publicAlertsSent?: number;
 }> {
   const { userId, walletId, walletAddress, walletLabel, newActivities = [] } = params;
   const { db } = services;
+
+  let publicAlertsSent = 0;
+  if (newActivities.length > 0) {
+    try {
+      const publicRes = await dispatchPublicChannelAlerts(
+        newActivities.map((activity) => ({
+          id: activity.id,
+          wallet_address: activity.wallet_address ?? walletAddress,
+          wallet_label: activity.wallet_label ?? walletLabel ?? null,
+          signature: activity.signature,
+          status: activity.status,
+          classification: activity.classification,
+          token_deltas: activity.token_deltas ?? null,
+          sol_delta_lamports: activity.sol_delta_lamports ?? null,
+        })),
+        services.publicChannelServices,
+      );
+      publicAlertsSent = publicRes.sent;
+    } catch (error: unknown) {
+      console.error(
+        "Public Telegram dispatch failure:",
+        error instanceof Error ? error.message : "unknown_error",
+      );
+    }
+  }
 
   // 1. Resolve recipient from authenticated user's linked Telegram chat
   const { chatId, error: linkErr } = await db.getUserLinkedChat(userId);
   if (linkErr || !chatId) {
     // User does not have a linked Telegram account; skip safely without sending
-    return { enqueued: 0, sent: 0, skipped: true, reason: "user_not_linked" };
+    return {
+      enqueued: 0,
+      sent: 0,
+      skipped: true,
+      reason: "user_not_linked",
+      publicAlertsSent,
+    };
   }
 
   // 2. Enqueue pending delivery records for newly inserted activity items (if any)
@@ -492,6 +532,7 @@ export async function processOutboxAlerts(
         skipped: true,
         reason: "enqueue_failed",
         error: "Failed to persist alert outbox records.",
+        publicAlertsSent,
       };
     }
     enqueuedCount = count;
@@ -501,7 +542,13 @@ export async function processOutboxAlerts(
   const botToken = (services.readBotToken ?? readBotTokenFromEnv)();
   if (!botToken) {
     // Bot token is not configured in server environment; alerts remain pending in outbox
-    return { enqueued: enqueuedCount, sent: 0, skipped: true, reason: "bot_not_configured" };
+    return {
+      enqueued: enqueuedCount,
+      sent: 0,
+      skipped: true,
+      reason: "bot_not_configured",
+      publicAlertsSent,
+    };
   }
 
   // 4. Reconcile orphan activities (e.g. from previous enqueue failures)
@@ -527,7 +574,7 @@ export async function processOutboxAlerts(
     DEFAULT_LEASE_SECONDS,
   );
   if (claimErr || !claimedAlerts || claimedAlerts.length === 0) {
-    return { enqueued: enqueuedCount, sent: 0, skipped: false };
+    return { enqueued: enqueuedCount, sent: 0, skipped: false, publicAlertsSent };
   }
 
   // 6. Build activity details map
@@ -560,6 +607,7 @@ export async function processOutboxAlerts(
       sent: 0,
       skipped: true,
       reason: "user_unlinked_during_processing",
+      publicAlertsSent,
     };
   }
 
@@ -574,6 +622,7 @@ export async function processOutboxAlerts(
       skipped: true,
       reason: "telegram_cooldown",
       cooldownSeconds: activeCooldownSeconds,
+      publicAlertsSent,
     };
   }
 
@@ -628,6 +677,7 @@ export async function processOutboxAlerts(
     const replyMarkup = buildTelegramSnipeKeyboard({
       tokenMint: act.token_mint,
       signature: act.signature,
+      walletAddress,
     });
 
     // Always use the latest active chatId for this user, never a stale snapshot
@@ -734,6 +784,7 @@ export async function processOutboxAlerts(
       skipped: true,
       reason: "telegram_rate_limited",
       cooldownSeconds: rateLimitCooldownSeconds,
+      publicAlertsSent,
     };
   }
 
@@ -741,5 +792,6 @@ export async function processOutboxAlerts(
     enqueued: enqueuedCount,
     sent: sentCount,
     skipped: false,
+    publicAlertsSent,
   };
 }

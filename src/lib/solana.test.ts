@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  base58Decode,
   isValidSolanaAddress,
   formatLamportsToSol,
   shortAddress,
@@ -16,6 +17,46 @@ describe("isValidSolanaAddress", () => {
     expect(isValidSolanaAddress("0OIl1111111111111111111111111111111")).toBe(false);
     expect(isValidSolanaAddress("abc")).toBe(false);
     expect(isValidSolanaAddress("0x742d35Cc6634C0532925a3b844Bc454e4438f44e")).toBe(false);
+  });
+
+  it("accepts legitimate addresses with leading zero bytes (the all-ones System Program id)", () => {
+    // 32 leading `1` characters are 32 zero bytes, not 33.
+    expect(base58Decode("11111111111111111111111111111111")).toEqual(new Uint8Array(32));
+    expect(isValidSolanaAddress("11111111111111111111111111111111")).toBe(true);
+    // A leading zero byte followed by real data is still a valid 32-byte key.
+    expect(base58Decode("11111111111111111111111111111112")?.length).toBe(32);
+    expect(isValidSolanaAddress("11111111111111111111111111111112")).toBe(true);
+    // Leading-`1` vectors decode to exactly their zero-byte prefix.
+    expect(Array.from(base58Decode("1")!)).toEqual([0]);
+    expect(Array.from(base58Decode("11")!)).toEqual([0, 0]);
+    expect(Array.from(base58Decode("12")!)).toEqual([0, 1]);
+  });
+
+  it("fails closed for every hostile wallet-address search input", () => {
+    const hostileInputs = [
+      "",
+      "   ",
+      "1".repeat(500),
+      "a".repeat(500),
+      "abc",
+      "0OIl0OIl0OIl0OIl0OIl0OIl0OIl0OIl",
+      "0x742d35Cc6634C0532925a3b844Bc454e4438f44e",
+      "'; DROP TABLE tracked_wallets; --",
+      "11111111111111111111111111111111; DROP TABLE users",
+      '<script>alert("xss")</script>',
+      "javascript:alert(1)",
+      "＄ｗａｌｌｅｔ１２３４５６７８９０",
+      "🙈".repeat(40),
+      "11111111111111111111111111111111\u0000",
+      "1111111111111111111111111111111", // 31 characters: too short
+      "1".repeat(33), // 33 zero bytes: too long
+      "z".repeat(45), // 45 characters: above the base58 shape limit
+    ];
+
+    for (const input of hostileInputs) {
+      expect(() => isValidSolanaAddress(input)).not.toThrow();
+      expect(isValidSolanaAddress(input)).toBe(false);
+    }
   });
 });
 
@@ -54,4 +95,3 @@ describe("shortAddress and explorer URLs", () => {
     expect(explorerTxUrl("sig123")).toBe("https://solscan.io/tx/sig123");
   });
 });
-

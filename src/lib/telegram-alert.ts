@@ -265,12 +265,17 @@ export function formatTelegramAlert(
 export type SnipeKeyboardOptions = {
   tokenMint?: string | null | undefined;
   signature?: string | null | undefined;
+  walletAddress?: string | null | undefined;
 };
+
+export const TELEGRAM_SNIPE_SMALL_TEXT = "\u26A1 Snipe 0.5 SOL";
+export const TELEGRAM_SNIPE_LARGE_TEXT = "\u26A1 Snipe 2 SOL";
+export const TELEGRAM_WALLET_INSPECT_TEXT = "\u{1F50D} Soi v\u00ed tr\u00ean Cadelyt.com";
 
 /**
  * Builds an interactive inline execution keyboard for Telegram alerts.
- * If a traded token is detected, provides 1-click Snipe (0.5 SOL & 2.0 SOL)
- * and charting/explorer buttons.
+ * If a traded token is detected, provides the three public conversion buttons:
+ * 0.5 SOL snipe, 2 SOL snipe, and wallet inspection on Cadelyt.com.
  */
 export function buildTelegramSnipeKeyboard(
   options: SnipeKeyboardOptions,
@@ -279,30 +284,39 @@ export function buildTelegramSnipeKeyboard(
   | undefined {
   const mint = options.tokenMint?.trim();
   const sig = options.signature?.trim();
+  const walletAddress = options.walletAddress?.trim();
 
-  const buttons: Array<Array<{ text: string; callback_data?: string; url?: string }>> = [];
-
-  // When a valid token mint is present (and not native WSOL), provide 1-click execution buttons
   if (
     mint &&
     mint !== "So11111111111111111111111111111111111111112" &&
     TOKEN_MINT_REGEX.test(mint)
   ) {
-    buttons.push([
-      { text: "⚡ Snipe 0.5 SOL", callback_data: `snipe:${mint}:0.5` },
-      { text: "⚡ Snipe 2 SOL", callback_data: `snipe:${mint}:2.0` },
-      { text: "⚡ Custom SOL", callback_data: `snipe:${mint}:custom` },
-    ]);
-
-    const row2: Array<{ text: string; callback_data?: string; url?: string }> = [
-      { text: "📊 DexScreener", url: `https://dexscreener.com/solana/${mint}` },
+    const inspectUrl =
+      walletAddress && TOKEN_MINT_REGEX.test(walletAddress)
+        ? `https://cadelyt.com/wallet-intelligence?wallet=${encodeURIComponent(walletAddress)}`
+        : "https://cadelyt.com/wallet-intelligence";
+    const executionRow = [
+      { text: TELEGRAM_SNIPE_SMALL_TEXT, callback_data: `snipe:${mint}:0.5` },
+      { text: TELEGRAM_SNIPE_LARGE_TEXT, callback_data: `snipe:${mint}:2.0` },
+      { text: TELEGRAM_WALLET_INSPECT_TEXT, url: inspectUrl },
+    ].filter((button) => !button.callback_data || isSafeTelegramCallbackData(button.callback_data));
+    const inlineKeyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>> = [
+      executionRow,
+    ];
+    const resourceRow: Array<{ text: string; callback_data?: string; url?: string }> = [
+      { text: "\u{1F4CA} DexScreener", url: `https://dexscreener.com/solana/${mint}` },
     ];
     if (sig && isValidTransactionSignature(sig)) {
-      row2.push({ text: "🔍 Solscan", url: `https://solscan.io/tx/${sig}` });
+      resourceRow.push({ text: "\u{1F50D} Solscan", url: `https://solscan.io/tx/${sig}` });
     }
-    buttons.push(row2);
-  } else if (sig && isValidTransactionSignature(sig)) {
-    buttons.push([{ text: "🔍 View on Solscan", url: `https://solscan.io/tx/${sig}` }]);
+    inlineKeyboard.push(resourceRow);
+    return { inline_keyboard: inlineKeyboard };
+  }
+
+  const buttons: Array<Array<{ text: string; callback_data?: string; url?: string }>> = [];
+
+  if (sig && isValidTransactionSignature(sig)) {
+    buttons.push([{ text: "\u{1F50D} View on Solscan", url: `https://solscan.io/tx/${sig}` }]);
   }
 
   for (const row of buttons) {

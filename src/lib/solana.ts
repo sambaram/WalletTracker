@@ -1,8 +1,15 @@
 const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
-/** Decodes base58; returns null on invalid characters. */
+/**
+ * Decodes base58; returns null on invalid characters.
+ *
+ * Start with an empty little-endian buffer, NOT `[0]`: each leading `1` is a
+ * separate zero byte appended below, so seeding a zero would add a phantom byte
+ * to every value whose encoding starts with `1` (e.g. the all-ones System
+ * Program id decoded to 33 bytes and was rejected as a wallet address).
+ */
 export function base58Decode(input: string): Uint8Array | null {
-  const bytes: number[] = [0];
+  const bytes: number[] = [];
   for (const ch of input) {
     const val = ALPHABET.indexOf(ch);
     if (val < 0) return null;
@@ -55,4 +62,3 @@ export function formatLamportsToSol(lamports: bigint | string | number): string 
   const remaining = fraction.slice(3).replace(/0+$/, "");
   return remaining.length > 0 ? `${whole}.${first3}${remaining}` : `${whole}.${first3}`;
 }
-

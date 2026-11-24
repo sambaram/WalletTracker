@@ -227,7 +227,26 @@ function okQuoteResponse(quote: JupiterQuoteResponse) {
 
 describe("Window 2 — adversarial Jupiter quote routing", () => {
   it("never lets a caller request a platform fee different from the 1% constant", async () => {
-    for (const override of [0, 1, 50, -100, 10_000, NaN, Infinity, 0.5]) {
+    // Includes the exact injections named in the Window 2 prompt: 0 and null,
+    // plus strings/booleans/objects a JSON client could smuggle through.
+    const overrides: unknown[] = [
+      0,
+      1,
+      50,
+      -100,
+      10_000,
+      NaN,
+      Infinity,
+      0.5,
+      null,
+      undefined,
+      "0",
+      "100",
+      true,
+      {},
+      [],
+    ];
+    for (const override of overrides) {
       let captured = "";
       const fakeFetch = vi.fn(async (url: string) => {
         captured = url;
@@ -238,7 +257,7 @@ describe("Window 2 — adversarial Jupiter quote routing", () => {
         {
           outputMint: ADVERSARIAL_MINT,
           amountLamports: 1_000_000,
-          platformFeeBps: override,
+          platformFeeBps: override as number,
         },
         fakeFetch as unknown as typeof fetch,
       );

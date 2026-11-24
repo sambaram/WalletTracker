@@ -739,6 +739,15 @@ export async function runSync(
     // signature, so each alert describes the row its id actually owns.
     const insertedActivityItems = insertedRowList.map((row, idx) => {
       const norm = resolveInsertedNormalized(row, idx);
+      const targetDelta =
+        norm?.token_deltas.find(
+          (delta) =>
+            delta.mint !== "So11111111111111111111111111111111111111112" &&
+            !delta.amountDelta.startsWith("-"),
+        ) ??
+        norm?.token_deltas.find(
+          (delta) => delta.mint !== "So11111111111111111111111111111111111111112",
+        );
       return {
         id: row.id,
         wallet_id: wallet.id,
@@ -749,6 +758,20 @@ export async function runSync(
         wallet_label: wallet.label ?? null,
         slot: norm?.slot ?? null,
         block_time: norm?.block_time ?? null,
+        involvement: norm?.intelligence?.involvement ?? null,
+        is_signer: norm?.intelligence?.is_signer ?? null,
+        is_fee_payer: norm?.intelligence?.is_fee_payer ?? null,
+        wallet_fee_lamports: norm?.intelligence?.wallet_fee_lamports ?? null,
+        network_fee_lamports: norm?.intelligence?.transaction_fee_lamports ?? null,
+        mev_tip: norm?.intelligence?.mev_tip ?? null,
+        token_mint: targetDelta?.mint ?? null,
+        swap_direction: targetDelta
+          ? targetDelta.amountDelta.startsWith("-")
+            ? ("sell" as const)
+            : ("buy" as const)
+          : null,
+        token_deltas: norm?.token_deltas ?? [],
+        sol_delta_lamports: norm?.intelligence?.sol_delta_lamports ?? null,
       };
     });
 

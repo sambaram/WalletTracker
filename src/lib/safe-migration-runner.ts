@@ -787,6 +787,7 @@ export const EXPECTED_PUBLIC_TABLES = [
   "telegram_links",
   "telegram_alert_deliveries",
   "cron_locks",
+  "curated_wallets",
 ] as const;
 
 /**
@@ -798,6 +799,9 @@ export const AUDIT_TABLES_RESTRICTED_WRITES = [
   "wallet_activity",
   "telegram_alert_deliveries",
   "cron_locks",
+  // Public read-only catalog (0019): anon/authenticated may SELECT active rows
+  // but must never be able to insert/update/delete the whale list.
+  "curated_wallets",
 ] as const;
 
 /**
@@ -927,6 +931,14 @@ export const EXPECTED_RLS_POLICIES: readonly ExpectedPolicyDefinition[] = [
     roles: ["authenticated"],
     withCheckQual: "false",
   },
+  // Migration 0019 — public read-only whale catalog.
+  {
+    tablename: "curated_wallets",
+    policyname: "curated wallets public read",
+    cmd: "SELECT",
+    roles: ["anon", "authenticated"],
+    usingQual: "(is_active)",
+  },
 ];
 
 /**
@@ -957,6 +969,12 @@ export const EXPECTED_TRIGGERS: readonly ExpectedTriggerDefinition[] = [
   {
     triggerName: "invoices_touch",
     tableName: "invoices",
+    functionName: "touch_updated_at",
+  },
+  // Migration 0019 — keep curated catalog updated_at honest.
+  {
+    triggerName: "curated_wallets_touch",
+    tableName: "curated_wallets",
     functionName: "touch_updated_at",
   },
 ];
@@ -1102,6 +1120,22 @@ export const EXPECTED_SECURITY_FUNCTIONS: readonly ExpectedFunctionDefinition[] 
     expectedSearchPath: "pg_catalog",
     allowedExecuteRoles: ["service_role", "postgres"],
   },
+  // Migration 0019 — curated whale catalog.
+  // Materialiser is service_role-only (it writes tracked_wallets/subscriptions).
+  {
+    name: "ensure_curated_tracked_wallets",
+    isSecurityDefiner: true,
+    expectedSearchPath: "pg_catalog, public",
+    allowedExecuteRoles: ["service_role", "postgres"],
+  },
+  // Public read RPC: intentionally executable by anon/authenticated. It can
+  // only ever return curated-wallet rows (see its migration comment).
+  {
+    name: "list_curated_wallet_activity",
+    isSecurityDefiner: true,
+    expectedSearchPath: "pg_catalog, public",
+    allowedExecuteRoles: ["anon", "authenticated", "service_role", "postgres"],
+  },
 ];
 
 /**
@@ -1202,6 +1236,14 @@ export const EXPECTED_INDEX_DEFINITIONS: readonly ExpectedIndexDefinition[] = [
     isUnique: false,
     definitionPattern:
       /CREATE\s+INDEX\s+wallet_activity_address_time_idx\s+ON\s+public\.wallet_activity\s+USING\s+btree\s+\(address,\s*block_time\s+DESC\s+NULLS\s+LAST\)/i,
+  },
+  // Migration 0019 — public catalog ordered by display_rank.
+  {
+    indexName: "curated_wallets_display_rank_idx",
+    tableName: "curated_wallets",
+    isUnique: false,
+    definitionPattern:
+      /CREATE\s+INDEX\s+curated_wallets_display_rank_idx\s+ON\s+public\.curated_wallets\s+USING\s+btree\s+\(display_rank,\s*address\)\s+WHERE\s+is_active/i,
   },
 ];
 

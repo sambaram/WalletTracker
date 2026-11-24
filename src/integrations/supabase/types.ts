@@ -1,567 +1,607 @@
-export type Json =
-  | string
-  | number
-  | boolean
-  | null
-  | { [key: string]: Json | undefined }
-  | Json[]
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.18"
-  }
+    PostgrestVersion: "14.18";
+  };
   public: {
     Tables: {
       plans: {
         Row: {
-          alert_history_days: number
-          currency: string
-          features: Json
-          id: string
-          name: string
-          price_cents: number
-          sort_order: number
-          wallet_limit: number
-        }
+          alert_history_days: number;
+          currency: string;
+          features: Json;
+          id: string;
+          name: string;
+          price_cents: number;
+          sort_order: number;
+          wallet_limit: number;
+        };
         Insert: {
-          alert_history_days: number
-          currency?: string
-          features?: Json
-          id: string
-          name: string
-          price_cents?: number
-          sort_order?: number
-          wallet_limit: number
-        }
+          alert_history_days: number;
+          currency?: string;
+          features?: Json;
+          id: string;
+          name: string;
+          price_cents?: number;
+          sort_order?: number;
+          wallet_limit: number;
+        };
         Update: {
-          alert_history_days?: number
-          currency?: string
-          features?: Json
-          id?: string
-          name?: string
-          price_cents?: number
-          sort_order?: number
-          wallet_limit?: number
-        }
-        Relationships: []
-      }
+          alert_history_days?: number;
+          currency?: string;
+          features?: Json;
+          id?: string;
+          name?: string;
+          price_cents?: number;
+          sort_order?: number;
+          wallet_limit?: number;
+        };
+        Relationships: [];
+      };
       subscriptions: {
         Row: {
-          current_period_end: string | null
-          environment: string
-          plan_id: string
-          provider: string | null
-          provider_subscription_id: string | null
-          status: string
-          updated_at: string
-          user_id: string
-        }
+          current_period_end: string | null;
+          environment: string;
+          plan_id: string;
+          provider: string | null;
+          provider_subscription_id: string | null;
+          status: string;
+          updated_at: string;
+          user_id: string;
+        };
         Insert: {
-          current_period_end?: string | null
-          environment?: string
-          plan_id?: string
-          provider?: string | null
-          provider_subscription_id?: string | null
-          status?: string
-          updated_at?: string
-          user_id: string
-        }
+          current_period_end?: string | null;
+          environment?: string;
+          plan_id?: string;
+          provider?: string | null;
+          provider_subscription_id?: string | null;
+          status?: string;
+          updated_at?: string;
+          user_id: string;
+        };
         Update: {
-          current_period_end?: string | null
-          environment?: string
-          plan_id?: string
-          provider?: string | null
-          provider_subscription_id?: string | null
-          status?: string
-          updated_at?: string
-          user_id?: string
-        }
+          current_period_end?: string | null;
+          environment?: string;
+          plan_id?: string;
+          provider?: string | null;
+          provider_subscription_id?: string | null;
+          status?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "subscriptions_plan_id_fkey"
-            columns: ["plan_id"]
-            isOneToOne: false
-            referencedRelation: "plans"
-            referencedColumns: ["id"]
+            foreignKeyName: "subscriptions_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "plans";
+            referencedColumns: ["id"];
           },
-        ]
-      }
+        ];
+      };
       tracked_wallets: {
         Row: {
-          address: string
-          checkpoint_at: string | null
-          checkpoint_signature: string | null
-          created_at: string
-          id: string
-          is_paused: boolean
-          label: string | null
-          last_synced_at: string | null
-          notes: string | null
-          sync_status: string
-          tags: string[]
-          updated_at: string
-          user_id: string
-        }
+          address: string;
+          checkpoint_at: string | null;
+          checkpoint_signature: string | null;
+          created_at: string;
+          id: string;
+          is_paused: boolean;
+          label: string | null;
+          last_synced_at: string | null;
+          notes: string | null;
+          sync_status: string;
+          tags: string[];
+          updated_at: string;
+          user_id: string;
+        };
         Insert: {
-          address: string
-          checkpoint_at?: string | null
-          checkpoint_signature?: string | null
-          created_at?: string
-          id?: string
-          is_paused?: boolean
-          label?: string | null
-          last_synced_at?: string | null
-          notes?: string | null
-          sync_status?: string
-          tags?: string[]
-          updated_at?: string
-          user_id: string
-        }
+          address: string;
+          checkpoint_at?: string | null;
+          checkpoint_signature?: string | null;
+          created_at?: string;
+          id?: string;
+          is_paused?: boolean;
+          label?: string | null;
+          last_synced_at?: string | null;
+          notes?: string | null;
+          sync_status?: string;
+          tags?: string[];
+          updated_at?: string;
+          user_id: string;
+        };
         Update: {
-          address?: string
-          checkpoint_at?: string | null
-          checkpoint_signature?: string | null
-          created_at?: string
-          id?: string
-          is_paused?: boolean
-          label?: string | null
-          last_synced_at?: string | null
-          notes?: string | null
-          sync_status?: string
-          tags?: string[]
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
+          address?: string;
+          checkpoint_at?: string | null;
+          checkpoint_signature?: string | null;
+          created_at?: string;
+          id?: string;
+          is_paused?: boolean;
+          label?: string | null;
+          last_synced_at?: string | null;
+          notes?: string | null;
+          sync_status?: string;
+          tags?: string[];
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       wallet_activity: {
         Row: {
-          address: string
-          attempts: number
-          block_time: string | null
-          classification: string
-          created_at: string
-          fee_lamports: number | null
-          id: string
-          signature: string
-          slot: number | null
-          source_host: string | null
-          status: string
-          token_deltas: Json
-          user_id: string
-          wallet_id: string
-        }
+          address: string;
+          attempts: number;
+          block_time: string | null;
+          classification: string;
+          created_at: string;
+          fee_lamports: number | null;
+          id: string;
+          signature: string;
+          slot: number | null;
+          source_host: string | null;
+          status: string;
+          token_deltas: Json;
+          user_id: string;
+          wallet_id: string;
+        };
         Insert: {
-          address: string
-          attempts?: number
-          block_time?: string | null
-          classification?: string
-          created_at?: string
-          fee_lamports?: number | null
-          id?: string
-          signature: string
-          slot?: number | null
-          source_host?: string | null
-          status?: string
-          token_deltas?: Json
-          user_id?: string
-          wallet_id: string
-        }
+          address: string;
+          attempts?: number;
+          block_time?: string | null;
+          classification?: string;
+          created_at?: string;
+          fee_lamports?: number | null;
+          id?: string;
+          signature: string;
+          slot?: number | null;
+          source_host?: string | null;
+          status?: string;
+          token_deltas?: Json;
+          user_id?: string;
+          wallet_id: string;
+        };
         Update: {
-          address?: string
-          attempts?: number
-          block_time?: string | null
-          classification?: string
-          created_at?: string
-          fee_lamports?: number | null
-          id?: string
-          signature?: string
-          slot?: number | null
-          source_host?: string | null
-          status?: string
-          token_deltas?: Json
-          user_id?: string
-          wallet_id?: string
-        }
+          address?: string;
+          attempts?: number;
+          block_time?: string | null;
+          classification?: string;
+          created_at?: string;
+          fee_lamports?: number | null;
+          id?: string;
+          signature?: string;
+          slot?: number | null;
+          source_host?: string | null;
+          status?: string;
+          token_deltas?: Json;
+          user_id?: string;
+          wallet_id?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "wallet_activity_wallet_id_fkey"
-            columns: ["wallet_id"]
-            isOneToOne: false
-            referencedRelation: "tracked_wallets"
-            referencedColumns: ["id"]
+            foreignKeyName: "wallet_activity_wallet_id_fkey";
+            columns: ["wallet_id"];
+            isOneToOne: false;
+            referencedRelation: "tracked_wallets";
+            referencedColumns: ["id"];
           },
-        ]
-      }
+        ];
+      };
+      curated_wallets: {
+        Row: {
+          address: string;
+          created_at: string;
+          display_rank: number;
+          is_active: boolean;
+          label: string;
+          tagline: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          address: string;
+          created_at?: string;
+          display_rank?: number;
+          is_active?: boolean;
+          label: string;
+          tagline?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          address?: string;
+          created_at?: string;
+          display_rank?: number;
+          is_active?: boolean;
+          label?: string;
+          tagline?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       invoices: {
         Row: {
-          amount_lamports: number
-          created_at: string
-          expires_at: string
-          id: string
-          network: string
-          paid_at: string | null
-          payment_signature: string | null
-          plan_id: string
-          recipient_address: string
-          settlement_status: string
-          status: string
-          updated_at: string
-          user_id: string
-        }
+          amount_lamports: number;
+          created_at: string;
+          expires_at: string;
+          id: string;
+          network: string;
+          paid_at: string | null;
+          payment_signature: string | null;
+          plan_id: string;
+          recipient_address: string;
+          settlement_status: string;
+          status: string;
+          updated_at: string;
+          user_id: string;
+        };
         Insert: {
-          amount_lamports: number
-          created_at?: string
-          expires_at?: string
-          id?: string
-          network?: string
-          paid_at?: string | null
-          payment_signature?: string | null
-          plan_id: string
-          recipient_address: string
-          settlement_status?: string
-          status?: string
-          updated_at?: string
-          user_id: string
-        }
+          amount_lamports: number;
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          network?: string;
+          paid_at?: string | null;
+          payment_signature?: string | null;
+          plan_id: string;
+          recipient_address: string;
+          settlement_status?: string;
+          status?: string;
+          updated_at?: string;
+          user_id: string;
+        };
         Update: {
-          amount_lamports?: number
-          created_at?: string
-          expires_at?: string
-          id?: string
-          network?: string
-          paid_at?: string | null
-          payment_signature?: string | null
-          plan_id?: string
-          recipient_address?: string
-          settlement_status?: string
-          status?: string
-          updated_at?: string
-          user_id?: string
-        }
+          amount_lamports?: number;
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          network?: string;
+          paid_at?: string | null;
+          payment_signature?: string | null;
+          plan_id?: string;
+          recipient_address?: string;
+          settlement_status?: string;
+          status?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "invoices_plan_id_fkey"
-            columns: ["plan_id"]
-            isOneToOne: false
-            referencedRelation: "plans"
-            referencedColumns: ["id"]
+            foreignKeyName: "invoices_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "plans";
+            referencedColumns: ["id"];
           },
-        ]
-      }
+        ];
+      };
       billing_payment_signatures: {
         Row: {
-          amount_lamports: number
-          block_time: string | null
-          created_at: string
-          invoice_id: string
-          recipient_address: string
-          signature: string
-          slot: number | null
-          source_address: string | null
-          user_id: string
-        }
+          amount_lamports: number;
+          block_time: string | null;
+          created_at: string;
+          invoice_id: string;
+          recipient_address: string;
+          signature: string;
+          slot: number | null;
+          source_address: string | null;
+          user_id: string;
+        };
         Insert: {
-          amount_lamports: number
-          block_time?: string | null
-          created_at?: string
-          invoice_id: string
-          recipient_address: string
-          signature: string
-          slot?: number | null
-          source_address?: string | null
-          user_id: string
-        }
+          amount_lamports: number;
+          block_time?: string | null;
+          created_at?: string;
+          invoice_id: string;
+          recipient_address: string;
+          signature: string;
+          slot?: number | null;
+          source_address?: string | null;
+          user_id: string;
+        };
         Update: {
-          amount_lamports?: number
-          block_time?: string | null
-          created_at?: string
-          invoice_id?: string
-          recipient_address?: string
-          signature?: string
-          slot?: number | null
-          source_address?: string | null
-          user_id?: string
-        }
+          amount_lamports?: number;
+          block_time?: string | null;
+          created_at?: string;
+          invoice_id?: string;
+          recipient_address?: string;
+          signature?: string;
+          slot?: number | null;
+          source_address?: string | null;
+          user_id?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "billing_payment_signatures_invoice_id_fkey"
-            columns: ["invoice_id"]
-            isOneToOne: true
-            referencedRelation: "invoices"
-            referencedColumns: ["id"]
+            foreignKeyName: "billing_payment_signatures_invoice_id_fkey";
+            columns: ["invoice_id"];
+            isOneToOne: true;
+            referencedRelation: "invoices";
+            referencedColumns: ["id"];
           },
-        ]
-      }
+        ];
+      };
       telegram_link_tokens: {
         Row: {
-          consumed_at: string | null
-          created_at: string
-          expires_at: string
-          token_hash: string
-          user_id: string
-        }
+          consumed_at: string | null;
+          created_at: string;
+          expires_at: string;
+          token_hash: string;
+          user_id: string;
+        };
         Insert: {
-          consumed_at?: string | null
-          created_at?: string
-          expires_at: string
-          token_hash: string
-          user_id: string
-        }
+          consumed_at?: string | null;
+          created_at?: string;
+          expires_at: string;
+          token_hash: string;
+          user_id: string;
+        };
         Update: {
-          consumed_at?: string | null
-          created_at?: string
-          expires_at?: string
-          token_hash?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
+          consumed_at?: string | null;
+          created_at?: string;
+          expires_at?: string;
+          token_hash?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       telegram_links: {
         Row: {
-          chat_id: string
-          linked_at: string
-          updated_at: string
-          user_id: string
-        }
+          chat_id: string;
+          linked_at: string;
+          updated_at: string;
+          user_id: string;
+        };
         Insert: {
-          chat_id: string
-          linked_at?: string
-          updated_at?: string
-          user_id: string
-        }
+          chat_id: string;
+          linked_at?: string;
+          updated_at?: string;
+          user_id: string;
+        };
         Update: {
-          chat_id?: string
-          linked_at?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
+          chat_id?: string;
+          linked_at?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       telegram_alert_deliveries: {
         Row: {
-          activity_id: string
-          attempts: number
-          chat_id: string
-          claim_version: number
-          created_at: string
-          delivered_at: string | null
-          id: string
-          last_attempt_at: string | null
-          last_error: string | null
-          leased_until: string | null
-          status: string
-          updated_at: string
-          user_id: string
-          wallet_id: string
-        }
+          activity_id: string;
+          attempts: number;
+          chat_id: string;
+          claim_version: number;
+          created_at: string;
+          delivered_at: string | null;
+          id: string;
+          last_attempt_at: string | null;
+          last_error: string | null;
+          leased_until: string | null;
+          status: string;
+          updated_at: string;
+          user_id: string;
+          wallet_id: string;
+        };
         Insert: {
-          activity_id: string
-          attempts?: number
-          chat_id: string
-          claim_version?: number
-          created_at?: string
-          delivered_at?: string | null
-          id?: string
-          last_attempt_at?: string | null
-          last_error?: string | null
-          leased_until?: string | null
-          status: string
-          updated_at?: string
-          user_id: string
-          wallet_id: string
-        }
+          activity_id: string;
+          attempts?: number;
+          chat_id: string;
+          claim_version?: number;
+          created_at?: string;
+          delivered_at?: string | null;
+          id?: string;
+          last_attempt_at?: string | null;
+          last_error?: string | null;
+          leased_until?: string | null;
+          status: string;
+          updated_at?: string;
+          user_id: string;
+          wallet_id: string;
+        };
         Update: {
-          activity_id?: string
-          attempts?: number
-          chat_id?: string
-          claim_version?: number
-          created_at?: string
-          delivered_at?: string | null
-          id?: string
-          last_attempt_at?: string | null
-          last_error?: string | null
-          leased_until?: string | null
-          status?: string
-          updated_at?: string
-          user_id?: string
-          wallet_id?: string
-        }
+          activity_id?: string;
+          attempts?: number;
+          chat_id?: string;
+          claim_version?: number;
+          created_at?: string;
+          delivered_at?: string | null;
+          id?: string;
+          last_attempt_at?: string | null;
+          last_error?: string | null;
+          leased_until?: string | null;
+          status?: string;
+          updated_at?: string;
+          user_id?: string;
+          wallet_id?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "telegram_alert_deliveries_activity_id_fkey"
-            columns: ["activity_id"]
-            isOneToOne: true
-            referencedRelation: "wallet_activity"
-            referencedColumns: ["id"]
+            foreignKeyName: "telegram_alert_deliveries_activity_id_fkey";
+            columns: ["activity_id"];
+            isOneToOne: true;
+            referencedRelation: "wallet_activity";
+            referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "telegram_alert_deliveries_wallet_id_fkey"
-            columns: ["wallet_id"]
-            isOneToOne: false
-            referencedRelation: "tracked_wallets"
-            referencedColumns: ["id"]
+            foreignKeyName: "telegram_alert_deliveries_wallet_id_fkey";
+            columns: ["wallet_id"];
+            isOneToOne: false;
+            referencedRelation: "tracked_wallets";
+            referencedColumns: ["id"];
           },
-        ]
-      }
-    }
+        ];
+      };
+    };
     Views: {
-      [_ in never]: never
-    }
+      [_ in never]: never;
+    };
     Functions: {
-      user_wallet_limit: { Args: { _user: string }; Returns: number }
+      user_wallet_limit: { Args: { _user: string }; Returns: number };
+      ensure_curated_tracked_wallets: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
+      };
+      list_curated_wallet_activity: {
+        Args: { p_address?: string; p_limit?: number };
+        Returns: {
+          id: string;
+          address: string;
+          label: string;
+          tagline: string | null;
+          display_rank: number;
+          signature: string;
+          slot: number | null;
+          block_time: string | null;
+          status: string;
+          fee_lamports: number | null;
+          classification: string;
+          token_deltas: Json;
+          created_at: string;
+        }[];
+      };
       telegram_consume_and_link: {
-        Args: { _token_hash: string; _chat_id: string }
-        Returns: Json
-      }
+        Args: { _token_hash: string; _chat_id: string };
+        Returns: Json;
+      };
       telegram_mark_alert_delivered: {
-        Args: { _activity_id: string; _expected_claim_version: number }
-        Returns: boolean
-      }
+        Args: { _activity_id: string; _expected_claim_version: number };
+        Returns: boolean;
+      };
       telegram_mark_alert_failed: {
         Args: {
-          _activity_id: string
-          _expected_claim_version: number
-          _error_reason: string
-          _attempts: number
-        }
-        Returns: boolean
-      }
+          _activity_id: string;
+          _expected_claim_version: number;
+          _error_reason: string;
+          _attempts: number;
+        };
+        Returns: boolean;
+      };
       telegram_release_claimed_alert: {
-        Args: { _activity_id: string; _expected_claim_version: number }
-        Returns: boolean
-      }
-    }
+        Args: { _activity_id: string; _expected_claim_version: number };
+        Returns: boolean;
+      };
+    };
     Enums: {
-      [_ in never]: never
-    }
+      [_ in never]: never;
+    };
     CompositeTypes: {
-      [_ in never]: never
-    }
-  }
-}
+      [_ in never]: never;
+    };
+  };
+};
 
-type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">;
 
-type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">];
 
 export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
   TableName extends (DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
+    schema: keyof DatabaseWithoutInternals;
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
     : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
+  schema: keyof DatabaseWithoutInternals;
 }
   ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
       DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
-      Row: infer R
+      Row: infer R;
     }
     ? R
     : never
-  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
-        DefaultSchema["Views"])
-    ? (DefaultSchema["Tables"] &
-        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
-        Row: infer R
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] & DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R;
       }
       ? R
       : never
-    : never
+    : never;
 
 export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
-    | keyof DefaultSchema["Tables"]
-    | { schema: keyof DatabaseWithoutInternals },
+    keyof DefaultSchema["Tables"] | { schema: keyof DatabaseWithoutInternals },
   TableName extends (DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
+    schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
     : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
+  schema: keyof DatabaseWithoutInternals;
 }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-      Insert: infer I
+      Insert: infer I;
     }
     ? I
     : never
   : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
     ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-        Insert: infer I
+        Insert: infer I;
       }
       ? I
       : never
-    : never
+    : never;
 
 export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
-    | keyof DefaultSchema["Tables"]
-    | { schema: keyof DatabaseWithoutInternals },
+    keyof DefaultSchema["Tables"] | { schema: keyof DatabaseWithoutInternals },
   TableName extends (DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
+    schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
     : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
+  schema: keyof DatabaseWithoutInternals;
 }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-      Update: infer U
+      Update: infer U;
     }
     ? U
     : never
   : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
     ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-        Update: infer U
+        Update: infer U;
       }
       ? U
       : never
-    : never
+    : never;
 
 export type Enums<
   DefaultSchemaEnumNameOrOptions extends
-    | keyof DefaultSchema["Enums"]
-    | { schema: keyof DatabaseWithoutInternals },
+    keyof DefaultSchema["Enums"] | { schema: keyof DatabaseWithoutInternals },
   EnumName extends (DefaultSchemaEnumNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
+    schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
     : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
+  schema: keyof DatabaseWithoutInternals;
 }
   ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
   : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
     ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
-    : never
+    : never;
 
 export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
-    | keyof DefaultSchema["CompositeTypes"]
-    | { schema: keyof DatabaseWithoutInternals },
+    keyof DefaultSchema["CompositeTypes"] | { schema: keyof DatabaseWithoutInternals },
   CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
+    schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
     : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
+  schema: keyof DatabaseWithoutInternals;
 }
   ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
   : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
     ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
-    : never
+    : never;
 
 export const Constants = {
   public: {
     Enums: {},
   },
-} as const
+} as const;

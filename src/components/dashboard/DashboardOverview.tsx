@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { shortAddress } from "@/lib/solana";
+import { WhaleRadar } from "@/components/site/WhaleRadar";
 import type { DashboardTab } from "./DashboardSidebar";
 import type { TrackedWalletItem } from "./TrackedWalletsList";
 
@@ -67,6 +68,8 @@ export function DashboardOverview({
           </Button>
         </div>
       </div>
+
+      <WhaleRadar variant="dashboard" isPro={isPro} />
 
       {/* Quiet Key Metrics Row - 4 Clean Columns without Clutter Boxes */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 py-1 border-b border-zinc-900 pb-8">

@@ -2,13 +2,15 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronDown, Crown, Menu, X } from "lucide-react";
+import { ChevronDown, Crown, Flame, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useSession } from "@/hooks/use-session";
 import { cn } from "@/lib/utils";
 import { WalletConnectModal } from "@/components/wallet/WalletConnectModal";
 import { getUserEntitlement } from "@/lib/billing.functions";
+import { SeasonOneBanner } from "@/components/site/SeasonOneBanner";
+import { useSeasonOnePoints } from "@/hooks/use-season-one-points";
 
 export function Wordmark({ className }: { className?: string }) {
   return (
@@ -35,6 +37,7 @@ export function SiteHeader() {
   const [menu, setMenu] = useState(false);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const { session } = useSession();
+  const seasonPoints = useSeasonOnePoints();
   const getEntitlement = useServerFn(getUserEntitlement);
   const navigate = useNavigate();
   const entitlementQuery = useQuery({
@@ -73,6 +76,19 @@ export function SiteHeader() {
     return () => window.removeEventListener("scroll", on);
   }, []);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncEntitlement = () => {
+      void entitlementQuery.refetch();
+    };
+    window.addEventListener("cadelyt:entitlement-updated", syncEntitlement);
+    window.addEventListener("storage", syncEntitlement);
+    return () => {
+      window.removeEventListener("cadelyt:entitlement-updated", syncEntitlement);
+      window.removeEventListener("storage", syncEntitlement);
+    };
+  }, [entitlementQuery.refetch]);
+
   return (
     <header
       className={cn(
@@ -82,6 +98,7 @@ export function SiteHeader() {
           : "border-b border-white/[0.05] bg-black/80 backdrop-blur-xl shadow-[0_4px_20px_rgba(0,0,0,0.5)]",
       )}
     >
+      <SeasonOneBanner variant="header" />
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-8 md:px-12">
         <div className="flex items-center gap-12">
           <Wordmark />
@@ -93,6 +110,13 @@ export function SiteHeader() {
           </nav>
         </div>
         <div className="hidden items-center gap-3 md:flex">
+          <span
+            title="Connect wallet +100 · Track a wallet +200 · Each 1 SOL swap +1,000 · Invite a friend +500"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-emerald-300/20 bg-emerald-300/[0.07] px-3 font-mono text-[10px] font-semibold tracking-[0.05em] text-emerald-200"
+          >
+            <Flame className="h-3 w-3" />
+            {seasonPoints.total.toLocaleString("en-US")} PTS
+          </span>
           {session ? (
             <>
               {isActivePro && (
@@ -129,7 +153,16 @@ export function SiteHeader() {
           <Link to="/smart-money" className="py-2">Smart Money (Q1 2027 Roadmap)</Link>
           <Link to="/pricing" className="py-2">Pricing</Link>
           <Link to="/docs" className="py-2">Documentation</Link>
-          <div className="mt-3">
+          <div className="mt-3 space-y-2">
+            <div className="flex items-center justify-between rounded-xl border border-emerald-300/20 bg-emerald-300/[0.06] px-3 py-2">
+              <span className="flex items-center gap-1.5 text-[11px] text-emerald-200">
+                <Flame className="h-3.5 w-3.5" />
+                Season 1 Points
+              </span>
+              <span className="font-mono text-xs font-semibold text-white">
+                {seasonPoints.total.toLocaleString("en-US")} PTS
+              </span>
+            </div>
             {session ? (
               <>
                 {isActivePro && (

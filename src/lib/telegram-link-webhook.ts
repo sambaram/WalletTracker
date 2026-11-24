@@ -123,6 +123,7 @@ export type TelegramActionUpdate =
   | { kind: "callback_snipe_custom"; id: string; chatId: string; tokenMint: string }
   | { kind: "snipe_command"; chatId: string; tokenMint: string; amountSol: number }
   | { kind: "referral"; chatId: string; referrerCode: string }
+  | { kind: "points_command"; chatId: string }
   | { kind: "command"; chatId: string; command: string }
   | { kind: "ignored"; reason: string }
   | { kind: "invalid"; reason: string };
@@ -298,6 +299,10 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
 
       if (text.startsWith("/referral") || text.startsWith("/ref")) {
         return { kind: "command", chatId, command: "/referral" };
+      }
+
+      if (/^\/points(?:@\w+)?\s*$/.test(text)) {
+        return { kind: "points_command", chatId };
       }
 
       if (text.startsWith("/help") || text.startsWith("/start")) {

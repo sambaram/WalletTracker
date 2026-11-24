@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { handleTelegramWebhookRequest } from "./telegram-webhook.server";
+import {
+  handleTelegramWebhookRequest,
+  resolveTelegramAirdropActivity,
+} from "./telegram-webhook.server";
+import { calculateAirdropSeasonOnePoints, formatTelegramAirdropPoints } from "./telegram-points";
 import type { TelegramLinkingDb } from "./telegram-link.server";
 
 const VALID_TOKEN = "e".repeat(64);
@@ -241,5 +245,54 @@ describe("Telegram Webhook Route Handler", () => {
       expect(data.ok).toBe(true);
       expect(data.status).toBe("ignored");
     }
+  });
+
+  it("resolves /points from the linked account's live wallet and activity counts", async () => {
+    const db = {
+      from(table: string) {
+        if (table === "telegram_links") {
+          return {
+            select() {
+              return {
+                eq() {
+                  return {
+                    maybeSingle: async () => ({
+                      data: { user_id: "user-points-1" },
+                      error: null,
+                    }),
+                  };
+                },
+              };
+            },
+          };
+        }
+        return {
+          select() {
+            return {
+              eq: async () => ({
+                count: table === "tracked_wallets" ? 3 : 42,
+                error: null,
+              }),
+            };
+          },
+        };
+      },
+    };
+
+    const result = await resolveTelegramAirdropActivity(
+      "778899",
+      db as unknown as Parameters<typeof resolveTelegramAirdropActivity>[1],
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      linked: true,
+      activity: { trackedWallets: 3, activityEvents: 42 },
+    });
+    if (!result.ok) throw new Error("expected linked points response");
+    expect(calculateAirdropSeasonOnePoints(result.activity)).toBe(360);
+    expect(formatTelegramAirdropPoints(result.activity, { isLinked: true })).toContain(
+      "360 points",
+    );
   });
 });

@@ -15,6 +15,7 @@ import {
   type AlertDeliveryRecord,
   type TelegramOutboxDb,
 } from "@/lib/telegram-outbox.server";
+import { classifyPublicAlert, dispatchPublicChannelAlerts } from "@/lib/telegram-public.server";
 import { CADELYT_TREASURY_WALLET, WSOL_MINT } from "@/lib/jupiter-swap.server";
 
 const MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
@@ -124,9 +125,11 @@ describe("Telegram final sprint", () => {
     const callbacks = keyboard!.inline_keyboard.flatMap((row) =>
       row.flatMap((button) => (button.callback_data ? [button.callback_data] : [])),
     );
-    expect(callbacks).toContain(`snipe:${MINT}:0.5`);
-    expect(callbacks).toContain(`snipe:${MINT}:2.0`);
-    expect(callbacks).toContain(`snipe:${MINT}:custom`);
+    expect(callbacks).toEqual([`snipe:${MINT}:0.5`, `snipe:${MINT}:2.0`]);
+    expect(keyboard!.inline_keyboard[0]?.[2]).toEqual({
+      text: "\u{1F50D} Soi v\u00ed tr\u00ean Cadelyt.com",
+      url: "https://cadelyt.com/wallet-intelligence",
+    });
     for (const callback of callbacks) {
       expect(new TextEncoder().encode(callback).byteLength).toBeLessThanOrEqual(
         TELEGRAM_CALLBACK_DATA_MAX_BYTES,
@@ -240,5 +243,108 @@ describe("Telegram final sprint", () => {
     expect(second.reason).toBe("telegram_cooldown");
     expect(second.cooldownSeconds).toBeGreaterThan(0);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("dispatches an eligible whale signal to the public channel with three action buttons", async () => {
+    const activity = {
+      ...makeActivity("public-whale-1"),
+      token_deltas: [
+        {
+          mint: MINT,
+          amountDelta: "2500000000000",
+          decimals: 6,
+          uiAmountDelta: 2_500_000,
+        },
+      ],
+      sol_delta_lamports: `-${6n * 1_000_000_000n}`,
+    };
+
+    expect(classifyPublicAlert(activity)).toMatchObject({
+      kind: "whale",
+      tokenMint: MINT,
+      solMoved: 6,
+    });
+
+    const send = vi.fn().mockResolvedValue({ ok: true as const });
+    const result = await dispatchPublicChannelAlerts([activity], {
+      readChannelId: () => "-1001234567890",
+      readBotToken: () => "123456:TOKEN",
+      sendTelegramMessage: send,
+    });
+
+    expect(result).toEqual({ eligible: 1, sent: 1, skipped: false });
+    expect(send).toHaveBeenCalledTimes(1);
+    const [, config, , options] = send.mock.calls[0]!;
+    expect(config).toMatchObject({ chatId: "-1001234567890" });
+    expect(options?.reply_markup?.inline_keyboard[0]).toEqual([
+      { text: "\u26A1 Snipe 0.5 SOL", callback_data: `snipe:${MINT}:0.5` },
+      { text: "\u26A1 Snipe 2 SOL", callback_data: `snipe:${MINT}:2.0` },
+      {
+        text: "\u{1F50D} Soi v\u00ed tr\u00ean Cadelyt.com",
+        url: `https://cadelyt.com/wallet-intelligence?wallet=${encodeURIComponent(activity.wallet_address)}`,
+      },
+    ]);
+  });
+
+  it("runs public-channel dispatch automatically from the ingestion outbox path", async () => {
+    const publicSend = vi.fn().mockResolvedValue({ ok: true as const });
+    const activity = {
+      ...makeActivity("public-auto-1"),
+      token_deltas: [
+        {
+          mint: MINT,
+          amountDelta: "9000000000",
+          decimals: 6,
+          uiAmountDelta: 9_000,
+        },
+      ],
+      sol_delta_lamports: `-${7n * 1_000_000_000n}`,
+    };
+
+    const result = await processOutboxAlerts(
+      {
+        userId: "user-1",
+        walletId: "wallet-1",
+        walletAddress: activity.wallet_address,
+        newActivities: [activity],
+      },
+      {
+        db: createBatchDb([]),
+        readBotToken: () => "123456:TOKEN",
+        publicChannelServices: {
+          readChannelId: () => "-1001234567890",
+          readBotToken: () => "123456:TOKEN",
+          sendTelegramMessage: publicSend,
+        },
+      },
+      { maxConcurrency: 1, chatMinIntervalMs: 0 },
+    );
+
+    expect(result.publicAlertsSent).toBe(1);
+    expect(publicSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses a strict 5 SOL threshold and sends compact SOL flow without float artifacts", async () => {
+    const activity = {
+      ...makeActivity("public-threshold"),
+      token_deltas: [
+        {
+          mint: MINT,
+          amountDelta: "1000000",
+          decimals: 6,
+          uiAmountDelta: 1,
+        },
+      ],
+      sol_delta_lamports: `-${5n * 1_000_000_000n}`,
+    };
+
+    expect(classifyPublicAlert(activity)?.kind).toBe("accumulation");
+    const send = vi.fn().mockResolvedValue({ ok: true as const });
+    await dispatchPublicChannelAlerts([activity], {
+      readChannelId: () => "-1001234567890",
+      readBotToken: () => "123456:TOKEN",
+      sendTelegramMessage: send,
+    });
+    expect(send.mock.calls[0]?.[0]).toContain("<b>SOL Flow:</b> 5 SOL");
   });
 });

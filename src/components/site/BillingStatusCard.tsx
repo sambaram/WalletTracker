@@ -390,6 +390,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
             <Badge className="rounded-full bg-white text-black font-semibold font-sans text-xs gap-1.5 py-1 px-3 shadow-[0_2px_12px_rgba(255,255,255,0.15)]">
               <ShieldCheck className="h-3.5 w-3.5" />
               Pro Pilot Active
+              <span className="rounded-full bg-black px-2 py-0.5 text-[9px] tracking-[0.12em] text-white">
+                VIP PRO
+              </span>
             </Badge>
           ) : (
             <Badge

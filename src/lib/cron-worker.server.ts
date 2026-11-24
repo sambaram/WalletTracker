@@ -14,9 +14,21 @@
 
 import { runSync, type SyncResult, type SyncServices } from "./activity.functions";
 import { processOutboxAlerts, type OutboxDispatchServices } from "./telegram-outbox.server";
+import { CURATED_WALLET_MAX, CURATED_WALLET_OWNER_ID, CURATED_WALLET_TAG } from "./curated-wallets";
 
 export const DEFAULT_CRON_WALLET_BATCH_LIMIT = 10;
 export const MAX_CRON_WALLET_BATCH_LIMIT = 50;
+
+/**
+ * Maximum curated wallets refreshed ahead of the fair batch on every run.
+ *
+ * The catalog is a public demo surface: if it only relied on the round-robin
+ * fairness queue, launch-scale user wallets (thousands) would push the five
+ * featured whales to once every several hours. Refreshing them first keeps the
+ * landing/dashboard feed current at every 5-minute tick. Bounded by the Pro
+ * wallet limit so `ensure_curated_tracked_wallets` can never exceed it.
+ */
+export const CURATED_WALLET_REFRESH_LIMIT = CURATED_WALLET_MAX;
 
 export interface CronWalletItem {
   id: string;
@@ -31,6 +43,10 @@ export interface CronExecutionSummary {
   walletsAttempted: number;
   walletsSucceeded: number;
   walletsFailed: number;
+  /** Subset of walletsAttempted that belong to the public curated catalog. */
+  curatedWalletsAttempted: number;
+  /** Subset of walletsSucceeded that belong to the public curated catalog. */
+  curatedWalletsSucceeded: number;
   totalInserted: number;
   totalDuplicates: number;
   alertsEnqueued: number;
@@ -40,6 +56,18 @@ export interface CronExecutionSummary {
 
 export interface CronWorkerDb {
   getActiveTrackedWallets: (limit: number) => Promise<{
+    wallets: CronWalletItem[];
+    error: unknown;
+  }>;
+  /**
+   * Optional curated-catalog refresh source. When present, the worker syncs
+   * these before the fair batch so the public whale feed stays current no
+   * matter how many user wallets compete for the batch limit.
+   *
+   * Optional for backwards compatibility with embedders/tests that predate the
+   * catalog; absence simply skips the priority phase.
+   */
+  getCuratedTrackedWallets?: () => Promise<{
     wallets: CronWalletItem[];
     error: unknown;
   }>;
@@ -158,6 +186,45 @@ export function createCronWorkerDb(supabaseAdmin: any): CronWorkerDb {
       return { wallets, error: null };
     },
 
+    async getCuratedTrackedWallets() {
+      // CURATED PRIORITY PHASE.
+      //
+      // The public catalog rows are owned by the reserved system UUID and
+      // tagged `curated` (migration 0019). Filtering on BOTH predicates means
+      // a user cannot spend RPC quota by tagging their own wallet "curated":
+      // user_id is pinned by RLS on insert, and the reserved UUID is not
+      // issuable by Supabase Auth.
+      //
+      // Access path: `user_id = $1` is a leading-column equality, so this uses
+      // tracked_wallets_user_id_address_key (unique(user_id, address)) and
+      // reads only the catalog owner's handful of rows - never a scan of every
+      // tracked wallet.
+      const { data, error } = await supabaseAdmin
+        .from("tracked_wallets")
+        .select("id, user_id, address, label, is_paused, checkpoint_signature")
+        .eq("user_id", CURATED_WALLET_OWNER_ID)
+        .eq("is_paused", false)
+        .contains("tags", [CURATED_WALLET_TAG])
+        .order("address", { ascending: true })
+        .limit(CURATED_WALLET_REFRESH_LIMIT);
+
+      if (error || !data) {
+        return { wallets: [], error };
+      }
+
+      const wallets: CronWalletItem[] = data.map((d: Record<string, unknown>) => ({
+        id: String(d["id"] ?? ""),
+        user_id: String(d["user_id"] ?? ""),
+        address: String(d["address"] ?? ""),
+        label: typeof d["label"] === "string" ? d["label"] : null,
+        is_paused: Boolean(d["is_paused"]),
+        checkpoint_signature:
+          typeof d["checkpoint_signature"] === "string" ? d["checkpoint_signature"] : null,
+      }));
+
+      return { wallets, error: null };
+    },
+
     createScopedWalletClient(userId: string) {
       // Return client where updates and inserts are strictly bound to userId
       return createTenantScopedAdminClient(supabaseAdmin, userId);
@@ -180,6 +247,12 @@ export interface RunCronServices {
 
 /**
  * Executes a single scheduled synchronization and alert dispatch run across active wallets.
+ *
+ * Order is deliberate: curated catalog wallets are processed BEFORE the fair
+ * per-user batch. The catalog backs the public landing/dashboard feed; letting
+ * thousands of user wallets rotate ahead of five whale addresses would make the
+ * demo look dead within an hour of launch. The fair batch still runs in full and
+ * still rotates on `last_synced_at`, so no user wallet loses a turn.
  */
 export async function executeScheduledMonitoringRun(
   options: ScheduledMonitoringRunOptions,
@@ -190,12 +263,25 @@ export async function executeScheduledMonitoringRun(
     Math.min(options.limit ?? DEFAULT_CRON_WALLET_BATCH_LIMIT, MAX_CRON_WALLET_BATCH_LIMIT),
   );
 
-  const { wallets, error: fetchErr } = await services.cronDb.getActiveTrackedWallets(batchLimit);
+  // Fetch both sources concurrently:
+  //   1. the curated catalog (priority phase), and
+  //   2. the fair round-robin batch of user wallets.
+  // Curated rows are synced first so the public demo feed cannot be starved by
+  // launch-scale user wallets. Deduplication below keeps a catalog wallet that
+  // also appears in the fair batch from being synced twice in one run.
+  const [fairnessRes, curatedRes] = await Promise.all([
+    services.cronDb.getActiveTrackedWallets(batchLimit),
+    services.cronDb.getCuratedTrackedWallets
+      ? services.cronDb.getCuratedTrackedWallets()
+      : Promise.resolve({ wallets: [] as CronWalletItem[], error: null }),
+  ]);
 
   const summary: CronExecutionSummary = {
-    walletsAttempted: wallets.length,
+    walletsAttempted: 0,
     walletsSucceeded: 0,
     walletsFailed: 0,
+    curatedWalletsAttempted: 0,
+    curatedWalletsSucceeded: 0,
     totalInserted: 0,
     totalDuplicates: 0,
     alertsEnqueued: 0,
@@ -203,17 +289,42 @@ export async function executeScheduledMonitoringRun(
     errors: [],
   };
 
-  if (fetchErr) {
-    console.error("executeScheduledMonitoringRun: fetch active wallets error:", fetchErr);
+  if (fairnessRes.error) {
+    console.error("executeScheduledMonitoringRun: fetch active wallets error:", fairnessRes.error);
     summary.errors.push({
       walletId: "all",
       address: "all",
       error: "Failed to query active tracked wallets.",
     });
-    return summary;
   }
 
-  for (const wallet of wallets) {
+  let curatedWallets: CronWalletItem[] = [];
+  if (curatedRes.error) {
+    // Catalog refresh is best-effort: a failure here must not block the paid
+    // user batch, but it IS surfaced so a broken public feed is observable.
+    console.error("executeScheduledMonitoringRun: fetch curated wallets error:", curatedRes.error);
+    summary.errors.push({
+      walletId: "curated",
+      address: "all",
+      error: "Failed to query curated tracked wallets.",
+    });
+  } else {
+    curatedWallets = curatedRes.wallets;
+  }
+
+  const curatedIds = new Set(curatedWallets.map((wallet) => wallet.id));
+  const seenIds = new Set<string>();
+  const batch: CronWalletItem[] = [];
+  for (const wallet of [...curatedWallets, ...fairnessRes.wallets]) {
+    if (!wallet.id || seenIds.has(wallet.id)) continue;
+    seenIds.add(wallet.id);
+    batch.push(wallet);
+  }
+
+  summary.walletsAttempted = batch.length;
+  summary.curatedWalletsAttempted = batch.filter((wallet) => curatedIds.has(wallet.id)).length;
+
+  for (const wallet of batch) {
     // STALE OWNER FENCING: Before processing each wallet, verify that this worker
     // still holds an active, unexpired lease. If the lease was lost or stolen, abort immediately.
     if (services.isLeaseStale?.() || options.abortSignal?.aborted) {
@@ -252,6 +363,9 @@ export async function executeScheduledMonitoringRun(
       }
 
       summary.walletsSucceeded++;
+      if (curatedIds.has(wallet.id)) {
+        summary.curatedWalletsSucceeded++;
+      }
       summary.totalInserted += syncResult.inserted;
       summary.totalDuplicates += syncResult.duplicates;
 

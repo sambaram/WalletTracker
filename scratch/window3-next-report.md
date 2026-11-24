@@ -1,34 +1,39 @@
-# Window 3 — Pro Conversion & Viral Loop Polish
+# Window 3 — Season 1 Retention, Whale Radar & Viral Loop
 
-## Summary
+## Delivered
 
-- Polished the connected-wallet checkout in `BillingStatusCard.tsx`.
-  - The active invoice CTA reads **Pay with Connected Wallet**.
-  - Wallet confirmation uses the explicit **Confirming Pro Pilot...** loading state.
-  - Successful settlement shows a celebratory Pro activation toast.
-  - Activation updates the shared `user-entitlement` query cache immediately, then invalidates entitlement and quota queries.
-  - A `cadelyt:entitlement-updated` event is emitted for same-tab consumers.
-- Synchronized Pro tier indicators without a page reload.
-  - `SiteHeader.tsx` now consumes the shared entitlement query and displays **VIP PRO** on desktop and mobile.
-  - `PricingTable.tsx` subscribes to entitlement updates and storage changes, showing **Current Plan (Active)** immediately.
-- Added the dashboard viral PnL share experience in `ViralShareModal.tsx`.
-  - High-contrast 1600×900 card with bold financial typography.
-  - **Whale Tracker** badge and highlighted **+340%** return.
-  - X/Twitter intent button labeled **Share on X**.
-  - Referral attribution uses `https://cadelyt.com?start=ref_...`.
-  - Copy, native/share-ready PNG generation, and download actions expose the 35% recurring SOL commission loop.
-- Refined the forensics drawer snipe interface.
-  - Custom SOL values are validated from `0.01` through `1,000`.
-  - Pressing Enter opens the Jupiter V6 swap route.
-  - Pro routing is labeled **PRO VIP // 0% FEE**.
-  - Free routing is labeled **1% FEE (PRO: 0%)**.
-  - Invalid values show responsive, accessible feedback without navigating away.
+- Added a shared **Live Whale Radar** module to the landing page and dashboard overview.
+  - Three high-conviction cards: **Top Sniper $PNUT (+$420k)**, **$SOL Accumulator (14,000 SOL)**, and **Smart Money (85% win rate)**.
+  - Each card opens its latest transaction dossier immediately; no address paste or wallet search is required.
+  - The existing forensics drawer supplies the live transaction detail and one-click **Snipe** route into Jupiter.
+  - Public Solana addresses are used for the curated dossiers, with preview guidance to verify chain state before trading.
+
+- Activated **Season 1: Early Adopters Points** across retention surfaces.
+  - Added a compact Season 1 announcement strip and points balance to the global header.
+  - Added a full Season 1 banner to the dashboard with the earning ladder:
+    - Connect wallet: `+100 Points`
+    - Track a wallet: `+200 Points`
+    - Each qualified 1 SOL swap: `+1,000 Points`
+    - Verified friend invite: `+500 Points + 35% SOL`
+  - Added a deduplicated local points ledger with wallet-connect, tracked-wallet, qualified-swap, and verified-referral event support.
+  - Connecting a wallet and successfully tracking a wallet update the header/dashboard balances immediately without a refresh.
+
+- Polished the viral PnL share receipt.
+  - Preserved the `1600 × 900` high-resolution canvas and bold financial hierarchy.
+  - Renamed the mark to **Whale Hunter**.
+  - Rendered the actual referral URL using `https://cadelyt.com?start=ref_...`.
+  - **Share on X** remains pre-filled with the PnL brag copy and referral link.
+
+- Confirmed the wallet-first Pro Pilot checkout path.
+  - Phantom/Solflare payment shows **Confirming Pro Pilot...** while the wallet transaction settles.
+  - Successful settlement updates the shared entitlement cache and emits the entitlement event immediately.
+  - The billing card exposes **VIP PRO** as soon as settlement completes; header and dashboard Pro indicators update without `F5`.
 
 ## Verification
 
 ```text
 npx vitest run src/test/pricing-table-consistency.test.ts src/test/phase-l1-ui.test.tsx
-2 test files passed, 17 tests passed
+2 files passed, 17 tests passed
 
 npm run typecheck
 Passed with 0 TypeScript errors
@@ -37,4 +42,12 @@ npm run build
 Passed for client, SSR, and Nitro/Vercel production output
 ```
 
-The build only reports the existing Vite large-chunk advisory and the existing browser externalization advisory for `node:crypto`; neither blocks production output.
+Additional wallet checkout regression run:
+
+```text
+src/components/site/BillingStatusCard.test.tsx
+src/components/site/BillingStatusCard.wallet.test.tsx
+10 tests passed
+```
+
+The build reports only the existing large-chunk and browser `node:crypto` externalization advisories; neither blocks production output.

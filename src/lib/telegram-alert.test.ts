@@ -253,7 +253,7 @@ describe("formatTelegramAlert", () => {
 });
 
 describe("buildTelegramSnipeKeyboard", () => {
-  it("generates 1-click Snipe buttons (0.5 SOL, 2.0 SOL, Custom) and DexScreener/Solscan links for traded token", () => {
+  it("generates the required Snipe and Cadelyt wallet-inspection buttons", () => {
     const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
     const kb = buildTelegramSnipeKeyboard({
       tokenMint: mint,
@@ -264,12 +264,25 @@ describe("buildTelegramSnipeKeyboard", () => {
     expect(kb?.inline_keyboard.length).toBe(2);
 
     const row1 = kb!.inline_keyboard[0]!;
+    expect(row1).toEqual([
+      { text: "\u26A1 Snipe 0.5 SOL", callback_data: `snipe:${mint}:0.5` },
+      { text: "\u26A1 Snipe 2 SOL", callback_data: `snipe:${mint}:2.0` },
+      {
+        text: "\u{1F50D} Soi v\u00ed tr\u00ean Cadelyt.com",
+        url: "https://cadelyt.com/wallet-intelligence",
+      },
+    ]);
     expect(row1[0]).toEqual({ text: "⚡ Snipe 0.5 SOL", callback_data: `snipe:${mint}:0.5` });
     expect(row1[1]).toEqual({ text: "⚡ Snipe 2 SOL", callback_data: `snipe:${mint}:2.0` });
-    expect(row1[2]).toEqual({ text: "⚡ Custom SOL", callback_data: `snipe:${mint}:custom` });
-
+    expect(row1[2]).toEqual({
+      text: "🔍 Soi ví trên Cadelyt.com",
+      url: "https://cadelyt.com/wallet-intelligence",
+    });
     const row2 = kb!.inline_keyboard[1]!;
-    expect(row2[0]).toEqual({ text: "📊 DexScreener", url: `https://dexscreener.com/solana/${mint}` });
+    expect(row2[0]).toEqual({
+      text: "📊 DexScreener",
+      url: `https://dexscreener.com/solana/${mint}`,
+    });
     expect(row2[1]).toEqual({ text: "🔍 Solscan", url: `https://solscan.io/tx/${VALID_SIG}` });
   });
 

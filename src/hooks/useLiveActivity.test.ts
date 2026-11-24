@@ -191,4 +191,141 @@ describe("useLiveActivity Hook (useLiveActivity.ts)", () => {
     // Gap recovery should now have fired to catch up missed transactions
     expect(onGapRecovery).toHaveBeenCalledTimes(1);
   });
+
+  // -------------------------------------------------------------------------
+  // Window 2 — automatic HTTP polling fallback when the stream is unavailable
+  // -------------------------------------------------------------------------
+
+  describe("Window 2 — HTTP polling fallback", () => {
+    const WALLET_ID = "bae63646-2d3d-4006-a03e-d0f63ad8ca8e";
+    const ADDRESS = "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9";
+
+    async function flushPromises(times = 8) {
+      await act(async () => {
+        for (let i = 0; i < times; i++) {
+          await Promise.resolve();
+        }
+      });
+    }
+
+    function setVisibility(value: "visible" | "hidden") {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => value,
+      });
+    }
+
+    function renderLive(onGapRecovery: () => Promise<void>) {
+      // Keep callback identities stable across re-renders, otherwise the hook's
+      // connect effect tears down and re-opens the stream on every status update.
+      const onNewActivity = vi.fn();
+      return renderHook(() =>
+        useLiveActivity({
+          walletId: WALLET_ID,
+          address: ADDRESS,
+          onNewActivity,
+          onGapRecovery,
+        }),
+      );
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      setVisibility("visible");
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      // Remove the instance override; jsdom's prototype getter reports "visible".
+      delete (document as unknown as { visibilityState?: unknown }).visibilityState;
+    });
+
+    it("switches to foreground polling after the SSE retry budget and polls every 12s", async () => {
+      const onGapRecovery = vi.fn().mockResolvedValue(undefined);
+      const { result } = renderLive(onGapRecovery);
+
+      await flushPromises();
+      expect(MockEventSource.instances).toHaveLength(1);
+
+      // Four consecutive stream failures cross the 3-retry budget.
+      for (let failure = 1; failure <= 4; failure++) {
+        const es = MockEventSource.instances[failure - 1]!;
+        await act(async () => {
+          es.onerror?.(new Event("error"));
+        });
+
+        if (failure < 4) {
+          expect(result.current.status).toBe("reconnecting");
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(5_000);
+          });
+          await flushPromises();
+          expect(MockEventSource.instances).toHaveLength(failure + 1);
+        }
+      }
+
+      expect(result.current.status).toBe("polling");
+
+      // While visible, the UI is served by a 12s HTTP poll, not a frozen socket.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000);
+      });
+      expect(onGapRecovery).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000);
+      });
+      expect(onGapRecovery).toHaveBeenCalledTimes(2);
+
+      // Returning to the tab re-establishes SSE and leaves polling behind.
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await flushPromises();
+
+      const recovered = MockEventSource.instances.at(-1)!;
+      await act(async () => {
+        recovered.emit("connected", {});
+      });
+      expect(result.current.status).toBe("live");
+    }, 20_000);
+
+    it("degrades to polling immediately when the stream ticket cannot be issued", async () => {
+      vi.mocked(issueLiveActivityTicket).mockResolvedValue({ ok: false } as never);
+      const onGapRecovery = vi.fn().mockResolvedValue(undefined);
+      const { result } = renderLive(onGapRecovery);
+
+      await flushPromises();
+
+      expect(result.current.status).toBe("polling");
+      // No EventSource is opened when the server refuses a ticket.
+      expect(MockEventSource.instances).toHaveLength(0);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000);
+      });
+      expect(onGapRecovery).toHaveBeenCalledTimes(1);
+    }, 20_000);
+
+    it("never polls a hidden tab and resumes once it becomes visible", async () => {
+      vi.mocked(issueLiveActivityTicket).mockResolvedValue({ ok: false } as never);
+      setVisibility("hidden");
+      const onGapRecovery = vi.fn().mockResolvedValue(undefined);
+      const { result } = renderLive(onGapRecovery);
+
+      await flushPromises();
+      expect(result.current.status).toBe("polling");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(36_000);
+      });
+      expect(onGapRecovery).not.toHaveBeenCalled();
+
+      setVisibility("visible");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000);
+      });
+      expect(onGapRecovery).toHaveBeenCalledTimes(1);
+    }, 20_000);
+  });
 });

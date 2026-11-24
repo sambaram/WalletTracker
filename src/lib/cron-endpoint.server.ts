@@ -374,7 +374,7 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
 
     const durationMs = Date.now() - startTime;
     console.info(
-      `[cron-sync] Scheduled run completed in ${durationMs}ms: attempted=${summary.walletsAttempted}, succeeded=${summary.walletsSucceeded}, failed=${summary.walletsFailed}, inserted=${summary.totalInserted}, duplicates=${summary.totalDuplicates}, alertsEnqueued=${summary.alertsEnqueued}, alertsSent=${summary.alertsSent}`,
+      `[cron-sync] Scheduled run completed in ${durationMs}ms: attempted=${summary.walletsAttempted}, succeeded=${summary.walletsSucceeded}, failed=${summary.walletsFailed}, curated=${summary.curatedWalletsSucceeded}/${summary.curatedWalletsAttempted}, inserted=${summary.totalInserted}, duplicates=${summary.totalDuplicates}, alertsEnqueued=${summary.alertsEnqueued}, alertsSent=${summary.alertsSent}`,
     );
 
     // SURFACE PARTIAL/FAILED RUNS: a run that processed zero wallets, or that
@@ -382,9 +382,7 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
     // product; a silently degraded run is indistinguishable from "no activity".
     const degraded = summary.walletsFailed > 0;
     if (degraded) {
-      console.error(
-        `[cron-sync] ALERT: ${summary.walletsFailed} wallet(s) failed this run`,
-      );
+      console.error(`[cron-sync] ALERT: ${summary.walletsFailed} wallet(s) failed this run`);
     }
 
     // MINIMUM VIABLE RPC OBSERVABILITY.
@@ -398,8 +396,7 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
       requests: metricsAfter.totalRequests - metricsBefore.totalRequests,
       retries: metricsAfter.retriesCount - metricsBefore.retriesCount,
       rateLimited: metricsAfter.rateLimitResponses - metricsBefore.rateLimitResponses,
-      queueFullRejections:
-        metricsAfter.queueFullRejections - metricsBefore.queueFullRejections,
+      queueFullRejections: metricsAfter.queueFullRejections - metricsBefore.queueFullRejections,
       queueDepth: metricsAfter.queueDepth,
       activeRequests: metricsAfter.activeRequests,
     };

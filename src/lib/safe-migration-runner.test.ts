@@ -31,8 +31,8 @@ describe("safe-migration-runner unit logic", () => {
     expect(MIGRATION_HISTORY_TABLE_DDL).toContain("REVOKE ALL ON SCHEMA cadelyt_meta FROM PUBLIC");
   });
 
-  it("manifest exports exactly 19 migrations", () => {
-    expect(MIGRATION_MANIFEST.length).toBe(19);
+  it("manifest exports exactly 20 migrations", () => {
+    expect(MIGRATION_MANIFEST.length).toBe(20);
   });
 
   describe("validateTargetAllowList pure unit checks", () => {
@@ -1140,6 +1140,13 @@ describe("safe-migration-runner unit logic", () => {
           tablename: "wallet_activity",
           indexdef:
             "CREATE INDEX wallet_activity_address_time_idx ON public.wallet_activity USING btree (address, block_time DESC NULLS LAST)",
+        },
+        // Migration 0019
+        {
+          indexname: "curated_wallets_display_rank_idx",
+          tablename: "curated_wallets",
+          indexdef:
+            "CREATE INDEX curated_wallets_display_rank_idx ON public.curated_wallets USING btree (display_rank, address) WHERE is_active",
         },
       ];
 

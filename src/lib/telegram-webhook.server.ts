@@ -22,6 +22,7 @@ import {
   type TelegramConfig,
 } from "./telegram.server";
 import { buildTraderExecutionLinks, WSOL_MINT } from "./jupiter-swap.server";
+import { formatTelegramAirdropPoints, type TelegramAirdropActivity } from "./telegram-points";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 const MAX_SNIPE_SOL = 1_000;
@@ -54,6 +55,71 @@ type TelegramCallbackDb = {
     };
   };
 };
+
+type TelegramPointsDb = {
+  from(table: "telegram_links"): {
+    select(columns: "user_id"): {
+      eq(
+        column: "chat_id",
+        value: string,
+      ): {
+        maybeSingle(): Promise<{ data: { user_id?: string } | null; error: unknown }>;
+      };
+    };
+  };
+  from(table: "tracked_wallets" | "wallet_activity"): {
+    select(
+      columns: "id",
+      options: { count: "exact"; head: true },
+    ): {
+      eq(column: "user_id", value: string): PromiseLike<{ count: number | null; error: unknown }>;
+    };
+  };
+};
+
+export async function resolveTelegramAirdropActivity(
+  chatId: string,
+  db: TelegramPointsDb,
+): Promise<
+  | { ok: true; linked: boolean; activity: TelegramAirdropActivity }
+  | { ok: false; error: "points_unavailable" }
+> {
+  try {
+    const linkResult = await db
+      .from("telegram_links")
+      .select("user_id")
+      .eq("chat_id", chatId)
+      .maybeSingle();
+    if (linkResult.error) return { ok: false, error: "points_unavailable" };
+    if (!linkResult.data?.user_id) {
+      return {
+        ok: true,
+        linked: false,
+        activity: { trackedWallets: 0, activityEvents: 0 },
+      };
+    }
+
+    const userId = linkResult.data.user_id;
+    const [wallets, activity] = await Promise.all([
+      db.from("tracked_wallets").select("id", { count: "exact", head: true }).eq("user_id", userId),
+      db.from("wallet_activity").select("id", { count: "exact", head: true }).eq("user_id", userId),
+    ]);
+    if (wallets.error || activity.error) {
+      return { ok: false, error: "points_unavailable" };
+    }
+
+    return {
+      ok: true,
+      linked: true,
+      activity: {
+        trackedWallets: wallets.count ?? 0,
+        activityEvents: activity.count ?? 0,
+      },
+    };
+  } catch {
+    return { ok: false, error: "points_unavailable" };
+  }
+}
 
 export function isActiveTelegramProSubscription(
   subscription: {
@@ -337,7 +403,31 @@ export async function handleTelegramWebhookRequest(
     });
   }
 
-  // 4. Handle Bot Commands (/referral, /help, /start)
+  // 4. Handle Airdrop Season 1 Points
+  if (parsed.kind === "points_command") {
+    if (botToken) {
+      const pointsDb = supabaseAdmin as unknown as TelegramPointsDb;
+      const points = await resolveTelegramAirdropActivity(parsed.chatId, pointsDb);
+      const text = points.ok
+        ? formatTelegramAirdropPoints(points.activity, { isLinked: points.linked })
+        : [
+            "\u26A0\uFE0F <b>Airdrop points are temporarily unavailable.</b>",
+            "",
+            "Please try /points again in a moment.",
+          ].join("\n");
+
+      await sendTelegramMessage(text, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch, {
+        parse_mode: "HTML",
+      });
+    }
+
+    return new Response(JSON.stringify({ ok: true, action: "points_checked" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  // 5. Handle Bot Commands (/referral, /help, /start)
   if (parsed.kind === "command") {
     if (botToken) {
       let text = "";
@@ -368,6 +458,8 @@ export async function handleTelegramWebhookRequest(
           "",
           "<b>Commands:</b>",
           "/link &lt;address&gt; - Bind your Telegram for instant alerts",
+          "/snipe &lt;mint&gt; &lt;amount&gt; - Preview a tier-correct Jupiter swap",
+          "/points - Check Airdrop Season 1 points",
           "/referral - View your referral link & commission earnings",
           "/help - Show this guide",
         ].join("\n");
@@ -384,10 +476,12 @@ export async function handleTelegramWebhookRequest(
     });
   }
 
-  // 4. Handle Account Linking (/start <token>)
+  // 6. Handle Account Linking (/start <token>)
   if (parsed.kind !== "link") {
-    // Return 200 to Telegram so it doesn't continually retry non-linking or ignored chatter
-    return new Response(JSON.stringify({ ok: true, status: parsed.kind, reason: parsed.reason }), {
+    // Return 200 to Telegram so it doesn't continually retry non-linking or ignored chatter.
+    // `points_command` carries no reason; ignored/invalid do.
+    const reason = "reason" in parsed ? parsed.reason : undefined;
+    return new Response(JSON.stringify({ ok: true, status: parsed.kind, reason }), {
       status: 200,
       headers: { "content-type": "application/json" },
     });

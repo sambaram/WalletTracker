@@ -17,6 +17,8 @@ import { TrackedWalletsList, type TrackedWalletItem } from "@/components/dashboa
 import { ActivityIntelligenceView } from "@/components/dashboard/ActivityIntelligenceView";
 import { DashboardSettingsView } from "@/components/dashboard/DashboardSettingsView";
 import { ReferralEarningsView } from "@/components/dashboard/ReferralEarningsView";
+import { SeasonOneBanner } from "@/components/site/SeasonOneBanner";
+import { recordSeasonOnePointEvent } from "@/lib/season-one-points";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
@@ -217,6 +219,10 @@ function Dashboard() {
   async function handleAddWallet(data: { address: string; label: string; tags: string[] }) {
     const res = await add({ data });
     if (res.ok) {
+      recordSeasonOnePointEvent({
+        kind: "wallet_tracked",
+        identifier: data.address,
+      });
       if (typeof window !== "undefined") {
         const local = localStorage.getItem("cadelyt_local_tracked_wallets");
         const existing: TrackedWalletItem[] = local ? JSON.parse(local) : [];
@@ -350,6 +356,8 @@ function Dashboard() {
 
         <main className="flex-1 px-4 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10 max-w-5xl w-full mx-auto">
           <div key={activeTab} className="cadelyt-enter space-y-8">
+          <SeasonOneBanner />
+
           {/* TAB 1: OVERVIEW */}
           {activeTab === "overview" && (
             <DashboardOverview

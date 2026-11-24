@@ -10,6 +10,7 @@ import { useSession } from "@/hooks/use-session";
 import { WalletConnectModal } from "@/components/wallet/WalletConnectModal";
 import { HeroWalletSearch } from "@/components/site/HeroWalletSearch";
 import { LusionExperience } from "@/components/site/LusionExperience";
+import { WhaleRadar } from "@/components/site/WhaleRadar";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -190,6 +191,10 @@ function Home() {
           {/* Quick Wallet Search Bar */}
           <div className="rise mt-16" style={{ animationDelay: "320ms" }}>
             <HeroWalletSearch onStartTracking={() => setWalletModalOpen(true)} />
+          </div>
+
+          <div className="rise mt-14" style={{ animationDelay: "360ms" }}>
+            <WhaleRadar />
           </div>
         </div>
 

@@ -216,4 +216,27 @@ describe("parseTelegramActionUpdate", () => {
       token: TOKEN,
     });
   });
+
+  it("parses /points without accepting extra command arguments", () => {
+    const pointsPayload = {
+      update_id: 104,
+      message: {
+        text: "/points@CADELYTbot",
+        chat: { id: 778899, type: "private" },
+        from: { id: 778899, is_bot: false },
+      },
+    };
+
+    expect(parseTelegramActionUpdate(pointsPayload)).toEqual({
+      kind: "points_command",
+      chatId: "778899",
+    });
+
+    expect(
+      parseTelegramActionUpdate({
+        ...pointsPayload,
+        message: { ...pointsPayload.message, text: "/points season-2" },
+      }).kind,
+    ).toBe("ignored");
+  });
 });

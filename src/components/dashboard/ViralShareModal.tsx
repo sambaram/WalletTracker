@@ -129,7 +129,7 @@ function createShareCard(
   ctx.fillStyle = "#34d399";
   ctx.font = '600 16px "Arial", sans-serif';
   ctx.textAlign = "center";
-  ctx.fillText("WHALE TRACKER", 1377, 96);
+  ctx.fillText("WHALE HUNTER", 1377, 96);
   ctx.textAlign = "left";
 
   ctx.fillStyle = "rgba(255,255,255,0.5)";
@@ -160,10 +160,11 @@ function createShareCard(
   ctx.fillText("JOIN THE SIGNAL", 108, 738);
   ctx.fillStyle = "#ffffff";
   ctx.font = '600 27px "Arial", sans-serif';
-  ctx.fillText(`35% recurring SOL commissions · Code ${referralCode.slice(0, 28)}`, 108, 788);
+  ctx.fillText(`35% recurring SOL commissions · Code ${referralCode.slice(0, 24)}`, 108, 776);
   ctx.fillStyle = "#34d399";
-  ctx.font = '600 19px "Arial", sans-serif';
-  ctx.fillText("cadelyt.com?ref=", 1120, 788);
+  ctx.font = '600 16px "Arial", sans-serif';
+  const referralPath = `cadelyt.com?start=ref_${encodeURIComponent(referralCode)}`;
+  ctx.fillText(referralPath, 108, 812);
 
   return canvas;
 }
@@ -260,7 +261,7 @@ export function ViralShareModal({
               </div>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#34d399]/35 bg-[#34d399]/10 px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-[#34d399]">
                 <Waves className="h-3 w-3" />
-                Whale Tracker
+                Whale Hunter
               </span>
             </div>
 
