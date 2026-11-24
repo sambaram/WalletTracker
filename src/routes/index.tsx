@@ -143,13 +143,13 @@ function Home() {
 
           {/* Canonical Slogan in Monumental Dulcedo Editorial Typography */}
           <h1 className="display rise tracking-[-0.055em] font-normal leading-[0.92]">
-            <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(255,255,255,0.2)]">See Wallets</span> <br className="hidden md:block" />
-            <span className="editorial-serif italic font-light bg-gradient-to-b from-white via-zinc-200 to-zinc-400 bg-clip-text text-transparent drop-shadow-sm">Moving</span>{" "}
-            <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(255,255,255,0.2)]">Solana.</span>
+            <span className="text-white font-bold">See Wallets</span> <br className="hidden md:block" />
+            <span className="editorial-serif italic font-light text-zinc-100">Moving</span>{" "}
+            <span className="text-white font-bold">Solana.</span>
           </h1>
 
           <p
-            className="rise mt-10 max-w-2xl text-lg md:text-xl font-normal leading-relaxed text-zinc-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]"
+            className="rise mt-10 max-w-2xl text-lg md:text-xl font-normal leading-relaxed text-zinc-100"
             style={{ animationDelay: "140ms" }}
           >
             Sub-340ms Telegram alert dispatch, automated MEV noise quarantining, and deep address forensics on Solana. Follow smart money and insider accumulation with zero bot spam.
@@ -342,13 +342,13 @@ function Home() {
       {/* Final Editorial Call to Action */}
       <section className="relative z-10 bg-black/90 backdrop-blur-2xl border-t border-white/[0.08] px-8 py-36 md:py-52 text-center">
         <Reveal>
-          <div className="editorial-eyebrow mb-6">GET STARTED</div>
+          <div className="editorial-eyebrow mb-6 text-zinc-300">GET STARTED</div>
           <h2 className="display tracking-[-0.055em] font-normal">
-            <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(255,255,255,0.2)]">See Wallets</span>{" "}
-            <span className="editorial-serif italic font-light bg-gradient-to-b from-white via-zinc-200 to-zinc-400 bg-clip-text text-transparent drop-shadow-sm">Moving</span>{" "}
-            <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(255,255,255,0.2)]">Solana.</span>
+            <span className="text-white font-bold">See Wallets</span>{" "}
+            <span className="editorial-serif italic font-light text-zinc-100">Moving</span>{" "}
+            <span className="text-white font-bold">Solana.</span>
           </h2>
-          <p className="mx-auto mt-8 max-w-xl text-lg font-normal text-zinc-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
+          <p className="mx-auto mt-8 max-w-xl text-lg font-normal text-zinc-100">
             Connect your wallet to observe and track influential Solana capital rotations today.
           </p>
           <div className="mt-12 flex justify-center">

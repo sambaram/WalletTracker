@@ -143,7 +143,7 @@ export function DashboardSettingsView({
     <div className="space-y-8 max-w-4xl">
       {/* Account Identity */}
       <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-2xl p-6 sm:p-8 shadow-[0_10px_35px_rgba(0,0,0,0.5)]">
-        <h2 className="text-sm font-semibold tracking-tight font-sans bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm mb-1">
+        <h2 className="text-sm font-bold tracking-tight font-sans text-white mb-1">
           Account &amp; Authentication
         </h2>
         <p className="text-xs text-zinc-300 mb-6 leading-relaxed font-normal drop-shadow-sm">

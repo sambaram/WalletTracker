@@ -83,7 +83,7 @@ export function WalletTrackerForm({
             <Wallet className="h-4 w-4 text-white" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold tracking-tight font-sans bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">
+            <h2 className="text-sm font-bold tracking-tight font-sans text-white">
               Track New Solana Wallet
             </h2>
             <p className="text-xs text-zinc-300 mt-0.5 font-normal drop-shadow-sm">

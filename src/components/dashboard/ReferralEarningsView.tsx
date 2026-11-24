@@ -48,16 +48,16 @@ export function ReferralEarningsView({
       <div className="border-b border-white/[0.08] pb-8">
         <div className="flex items-center gap-2 mb-3">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
-          <span className="text-[10px] font-sans uppercase tracking-[0.2em] font-semibold bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">
+          <span className="text-[10px] font-sans uppercase tracking-[0.2em] font-bold text-emerald-400">
             REVENUE SHARING // 35% LIFETIME
           </span>
         </div>
-        <h1 className="text-3xl sm:text-4xl font-normal tracking-tight text-white font-display">
-          <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(255,255,255,0.2)]">Referral &amp;</span>{" "}
-          <span className="editorial-serif italic font-light bg-gradient-to-b from-white via-zinc-200 to-zinc-400 bg-clip-text text-transparent drop-shadow-sm">Revenue</span>{" "}
-          <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(255,255,255,0.2)]">Distribution.</span>
+        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white font-display">
+          <span>Referral &amp;</span>{" "}
+          <span className="editorial-serif italic font-light text-zinc-200">Revenue</span>{" "}
+          <span>Distribution.</span>
         </h1>
-        <p className="text-zinc-300 text-sm mt-3 max-w-2xl leading-relaxed font-normal drop-shadow-sm">
+        <p className="text-zinc-200 text-sm mt-3 max-w-2xl leading-relaxed font-normal">
           Distribute your unique surveillance link to fellow capital allocators and trading communities. Receive 35% of all 1% platform swap fees settled instantly on-chain in SOL.
         </p>
       </div>
@@ -129,11 +129,11 @@ export function ReferralEarningsView({
       <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-2xl p-6 sm:p-8 space-y-8 shadow-[0_10px_35px_rgba(0,0,0,0.5)]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/[0.08] pb-5">
           <div>
-            <h2 className="text-base font-semibold text-white tracking-tight flex items-center gap-2 font-display bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">
+            <h2 className="text-base font-bold text-white tracking-tight flex items-center gap-2 font-display">
               <TrendingUp className="h-4 w-4 text-emerald-400" />
               Volume &amp; Royalty Simulator
             </h2>
-            <p className="text-zinc-300 text-xs mt-1 drop-shadow-sm">
+            <p className="text-zinc-300 text-xs mt-1">
               Estimate monthly passive attribution based on simulated referee trading volume.
             </p>
           </div>
@@ -147,7 +147,7 @@ export function ReferralEarningsView({
           <div className="flex justify-between items-baseline">
             <span className="text-xs text-zinc-300 font-medium">Monthly Referee Trade Volume</span>
             <div className="flex items-baseline gap-1.5">
-              <span className="text-2xl font-light text-white font-sans tabular bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">
+              <span className="text-2xl font-bold text-white font-sans tabular">
                 {simulatedVolume.toLocaleString()}
               </span>
               <span className="text-xs text-zinc-400 font-mono">SOL</span>
@@ -191,7 +191,7 @@ export function ReferralEarningsView({
             <div className="text-emerald-300 text-[11px] font-sans uppercase tracking-wider mb-2 font-medium">
               Your 35% Allocation
             </div>
-            <div className="text-2xl font-normal text-white font-sans tabular bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">
+            <div className="text-2xl font-bold text-white font-sans tabular">
               +{referrerRewardSol.toFixed(2)} SOL
             </div>
             <div className="text-emerald-200/90 text-xs font-mono mt-1">

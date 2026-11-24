@@ -53,7 +53,7 @@ export function TrackedWalletsList({
       {/* Header with Command Search */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 sm:px-6 py-4">
         <div>
-          <h2 className="text-sm font-semibold tracking-tight font-sans bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">Watchlist</h2>
+          <h2 className="text-sm font-bold tracking-tight font-sans text-white">Watchlist</h2>
           <p className="text-xs text-zinc-300 mt-0.5 tabular-nums drop-shadow-sm">
             {wallets.length} monitored wallet{wallets.length === 1 ? "" : "s"} on Solana Mainnet
           </p>

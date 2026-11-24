@@ -39,15 +39,15 @@ export function DashboardOverview({
       {/* Calm Editorial Hero */}
       <div className="border-b border-white/[0.08] pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <span className="text-[10px] font-sans uppercase tracking-[0.2em] font-semibold bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">
+          <span className="text-[10px] font-sans uppercase tracking-[0.2em] font-bold text-emerald-400">
             CADELYT TERMINAL // SURVEILLANCE
           </span>
-          <h1 className="text-2xl sm:text-3xl font-normal tracking-tight text-white mt-2 font-display">
-            <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(255,255,255,0.2)]">On-Chain</span>{" "}
-            <span className="editorial-serif italic font-light bg-gradient-to-b from-white via-zinc-200 to-zinc-400 bg-clip-text text-transparent drop-shadow-sm">Intelligence</span>{" "}
-            <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(255,255,255,0.2)]">&amp; Telemetry.</span>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white mt-2 font-display">
+            <span>On-Chain</span>{" "}
+            <span className="editorial-serif italic font-light text-zinc-200">Intelligence</span>{" "}
+            <span>&amp; Telemetry.</span>
           </h1>
-          <p className="text-zinc-300 text-xs sm:text-sm mt-2 max-w-lg font-normal leading-relaxed drop-shadow-sm">
+          <p className="text-zinc-200 text-xs sm:text-sm mt-2 max-w-lg font-normal leading-relaxed">
             Real-time Solana ledger inspection, sub-340ms Telegram alert pipeline, and automated MEV noise quarantine.
           </p>
         </div>
@@ -79,7 +79,7 @@ export function DashboardOverview({
           <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
             Monitored Targets
           </div>
-          <div className="text-2xl font-normal font-sans mt-2 tabular bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">
+          <div className="text-2xl font-bold font-sans mt-2 tabular text-white">
             {wallets.length} <span className="text-xs text-zinc-400 font-light">/ {effectiveLimit}</span>
           </div>
           <div className="text-[11px] text-zinc-400 font-sans mt-1">
@@ -91,7 +91,7 @@ export function DashboardOverview({
           <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
             Telemetry Feed
           </div>
-          <div className="text-2xl font-normal font-sans mt-2 flex items-center gap-2 bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">
+          <div className="text-2xl font-bold font-sans mt-2 flex items-center gap-2 text-white">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
             <span>Active</span>
           </div>
@@ -104,7 +104,7 @@ export function DashboardOverview({
           <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
             Dispatch Latency
           </div>
-          <div className="text-2xl font-normal font-sans mt-2 tabular bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">
+          <div className="text-2xl font-bold font-sans mt-2 tabular text-white">
             &lt; 340<span className="text-xs text-zinc-400 font-sans">ms</span>
           </div>
           <div className="text-[11px] text-zinc-400 font-sans mt-1">
@@ -116,7 +116,7 @@ export function DashboardOverview({
           <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
             License Tier
           </div>
-          <div className="text-2xl font-normal font-sans mt-2 bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">
+          <div className="text-2xl font-bold font-sans mt-2 text-white">
             {isPro ? "Pro Pilot" : "Free"}
           </div>
           <div className="text-[11px] text-zinc-400 font-sans mt-1">
@@ -129,7 +129,7 @@ export function DashboardOverview({
       <div className="space-y-4">
         <div className="flex items-center justify-between pb-2">
           <div>
-            <h2 className="text-base font-semibold font-sans bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">
+            <h2 className="text-base font-bold font-sans text-white">
               Watchlist Targets
             </h2>
             <p className="text-xs text-zinc-300 mt-0.5 drop-shadow-sm">

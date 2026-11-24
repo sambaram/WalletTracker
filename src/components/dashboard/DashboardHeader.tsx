@@ -48,7 +48,7 @@ export function DashboardHeader({
           <Menu className="h-4 w-4" />
         </Button>
 
-        <h1 className="text-sm font-semibold tracking-tight font-sans bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">
+        <h1 className="text-sm font-bold tracking-tight font-sans text-white">
           {tabTitles[activeTab]}
         </h1>
       </div>

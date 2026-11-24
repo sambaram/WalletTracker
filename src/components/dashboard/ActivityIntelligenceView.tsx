@@ -31,9 +31,9 @@ export function ActivityIntelligenceView({
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-3">
-                <h2 className="text-base sm:text-xl font-normal tracking-tight text-white font-display">
-                  <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">Activity Intelligence &amp;</span>{" "}
-                  <span className="editorial-serif italic font-light bg-gradient-to-b from-white via-zinc-200 to-zinc-400 bg-clip-text text-transparent drop-shadow-sm">Forensics Engine</span>
+                <h2 className="text-base sm:text-xl font-bold tracking-tight text-white font-display">
+                  <span>Activity Intelligence &amp;</span>{" "}
+                  <span className="editorial-serif italic font-light text-zinc-200">Forensics Engine</span>
                 </h2>
                 <Badge className="rounded-full border border-white/[0.14] bg-white/[0.04] text-zinc-200 font-sans text-[10px] tracking-wide px-3 py-1 backdrop-blur-md">
                   Real-time Enriched

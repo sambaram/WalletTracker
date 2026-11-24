@@ -17,7 +17,7 @@ export function Wordmark({ className }: { className?: string }) {
     <Link
       to="/"
       className={cn(
-        "text-[17px] font-bold tracking-[0.24em] font-sans bg-gradient-to-b from-white via-white/95 to-white/60 bg-clip-text text-transparent drop-shadow-[0_2px_10px_rgba(255,255,255,0.2)] transition-opacity hover:opacity-85",
+        "text-[17px] font-bold tracking-[0.24em] font-sans text-white transition-opacity hover:opacity-85",
         className,
       )}
     >

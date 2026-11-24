@@ -126,7 +126,7 @@ export function DashboardSidebar({
       {/* Brand Header */}
       <div className="h-16 px-6 flex items-center justify-between border-b border-white/[0.08]">
         <Link to="/" className="flex items-center gap-2 group focus:outline-none">
-          <span className="text-sm font-bold tracking-[0.2em] font-sans inline-block bg-gradient-to-b from-white via-white/95 to-white/55 bg-clip-text text-transparent drop-shadow-[0_2px_12px_rgba(255,255,255,0.25)]">
+          <span className="text-sm font-bold tracking-[0.2em] font-sans inline-block text-white">
             CADELYT
           </span>
         </Link>
