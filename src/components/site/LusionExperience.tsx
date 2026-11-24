@@ -38,6 +38,7 @@ const GLOBE_FRAGMENT_SHADER = /* glsl */ `
     vec3 V = normalize(vViewPosition);
 
     float NdotV = max(dot(N, V), 0.0);
+    // Smooth, deep Fresnel rim halo
     float fresnel = pow(1.0 - NdotV, 2.8);
 
     // Dual rim colors: Emerald on right, Violet on left
@@ -50,71 +51,7 @@ const GLOBE_FRAGMENT_SHADER = /* glsl */ `
 `;
 
 // -----------------------------------------------------------------------------
-// 2. Shaders: Dynamic Camera-Facing 3D Scroll Ribbon ("The Energy Conduit")
-// -----------------------------------------------------------------------------
-
-const RIBBON_VERTEX_SHADER = /* glsl */ `
-  precision highp float;
-
-  varying vec2 vUv;
-  varying vec3 vWorldPosition;
-
-  void main() {
-    vUv = uv;
-    vec4 worldPos = modelMatrix * vec4(position, 1.0);
-    vWorldPosition = worldPos.xyz;
-    gl_Position = projectionMatrix * viewMatrix * worldPos;
-  }
-`;
-
-const RIBBON_FRAGMENT_SHADER = /* glsl */ `
-  precision highp float;
-
-  uniform float uTime;
-  uniform float uDrawProgress; // 0.0 to 1.0 tied to Lenis / GSAP scroll
-  uniform float uTailLength;   // Trail fade distance behind the leading head
-  uniform vec3 uColorHead;     // #00FFA3 (Solana Emerald)
-  uniform vec3 uColorMid;      // #00E5FF (Electric Cyan)
-  uniform vec3 uColorTail;     // #9945FF (Solana Violet)
-
-  varying vec2 vUv;
-  varying vec3 vWorldPosition;
-
-  void main() {
-    float t = vUv.x;
-
-    // Discard any segment ahead of the current scroll draw progress
-    if (t > uDrawProgress) {
-      discard;
-    }
-
-    float distFromHead = uDrawProgress - t;
-    // Intense energy bloom at the leading drawing tip
-    float headGlow = exp(-distFromHead * 35.0);
-    // Soft tail fade
-    float trailAlpha = smoothstep(uTailLength, 0.0, distFromHead);
-
-    // Solana color gradient mapping along the ribbon
-    vec3 col = mix(uColorTail, uColorMid, smoothstep(0.0, 0.45, t));
-    col = mix(col, uColorHead, smoothstep(0.45, 1.0, t));
-
-    // Kinetic traveling energy wave
-    float wave = sin(t * 75.0 - uTime * 6.5) * 0.5 + 0.5;
-    col *= (1.0 + wave * 0.75);
-
-    // Super-luminous head pulse
-    col += vec3(headGlow * 3.8);
-
-    // Edge falloff along ribbon width
-    float edge = smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.78, vUv.y);
-    float alpha = clamp((trailAlpha * 0.88 + headGlow * 1.8) * edge, 0.0, 1.0);
-
-    gl_FragColor = vec4(col, alpha);
-  }
-`;
-
-// -----------------------------------------------------------------------------
-// Component: LusionExperience
+// Component: LusionExperience (3D Solana Data Globe & Network Topology)
 // -----------------------------------------------------------------------------
 
 export function LusionExperience() {
@@ -338,131 +275,31 @@ export function LusionExperience() {
     ring2.rotation.y = THREE.MathUtils.degToRad(50);
     ringGroup.add(ring2);
 
-    // -------------------------------------------------------------------------
-    // 3. Lusion-Style 3D Scroll-Guided Spline Ribbon ("The Energy Conduit")
-    // -------------------------------------------------------------------------
-    // The continuous 3D guiding curve that threads through the page sections
-    const scrollSpline = new THREE.CatmullRomCurve3(
-      [
-        new THREE.Vector3(1.65, 0.4, 0.2),    // 0.00: Hero (Orbiting around the Data Globe)
-        new THREE.Vector3(0.6, 0.1, 0.8),     // 0.15: Transitioning away from Hero
-        new THREE.Vector3(-1.4, -0.2, 0.6),   // 0.32: Capabilities section swoop
-        new THREE.Vector3(-0.6, -0.6, 1.2),   // 0.48: Weaving through Architecture Ingestion
-        new THREE.Vector3(1.2, -0.3, 0.8),    // 0.65: Curving past MEV Quarantine & Forensics
-        new THREE.Vector3(-0.4, -1.0, 0.4),   // 0.82: Orbiting below Membership & Pricing
-        new THREE.Vector3(0.0, -1.5, 0.0),    // 1.00: Converging into Terminal CTA Singularity
-      ],
-      false,
-      "catmullrom",
-      0.45
-    );
-
-    // Build the camera-facing dynamic ribbon strip
-    const ribbonSegments = 240;
-    const ribbonPoints = scrollSpline.getPoints(ribbonSegments);
-    const ribbonPositions = new Float32Array((ribbonSegments + 1) * 2 * 3);
-    const ribbonUvs = new Float32Array((ribbonSegments + 1) * 2 * 2);
-    const ribbonIndices: number[] = [];
-
-    const baseRibbonWidth = 0.14;
-
-    for (let i = 0; i <= ribbonSegments; i++) {
-      const t = i / ribbonSegments;
-      const pt = ribbonPoints[i]!;
-      const tangent = scrollSpline.getTangent(t).normalize();
-
-      // Perpendicular vector for screen-space wing
-      const up = new THREE.Vector3(0, 1, 0);
-      const normal = new THREE.Vector3().crossVectors(tangent, up).normalize();
-
-      // Smooth taper: thinner at ends, elegant fullness along body
-      const width = baseRibbonWidth * Math.pow(Math.sin(Math.PI * t), 0.35);
-
-      const pLeft = pt.clone().sub(normal.clone().multiplyScalar(width * 0.5));
-      const pRight = pt.clone().add(normal.clone().multiplyScalar(width * 0.5));
-
-      const vIdx = i * 2;
-      ribbonPositions[vIdx * 3 + 0] = pLeft.x;
-      ribbonPositions[vIdx * 3 + 1] = pLeft.y;
-      ribbonPositions[vIdx * 3 + 2] = pLeft.z;
-
-      ribbonPositions[(vIdx + 1) * 3 + 0] = pRight.x;
-      ribbonPositions[(vIdx + 1) * 3 + 1] = pRight.y;
-      ribbonPositions[(vIdx + 1) * 3 + 2] = pRight.z;
-
-      ribbonUvs[vIdx * 2 + 0] = t;
-      ribbonUvs[vIdx * 2 + 1] = 0.0;
-
-      ribbonUvs[(vIdx + 1) * 2 + 0] = t;
-      ribbonUvs[(vIdx + 1) * 2 + 1] = 1.0;
-
-      if (i < ribbonSegments) {
-        const a = vIdx;
-        const b = vIdx + 1;
-        const c = vIdx + 2;
-        const d = vIdx + 3;
-        ribbonIndices.push(a, b, c);
-        ribbonIndices.push(b, d, c);
-      }
+    // Ambient Mempool Telemetry Dust (160 micro-satellites with true 3D world sizing)
+    const dustCount = 160;
+    const dustPositions = new Float32Array(dustCount * 3);
+    for (let d = 0; d < dustCount; d++) {
+      const r = GLOBE_RADIUS * 1.1 + Math.random() * 0.7;
+      const th = Math.random() * Math.PI * 2;
+      const ph = Math.acos(Math.random() * 2 - 1);
+      dustPositions[d * 3 + 0] = r * Math.sin(ph) * Math.cos(th);
+      dustPositions[d * 3 + 1] = r * Math.sin(ph) * Math.sin(th);
+      dustPositions[d * 3 + 2] = r * Math.cos(ph);
     }
-
-    const ribbonGeometry = new THREE.BufferGeometry();
-    ribbonGeometry.setAttribute("position", new THREE.BufferAttribute(ribbonPositions, 3));
-    ribbonGeometry.setAttribute("uv", new THREE.BufferAttribute(ribbonUvs, 2));
-    ribbonGeometry.setIndex(ribbonIndices);
-    ribbonGeometry.computeVertexNormals();
-
-    const ribbonUniforms = {
-      uTime: { value: 0 },
-      uDrawProgress: { value: 0.16 }, // Initial hero visible length
-      uTailLength: { value: 0.38 },
-      uColorHead: { value: new THREE.Color("#00FFA3") },
-      uColorMid: { value: new THREE.Color("#00E5FF") },
-      uColorTail: { value: new THREE.Color("#9945FF") },
-    };
-
-    const ribbonMaterial = new THREE.ShaderMaterial({
-      vertexShader: RIBBON_VERTEX_SHADER,
-      fragmentShader: RIBBON_FRAGMENT_SHADER,
-      uniforms: ribbonUniforms,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    });
-
-    const ribbonMesh = new THREE.Mesh(ribbonGeometry, ribbonMaterial);
-    sceneRoot.add(ribbonMesh);
-
-    // -------------------------------------------------------------------------
-    // 4. Trailing Sparks Particle Emitter at Ribbon Head
-    // -------------------------------------------------------------------------
-    const sparkCount = 90;
-    const sparkPositions = new Float32Array(sparkCount * 3);
-    const sparkVelocities = new Float32Array(sparkCount * 3);
-    const sparkLifes = new Float32Array(sparkCount);
-
-    for (let s = 0; s < sparkCount; s++) {
-      sparkLifes[s] = Math.random();
-    }
-
-    const sparkGeometry = new THREE.BufferGeometry();
-    sparkGeometry.setAttribute("position", new THREE.BufferAttribute(sparkPositions, 3));
-    const sparkMaterial = new THREE.PointsMaterial({
-      size: 0.045,
+    const dustGeometry = new THREE.BufferGeometry();
+    dustGeometry.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
+    const dustMaterial = new THREE.PointsMaterial({
+      size: 0.035,
       sizeAttenuation: true,
       color: 0x00FFA3,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.45,
       blending: THREE.AdditiveBlending,
-      depthWrite: false,
     });
-    const sparkPoints = new THREE.Points(sparkGeometry, sparkMaterial);
-    sceneRoot.add(sparkPoints);
+    const dustPoints = new THREE.Points(dustGeometry, dustMaterial);
+    globeGroup.add(dustPoints);
 
-    // -------------------------------------------------------------------------
-    // 5. Smooth Camera & Mouse Tracking Rig
-    // -------------------------------------------------------------------------
+    // Smooth Mouse Tracking Rig
     const targetMouse = { x: 0, y: 0 };
     const currentMouse = { x: 0, y: 0 };
 
@@ -472,27 +309,10 @@ export function LusionExperience() {
     }
     window.addEventListener("mousemove", onMouseMove, { passive: true });
 
-    // Track scroll progress for ribbon draw and scene transformation
-    const scrollState = {
-      progress: 0.0,
-      targetProgress: 0.0,
-    };
-
     // -------------------------------------------------------------------------
-    // 6. GSAP ScrollTrigger Choreography (Lusion-Style Fluid Transitions)
+    // 3. GSAP ScrollTrigger Choreography (Smooth Scene Transitions Across Sections)
     // -------------------------------------------------------------------------
     const ctx = gsap.context(() => {
-      // Timeline scrubbed directly to whole page scroll
-      ScrollTrigger.create({
-        trigger: "body",
-        start: "top top",
-        end: "bottom bottom",
-        scrub: 1.2, // Physical inertia lag
-        onUpdate: (self) => {
-          scrollState.targetProgress = self.progress;
-        },
-      });
-
       const tl = gsap.timeline({
         scrollTrigger: {
           trigger: "body",
@@ -502,7 +322,7 @@ export function LusionExperience() {
         },
       });
 
-      // Chapter 1: Hero -> Capabilities (Globe shifts to left, scale adjusts)
+      // Chapter 1: Hero -> Capabilities (Globe shifts smoothly to left, scale adjusts)
       tl.to(
         globeGroup.position,
         {
@@ -579,7 +399,7 @@ export function LusionExperience() {
     });
 
     // -------------------------------------------------------------------------
-    // 7. Render Loop (60-120 FPS Clock with Visibility Pausing)
+    // 4. Render Loop (60-120 FPS Clock with Visibility Pausing)
     // -------------------------------------------------------------------------
     const clock = new THREE.Clock();
     let animId = 0;
@@ -601,48 +421,15 @@ export function LusionExperience() {
       }
       animId = requestAnimationFrame(animate);
       const elapsedTime = clock.getElapsedTime();
-      const delta = clock.getDelta();
 
       // Mouse inertia physics
       currentMouse.x += (targetMouse.x - currentMouse.x) * 0.05;
       currentMouse.y += (targetMouse.y - currentMouse.y) * 0.05;
 
-      // Smooth scroll progress interpolation (prevents any scroll jitter)
-      scrollState.progress += (scrollState.targetProgress - scrollState.progress) * 0.08;
-      const effectiveProgress = Math.max(0.12, Math.min(1.0, scrollState.progress));
-
-      // 1. Update Ribbon Uniforms
-      ribbonUniforms.uTime.value = elapsedTime;
-      ribbonUniforms.uDrawProgress.value = effectiveProgress;
-
-      // 2. Trailing Spark Particles at Ribbon Head
-      const headT = Math.min(Math.max(effectiveProgress, 0.01), 0.99);
-      const headPos = scrollSpline.getPointAt(headT);
-      const headTangent = scrollSpline.getTangentAt(headT);
-
-      for (let s = 0; s < sparkCount; s++) {
-        sparkLifes[s]! -= (delta || 0.016) * 1.6;
-        if (sparkLifes[s]! <= 0) {
-          sparkLifes[s] = 1.0;
-          sparkPositions[s * 3 + 0] = headPos.x + (Math.random() - 0.5) * 0.08;
-          sparkPositions[s * 3 + 1] = headPos.y + (Math.random() - 0.5) * 0.08;
-          sparkPositions[s * 3 + 2] = headPos.z + (Math.random() - 0.5) * 0.08;
-
-          sparkVelocities[s * 3 + 0] = (Math.random() - 0.5) * 0.45 - headTangent.x * 0.25;
-          sparkVelocities[s * 3 + 1] = (Math.random() - 0.5) * 0.45 - headTangent.y * 0.25;
-          sparkVelocities[s * 3 + 2] = (Math.random() - 0.5) * 0.45 - headTangent.z * 0.25;
-        } else {
-          sparkPositions[s * 3 + 0] = (sparkPositions[s * 3 + 0] ?? 0) + (sparkVelocities[s * 3 + 0] ?? 0) * 0.016;
-          sparkPositions[s * 3 + 1] = (sparkPositions[s * 3 + 1] ?? 0) + (sparkVelocities[s * 3 + 1] ?? 0) * 0.016;
-          sparkPositions[s * 3 + 2] = (sparkPositions[s * 3 + 2] ?? 0) + (sparkVelocities[s * 3 + 2] ?? 0) * 0.016;
-        }
-      }
-      sparkGeometry.attributes["position"]!.needsUpdate = true;
-
-      // 3. Continuous Globe Axial Rotation
+      // 1. Continuous Globe Axial Rotation
       globeGroup.rotation.y = elapsedTime * 0.12 + currentMouse.x * 0.35;
 
-      // 4. Node Pulsing
+      // 2. Node Pulsing
       for (let i = 0; i < nodeCount; i++) {
         const pulse = 0.8 + 0.35 * Math.sin(elapsedTime * 3.2 + nodePhases[i]!);
         dummy.position.copy(nodeVectors[i]!);
@@ -652,7 +439,7 @@ export function LusionExperience() {
       }
       nodeMesh.instanceMatrix.needsUpdate = true;
 
-      // 5. Traveling Photons along Arcs
+      // 3. Traveling Photons along Arcs
       for (let p = 0; p < photonCount; p++) {
         const progress = (elapsedTime * 0.32 + arcPhases[p]!) % 1.0;
         const pt = arcCurves[p]!.getPoint(progress);
@@ -663,11 +450,14 @@ export function LusionExperience() {
       }
       photonMesh.instanceMatrix.needsUpdate = true;
 
-      // 6. Orbital Ring Rotations
+      // 4. Orbital Ring Rotations
       ring1.rotation.y = elapsedTime * 0.18;
       ring2.rotation.z = -elapsedTime * 0.14;
 
-      // 7. Subtle camera float with mouse
+      // 5. Ambient dust rotation
+      dustPoints.rotation.y = -elapsedTime * 0.06;
+
+      // 6. Subtle camera float with mouse
       camera.position.x = currentMouse.x * 0.15;
       camera.position.y = currentMouse.y * 0.15;
       camera.lookAt(0, 0, 0);
@@ -677,7 +467,7 @@ export function LusionExperience() {
     animate();
 
     // -------------------------------------------------------------------------
-    // 8. Responsive Viewport Resize Handler
+    // 5. Responsive Viewport Resize Handler
     // -------------------------------------------------------------------------
     function onResize() {
       if (!container) return;
@@ -690,14 +480,12 @@ export function LusionExperience() {
       renderer.setSize(width, height);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
 
-      if (scrollState.progress < 0.2) {
-        globeGroup.position.x = width > 768 ? 1.65 : 0;
-      }
+      globeGroup.position.x = width > 768 ? 1.65 : 0;
     }
     window.addEventListener("resize", onResize);
 
     // -------------------------------------------------------------------------
-    // 9. Cleanup & Memory Disposal
+    // 6. Cleanup & Memory Disposal
     // -------------------------------------------------------------------------
     return () => {
       cancelAnimationFrame(animId);
@@ -720,10 +508,8 @@ export function LusionExperience() {
       ring1Material.dispose();
       ring2Geometry.dispose();
       ring2Material.dispose();
-      ribbonGeometry.dispose();
-      ribbonMaterial.dispose();
-      sparkGeometry.dispose();
-      sparkMaterial.dispose();
+      dustGeometry.dispose();
+      dustMaterial.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode) {
         renderer.domElement.parentNode.removeChild(renderer.domElement);
