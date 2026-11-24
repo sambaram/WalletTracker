@@ -63,6 +63,7 @@ describe("Global Black & White Theme Contract", () => {
       "ProductPreview.tsx",
       "SiteHeader.tsx",
       "WalletActivityPanel.tsx",
+      "CookieConsentBanner.tsx",
       "index.tsx",
       "dashboard.tsx",
     ]);

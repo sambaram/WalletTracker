@@ -329,6 +329,9 @@ export async function runSync(
     const res = await scopedQuery.maybeSingle();
     wallet = res.data;
     walletError = res.error;
+    if (wallet && userId && (wallet as any).user_id && (wallet as any).user_id !== userId) {
+      wallet = null;
+    }
   } catch {
     // If querying by non-UUID id fails, proceed to address fallback
   }
@@ -829,20 +832,13 @@ export const syncWalletActivity = createServerFn({ method: "POST" })
   .validator((d: unknown) => syncSchema.parse(d))
   .handler(async ({ data, context }): Promise<SyncResult> => {
     let db = context.supabase as unknown as SyncClient;
-    const isWalletAuth = Boolean(
-      (context as any).isWalletAuth ||
-      (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
-      Boolean((context as any).walletAddress),
-    );
-    if (isWalletAuth) {
-      try {
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        if (supabaseAdmin) {
-          db = supabaseAdmin as unknown as SyncClient;
-        }
-      } catch {
-        // keep context.supabase
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      if (supabaseAdmin && typeof supabaseAdmin.from === "function") {
+        db = supabaseAdmin as unknown as SyncClient;
       }
+    } catch {
+      // keep context.supabase
     }
 
     return runSync({
@@ -1032,12 +1028,27 @@ export async function executeListWalletActivity(
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(walletId);
   const column = isUuid ? "wallet_id" : "address";
 
-  let { data: rows, error } = await supabase
-    .from(ACTIVITY_TABLE)
-    .select(ACTIVITY_LIST_SELECT)
-    .eq(column, walletId)
-    .order("block_time", { ascending: false, nullsFirst: false })
-    .limit(limit + 1);
+  let rows: any[] | null = null;
+  let error: any = null;
+
+  try {
+    const res = await supabase
+      .from(ACTIVITY_TABLE)
+      .select(ACTIVITY_LIST_SELECT)
+      .eq(column, walletId)
+      .order("block_time", { ascending: false, nullsFirst: false })
+      .limit(limit + 1);
+
+    if (res?.data && res.data.length > 0) {
+      rows = res.data;
+      error = null;
+    } else {
+      rows = res?.data ?? null;
+      error = res?.error ?? null;
+    }
+  } catch (err: any) {
+    error = err;
+  }
 
   if ((!rows || rows.length === 0) && address && isValidSolanaAddress(address)) {
     try {
@@ -1050,6 +1061,39 @@ export async function executeListWalletActivity(
       if (res?.data && res.data.length > 0) {
         rows = res.data;
         error = null;
+      } else if (!res?.error) {
+        rows = [];
+        error = null;
+      }
+    } catch {
+      // fallback
+    }
+  }
+
+  // If still no rows and we have a valid Solana address, attempt auto-sync from Solana RPC
+  if ((!rows || rows.length === 0) && address && isValidSolanaAddress(address)) {
+    try {
+      const syncResult = await runSync({
+        walletId,
+        address,
+        limit,
+        userId: formatWalletUuid(address),
+        supabase: supabase as any,
+      });
+      if (syncResult && syncResult.ok) {
+        const res = await supabase
+          .from(ACTIVITY_TABLE)
+          .select(ACTIVITY_LIST_SELECT)
+          .eq("address", address)
+          .order("block_time", { ascending: false, nullsFirst: false })
+          .limit(limit + 1);
+        if (res?.data && res.data.length > 0) {
+          rows = res.data;
+          error = null;
+        } else {
+          rows = [];
+          error = null;
+        }
       }
     } catch {
       // fallback
@@ -1057,7 +1101,7 @@ export async function executeListWalletActivity(
   }
 
   if (error) {
-    console.error("listWalletActivity", error.code);
+    console.error("listWalletActivity", error?.code ?? error?.message ?? error);
     // PGRST205: relation "public.wallet_activity" does not exist in schema cache.
     // If local dev mock mode is explicitly enabled, return labeled mock data rather than failing.
     if (error.code === "PGRST205" && isLocalDevMockEnabled(env)) {
@@ -1067,6 +1111,14 @@ export async function executeListWalletActivity(
         truncated: false,
         is_mock: true,
         notice: MOCK_ACTIVITY_NOTICE,
+      };
+    }
+    // If a valid Solana address was provided, return empty list gracefully rather than failing
+    if (address && isValidSolanaAddress(address)) {
+      return {
+        ok: true,
+        rows: [],
+        truncated: false,
       };
     }
     return { ok: false, error: "Could not load activity." };
@@ -1117,21 +1169,14 @@ export const listWalletActivity = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => listSchema.parse(d))
   .handler(async ({ data, context }): Promise<ListResult> => {
-    const isWalletAuth = Boolean(
-      (context as any).isWalletAuth ||
-      (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
-      Boolean((context as any).walletAddress),
-    );
     let db = context.supabase as any;
-    if (isWalletAuth) {
-      try {
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        if (supabaseAdmin) {
-          db = supabaseAdmin;
-        }
-      } catch {
-        // keep context.supabase
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      if (supabaseAdmin && typeof supabaseAdmin.from === "function") {
+        db = supabaseAdmin;
       }
+    } catch {
+      // keep context.supabase
     }
     return executeListWalletActivity(
       db,

@@ -157,6 +157,7 @@ export function WalletActivityPanel({
       await sync({ data: { walletId, address } });
     } catch {}
     await qc.invalidateQueries({ queryKey: ["activity", walletId] });
+    await qc.invalidateQueries({ queryKey: ["activity", walletId, address] });
   }, [qc, walletId, address, sync]);
 
   const { status: liveStatus } = useLiveActivity({
@@ -221,6 +222,7 @@ export function WalletActivityPanel({
         toast.success(`Activity refreshed. ${res.inserted} new transaction(s).`);
       }
       await qc.invalidateQueries({ queryKey: ["activity", walletId] });
+    await qc.invalidateQueries({ queryKey: ["activity", walletId, address] });
       await qc.invalidateQueries({ queryKey: ["wallets"] });
     } catch {
       const message = "Refresh failed. Please try again.";
@@ -436,9 +438,21 @@ export function WalletActivityPanel({
             size="sm"
             variant="outline"
             className="press mt-3 border-zinc-800 bg-zinc-900 text-xs"
-            onClick={() => activity.refetch()}
+            disabled={syncing}
+            onClick={async () => {
+              setSyncing(true);
+              try {
+                await sync({ data: { walletId, address } });
+              } catch {}
+              finally {
+                setSyncing(false);
+                await qc.invalidateQueries({ queryKey: ["activity", walletId] });
+                await qc.invalidateQueries({ queryKey: ["activity", walletId, address] });
+                activity.refetch();
+              }
+            }}
           >
-            Try again
+            {syncing ? "Syncing Solana…" : "Try again"}
           </Button>
         </div>
       ) : allRows.length === 0 ? (

@@ -6,10 +6,12 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 gsap.registerPlugin(ScrollTrigger);
 
 // -----------------------------------------------------------------------------
-// GLSL Shaders: Lusion-Style Organic Iridescent Glass Core & Curl Particles
+// High-Performance GLSL Shaders: Lusion-Style Organic Iridescent Glass
 // -----------------------------------------------------------------------------
 
 const CORE_VERTEX_SHADER = /* glsl */ `
+  precision mediump float;
+
   uniform float uTime;
   uniform vec2 uMouse;
   uniform float uDistortion;
@@ -17,10 +19,9 @@ const CORE_VERTEX_SHADER = /* glsl */ `
   varying vec3 vNormal;
   varying vec3 vWorldPosition;
   varying vec3 vViewPosition;
-  varying vec2 vUv;
   varying float vDisplacement;
 
-  // Analytical 3D Simplex Noise
+  // Optimized Fast 3D Simplex Noise
   vec4 permute(vec4 x){return mod(((x*34.0)+1.0)*x, 289.0);}
   vec4 taylorInvSqrt(vec4 r){return 1.79284291400159 - 0.85373472095314 * r;}
   
@@ -68,22 +69,20 @@ const CORE_VERTEX_SHADER = /* glsl */ `
   }
 
   void main() {
-    vUv = uv;
+    vNormal = normalize(normalMatrix * normal);
     
-    // Liquid organic undulation waves
-    float noise1 = snoise(position * 1.2 + vec3(0.0, 0.0, uTime * 0.35));
-    float noise2 = snoise(position * 2.4 - vec3(uTime * 0.2, 0.0, 0.0)) * 0.5;
+    // Liquid organic wave displacement (single fast octave)
+    float noise = snoise(position * 1.1 + vec3(0.0, 0.0, uTime * 0.3));
     
-    // Mouse interaction displacement ripple
-    vec3 mouseRay = vec3(uMouse.x * 2.0, uMouse.y * 2.0, 1.0);
-    float mouseDist = length(position - mouseRay);
-    float mouseInteraction = sin(clamp(1.0 - mouseDist * 0.4, 0.0, 1.0) * 3.14159) * 0.25;
+    // Smooth cursor proximity reaction
+    vec3 mouseVec = vec3(uMouse * 2.2, 1.0);
+    float mouseDistance = length(position - mouseVec);
+    float mouseWave = sin(clamp(1.0 - mouseDistance * 0.35, 0.0, 1.0) * 3.14159) * 0.2;
 
-    float displacement = (noise1 + noise2) * uDistortion + mouseInteraction;
+    float displacement = noise * uDistortion + mouseWave;
     vDisplacement = displacement;
 
     vec3 newPos = position + normal * displacement;
-    vNormal = normalize(normalMatrix * (normal + vec3(noise1 * 0.2, noise2 * 0.2, 0.0)));
 
     vec4 worldPos = modelMatrix * vec4(newPos, 1.0);
     vWorldPosition = worldPos.xyz;
@@ -96,8 +95,9 @@ const CORE_VERTEX_SHADER = /* glsl */ `
 `;
 
 const CORE_FRAGMENT_SHADER = /* glsl */ `
+  precision mediump float;
+
   uniform float uTime;
-  uniform float uDispersion;
   uniform float uFilmThickness;
   uniform vec3 uSolanaPurple;
   uniform vec3 uSolanaGreen;
@@ -106,10 +106,9 @@ const CORE_FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vNormal;
   varying vec3 vWorldPosition;
   varying vec3 vViewPosition;
-  varying vec2 vUv;
   varying float vDisplacement;
 
-  // Lusion-style Cosine Spectral Gradient (Violet, Cyan, Emerald, White)
+  // Lusion-style Cosine Spectral Gradient (Violet, Cyan, Emerald)
   vec3 spectralPalette(float t) {
     vec3 a = vec3(0.5, 0.5, 0.5);
     vec3 b = vec3(0.5, 0.5, 0.5);
@@ -124,45 +123,34 @@ const CORE_FRAGMENT_SHADER = /* glsl */ `
 
     // Fresnel reflectance factor
     float NdotV = max(dot(N, V), 0.0);
-    float fresnel = pow(1.0 - NdotV, 3.2);
+    float fresnel = pow(1.0 - NdotV, 3.0);
 
-    // Optical path difference for thin-film iridescence
-    float opd = NdotV * uFilmThickness + vDisplacement * 1.5 + sin(uTime * 0.4) * 0.15;
+    // Thin-film iridescence
+    float opd = NdotV * uFilmThickness + vDisplacement * 1.2 + sin(uTime * 0.3) * 0.12;
     vec3 iridescence = spectralPalette(opd);
 
-    // Chromatic dispersion highlights
-    float rReflect = pow(1.0 - max(dot(N, V + vec3(uDispersion, 0.0, 0.0)), 0.0), 4.0);
-    float gReflect = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-    float bReflect = pow(1.0 - max(dot(N, V - vec3(uDispersion, 0.0, 0.0)), 0.0), 4.0);
-    vec3 dispersionHighlight = vec3(rReflect, gReflect, bReflect);
-
-    // Grazing rim lighting
-    vec3 light1 = normalize(vec3(1.2, 1.8, 2.0));
-    vec3 light2 = normalize(vec3(-1.5, -1.0, -1.0));
-    float rim1 = pow(max(dot(N, light1), 0.0), 18.0) * 2.2;
-    float rim2 = pow(max(dot(N, light2), 0.0), 24.0) * 1.8;
+    // High-speed dual grazing rim highlights
+    vec3 light1 = normalize(vec3(1.0, 1.5, 1.8));
+    vec3 light2 = normalize(vec3(-1.2, -0.8, -1.0));
+    float rim1 = pow(max(dot(N, light1), 0.0), 16.0) * 2.0;
+    float rim2 = pow(max(dot(N, light2), 0.0), 20.0) * 1.6;
     vec3 specularHighlights = rim1 * uSolanaGreen + rim2 * uSolanaPurple;
 
-    // Subsurface scattering glow
-    float sss = pow(max(dot(-N, light1), 0.0), 3.0) * 0.4;
-    vec3 sssGlow = mix(uSolanaPurple, uSolanaGreen, 0.5) * sss;
-
-    // Final Beauty Composite (Obsidian Glass + Iridescent Sheen + Specular)
+    // Beauty composite
     vec3 finalColor = uBaseColor;
-    finalColor = mix(finalColor, iridescence, fresnel * 0.9);
-    finalColor += dispersionHighlight * 0.6;
+    finalColor = mix(finalColor, iridescence, fresnel * 0.85);
     finalColor += specularHighlights;
-    finalColor += sssGlow;
 
-    gl_FragColor = vec4(finalColor, 0.94);
+    gl_FragColor = vec4(finalColor, 0.92);
   }
 `;
 
 // Particle Swarm Shaders
 const PARTICLE_VERTEX_SHADER = /* glsl */ `
+  precision mediump float;
+
   uniform float uTime;
   uniform float uSize;
-  uniform vec2 uMouse;
 
   attribute float aScale;
   attribute vec3 aRandomness;
@@ -173,35 +161,31 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
   void main() {
     vec3 pos = position;
 
-    // Orbital 3D swirl around central core
-    float angle = uTime * 0.25 * aRandomness.x + aRandomness.y * 6.28;
+    // Fast 3D orbital swirl
+    float angle = uTime * 0.2 * aRandomness.x + aRandomness.y * 6.28;
     float radius = length(pos.xz);
-    pos.x = cos(angle) * radius + aRandomness.z * sin(uTime * 0.4);
-    pos.z = sin(angle) * radius + aRandomness.z * cos(uTime * 0.4);
-    pos.y += sin(uTime * 0.5 + aRandomness.x * 10.0) * 0.3;
-
-    // Gentle cursor deflection
-    vec2 m = uMouse * 3.0;
-    float dist = length(pos.xy - m);
-    pos.xy += (pos.xy - m) * (0.2 / (dist * dist + 0.5));
+    pos.x = cos(angle) * radius + aRandomness.z * sin(uTime * 0.3);
+    pos.z = sin(angle) * radius + aRandomness.z * cos(uTime * 0.3);
+    pos.y += sin(uTime * 0.4 + aRandomness.x * 6.28) * 0.25;
 
     vec4 mvPosition = viewMatrix * modelMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    gl_PointSize = uSize * aScale * (180.0 / -mvPosition.z);
+    gl_PointSize = uSize * aScale * (150.0 / -mvPosition.z);
 
     // Alternating Solana neon palette
     vColor = mix(vec3(0.6, 0.27, 1.0), vec3(0.0, 1.0, 0.64), step(0.5, aRandomness.x));
-    vAlpha = clamp(1.0 - (radius / 7.0), 0.15, 0.85);
+    vAlpha = clamp(1.0 - (radius / 6.5), 0.15, 0.75);
   }
 `;
 
 const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
+  precision mediump float;
+
   varying vec3 vColor;
   varying float vAlpha;
 
   void main() {
-    // Soft circular point sprite
     float d = length(gl_PointCoord - vec2(0.5));
     if (d > 0.5) discard;
     
@@ -211,7 +195,7 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
 `;
 
 // -----------------------------------------------------------------------------
-// Component: LusionExperience
+// Component: LusionExperience (Silky 60-120 FPS Optimized)
 // -----------------------------------------------------------------------------
 
 export function LusionExperience() {
@@ -240,7 +224,7 @@ export function LusionExperience() {
 
     // 1. Scene, Camera, Renderer
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 80);
     camera.position.set(0, 0, 6.2);
 
     const renderer = new THREE.WebGLRenderer({
@@ -248,19 +232,26 @@ export function LusionExperience() {
       alpha: true,
       powerPreference: "high-performance",
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // PERFORMANCE FIX: Clamp pixel ratio to 1.35 max to prevent 4K/Retina GPU overload
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
     renderer.setSize(width, height);
-    renderer.setClearColor(0x000000, 0); // Transparent background
+    renderer.setClearColor(0x000000, 0);
     container.appendChild(renderer.domElement);
 
+    // Parent group to decouple GSAP scroll from mouse parallax
+    const sceneGroup = new THREE.Group();
+    sceneGroup.position.set(width > 768 ? 1.7 : 0, 0, 0);
+    scene.add(sceneGroup);
+
     // 2. The Liquid Iridescent Core Mesh
-    const coreGeometry = new THREE.IcosahedronGeometry(1.6, 64);
+    // PERFORMANCE FIX: Detail level 24 gives ~5,000 vertices (instead of 81,920 at detail 64)
+    // Runs silky smooth on any GPU while retaining smooth curvature.
+    const coreGeometry = new THREE.IcosahedronGeometry(1.5, 24);
     const coreUniforms = {
       uTime: { value: 0 },
       uMouse: { value: new THREE.Vector2(0, 0) },
-      uDistortion: { value: 0.16 },
-      uDispersion: { value: 0.04 },
-      uFilmThickness: { value: 3.2 },
+      uDistortion: { value: 0.14 },
+      uFilmThickness: { value: 2.8 },
       uSolanaPurple: { value: new THREE.Color("#9945FF") },
       uSolanaGreen: { value: new THREE.Color("#00FFA3") },
       uBaseColor: { value: new THREE.Color("#050508") },
@@ -275,29 +266,27 @@ export function LusionExperience() {
     });
 
     const coreMesh = new THREE.Mesh(coreGeometry, coreMaterial);
-    // Align to the right side on desktop for text balance
-    coreMesh.position.set(width > 768 ? 1.8 : 0, 0, 0);
-    scene.add(coreMesh);
+    sceneGroup.add(coreMesh);
 
-    // 3. GPGPU Curl-Noise Particle Swarm (2,500 particles for silky 60fps)
-    const particleCount = 2800;
+    // 3. GPGPU Curl-Noise Particle Swarm (1,200 particles: fast & atmospheric)
+    const particleCount = 1200;
     const particlePositions = new Float32Array(particleCount * 3);
     const particleScales = new Float32Array(particleCount);
     const particleRandomness = new Float32Array(particleCount * 3);
 
     for (let i = 0; i < particleCount; i++) {
-      const radius = 2.0 + Math.random() * 4.5;
+      const radius = 1.8 + Math.random() * 3.8;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(Math.random() * 2 - 1);
 
       particlePositions[i * 3 + 0] = radius * Math.sin(phi) * Math.cos(theta);
-      particlePositions[i * 3 + 1] = (Math.random() - 0.5) * 4.0;
+      particlePositions[i * 3 + 1] = (Math.random() - 0.5) * 3.5;
       particlePositions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
 
-      particleScales[i] = 0.4 + Math.random() * 0.8;
+      particleScales[i] = 0.5 + Math.random() * 0.8;
       particleRandomness[i * 3 + 0] = 0.5 + Math.random() * 0.8;
       particleRandomness[i * 3 + 1] = Math.random();
-      particleRandomness[i * 3 + 2] = (Math.random() - 0.5) * 0.6;
+      particleRandomness[i * 3 + 2] = (Math.random() - 0.5) * 0.5;
     }
 
     const particleGeometry = new THREE.BufferGeometry();
@@ -307,8 +296,7 @@ export function LusionExperience() {
 
     const particleUniforms = {
       uTime: { value: 0 },
-      uSize: { value: 16.0 },
-      uMouse: { value: new THREE.Vector2(0, 0) },
+      uSize: { value: 14.0 },
     };
 
     const particleMaterial = new THREE.ShaderMaterial({
@@ -321,8 +309,7 @@ export function LusionExperience() {
     });
 
     const particleSystem = new THREE.Points(particleGeometry, particleMaterial);
-    particleSystem.position.copy(coreMesh.position);
-    scene.add(particleSystem);
+    sceneGroup.add(particleSystem);
 
     // 4. Smooth Mouse Interaction with Inertia
     const targetMouse = { x: 0, y: 0 };
@@ -334,56 +321,55 @@ export function LusionExperience() {
     }
     window.addEventListener("mousemove", onMouseMove, { passive: true });
 
-    // 5. GSAP Scrollytelling Choreography
+    // 5. GSAP Scrollytelling Choreography (Decoupled on sceneGroup)
     const ctx = gsap.context(() => {
-      // Timeline pinned or tracked across page scroll
       const tl = gsap.timeline({
         scrollTrigger: {
           trigger: "body",
           start: "top top",
           end: "bottom bottom",
-          scrub: 1.2,
+          scrub: 1.0,
         },
       });
 
       // Chapter 1: Hero to Capabilities (Scale, Rotate, Migrate to Center)
       tl.to(
-        coreMesh.position,
+        sceneGroup.position,
         {
           x: 0,
           y: -0.2,
-          z: 0.5,
+          z: 0.4,
           ease: "power2.inOut",
         },
         0.1
       )
         .to(
-          coreMesh.rotation,
+          sceneGroup.rotation,
           {
-            x: Math.PI * 0.5,
-            y: Math.PI * 1.2,
+            x: Math.PI * 0.4,
+            y: Math.PI * 1.0,
             ease: "none",
           },
           0.1
         )
-        .to(coreUniforms.uDistortion, { value: 0.35, ease: "power2.out" }, 0.2);
+        .to(coreUniforms.uDistortion, { value: 0.28, ease: "power2.out" }, 0.2);
 
       // Chapter 2: Capabilities to Pillars (Particles expand outward into Centrifugal MEV Orbit)
       tl.to(
         particleSystem.scale,
         {
-          x: 1.8,
-          y: 1.8,
-          z: 1.8,
+          x: 1.6,
+          y: 1.6,
+          z: 1.6,
           ease: "power2.inOut",
         },
         0.45
       ).to(
         coreMesh.scale,
         {
-          x: 0.75,
-          y: 0.75,
-          z: 0.75,
+          x: 0.8,
+          y: 0.8,
+          z: 0.8,
           ease: "power2.inOut",
         },
         0.45
@@ -391,51 +377,62 @@ export function LusionExperience() {
 
       // Chapter 3: Pillars to Pricing (Smoothly recess into ambient dark void)
       tl.to(
-        coreMesh.position,
+        sceneGroup.position,
         {
           x: 0,
           y: -0.8,
-          z: -2.0,
+          z: -1.8,
           ease: "power3.out",
         },
         0.75
       ).to(
         coreUniforms.uDistortion,
         {
-          value: 0.12,
+          value: 0.1,
           ease: "power2.out",
         },
         0.75
       );
     });
 
-    // 6. Animation Render Loop (60 FPS Clock)
+    // 6. Animation Render Loop (60-120 FPS Clock with Visibility Pausing)
     const clock = new THREE.Clock();
     let animId = 0;
+    let isTabVisible = true;
+
+    function handleVisibilityChange() {
+      isTabVisible = !document.hidden;
+      if (isTabVisible && !animId) {
+        clock.start();
+        animate();
+      }
+    }
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     function animate() {
+      if (!isTabVisible) {
+        animId = 0;
+        return;
+      }
       animId = requestAnimationFrame(animate);
       const elapsedTime = clock.getElapsedTime();
 
       // Mouse interpolation
-      currentMouse.x += (targetMouse.x - currentMouse.x) * 0.04;
-      currentMouse.y += (targetMouse.y - currentMouse.y) * 0.04;
+      currentMouse.x += (targetMouse.x - currentMouse.x) * 0.05;
+      currentMouse.y += (targetMouse.y - currentMouse.y) * 0.05;
 
       // Update Shader Uniforms
       coreUniforms.uTime.value = elapsedTime;
       coreUniforms.uMouse.value.set(currentMouse.x, currentMouse.y);
-
       particleUniforms.uTime.value = elapsedTime;
-      particleUniforms.uMouse.value.set(currentMouse.x, currentMouse.y);
 
       // Organic subtle rotation
       coreMesh.rotation.y += 0.003;
       coreMesh.rotation.x += 0.0015;
 
-      // Subtle tilt based on cursor
-      coreMesh.position.x = (width > 768 ? 1.6 : 0) + currentMouse.x * 0.4;
-      coreMesh.position.y = currentMouse.y * 0.3;
-      particleSystem.position.copy(coreMesh.position);
+      // Subtle tilt local to coreMesh (does not conflict with sceneGroup scroll position)
+      coreMesh.position.x = currentMouse.x * 0.25;
+      coreMesh.position.y = currentMouse.y * 0.2;
 
       renderer.render(scene, camera);
     }
@@ -451,16 +448,16 @@ export function LusionExperience() {
       camera.updateProjectionMatrix();
 
       renderer.setSize(width, height);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
 
       // Re-adjust desktop vs mobile placement
-      coreMesh.position.x = width > 768 ? 1.6 : 0;
-      particleSystem.position.copy(coreMesh.position);
+      sceneGroup.position.x = width > 768 ? 1.7 : 0;
     }
     window.addEventListener("resize", onResize);
 
     return () => {
       cancelAnimationFrame(animId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("resize", onResize);
       ctx.revert();

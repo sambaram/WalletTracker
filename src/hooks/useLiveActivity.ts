@@ -148,9 +148,9 @@ export function useLiveActivity({
       reconnectAttemptsRef.current += 1;
       const attempts = reconnectAttemptsRef.current;
 
-      if (attempts <= 5) {
+      if (attempts <= 3) {
         setStatus("reconnecting");
-        const delay = Math.min(1000 * Math.pow(2, attempts - 1), 15000);
+        const delay = Math.min(1000 * Math.pow(2, attempts - 1), 5000);
         reconnectTimerRef.current = setTimeout(() => {
           connectSSE();
         }, delay);
