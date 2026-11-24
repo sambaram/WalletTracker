@@ -6,180 +6,77 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 gsap.registerPlugin(ScrollTrigger);
 
 // -----------------------------------------------------------------------------
-// High-Performance GLSL Shaders: Lusion-Style Organic Iridescent Glass
+// Shaders for 3D Data Globe / Network Sphere
 // -----------------------------------------------------------------------------
 
-const CORE_VERTEX_SHADER = /* glsl */ `
+// Holographic Inner Sphere Shader (Deep Void with Solana Emerald/Violet Fresnel Glow)
+const GLOBE_VERTEX_SHADER = /* glsl */ `
   precision mediump float;
 
-  uniform float uTime;
-  uniform vec2 uMouse;
-  uniform float uDistortion;
-
   varying vec3 vNormal;
-  varying vec3 vWorldPosition;
   varying vec3 vViewPosition;
-  varying float vDisplacement;
-
-  // Optimized Fast 3D Simplex Noise
-  vec4 permute(vec4 x){return mod(((x*34.0)+1.0)*x, 289.0);}
-  vec4 taylorInvSqrt(vec4 r){return 1.79284291400159 - 0.85373472095314 * r;}
-  
-  float snoise(vec3 v){
-    const vec2 C = vec2(1.0/6.0, 1.0/3.0);
-    const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
-    vec3 i  = floor(v + dot(v, C.yyy));
-    vec3 x0 = v - i + dot(i, C.xxx);
-    vec3 g = step(x0.yzx, x0.xyz);
-    vec3 l = 1.0 - g;
-    vec3 i1 = min( g.xyz, l.zxy );
-    vec3 i2 = max( g.xyz, l.zxy );
-    vec3 x1 = x0 - i1 + 1.0 * C.xxx;
-    vec3 x2 = x0 - i2 + 2.0 * C.xxx;
-    vec3 x3 = x0 - 1.0 + 3.0 * C.xxx;
-    i = mod(i, 289.0 );
-    vec4 p = permute( permute( permute(
-              i.z + vec4(0.0, i1.z, i2.z, 1.0 ))
-            + i.y + vec4(0.0, i1.y, i2.y, 1.0 ))
-            + i.x + vec4(0.0, i1.x, i2.x, 1.0 ));
-    float n_ = 0.142857142857;
-    vec3  ns = n_ * D.wyz - D.xzx;
-    vec4 j = p - 49.0 * floor(p * ns.z *ns.z);
-    vec4 x_ = floor(j * ns.z);
-    vec4 y_ = floor(j - 7.0 * x_ );
-    vec4 x = x_ *ns.x + ns.yyyy;
-    vec4 y = y_ *ns.x + ns.yyyy;
-    vec4 h = 1.0 - abs(x) - abs(y);
-    vec4 b0 = vec4( x.xy, y.xy );
-    vec4 b1 = vec4( x.zw, y.zw );
-    vec4 s0 = floor(b0)*2.0 + 1.0;
-    vec4 s1 = floor(b1)*2.0 + 1.0;
-    vec4 sh = -step(h, vec4(0.0));
-    vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy ;
-    vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww ;
-    vec3 p0 = vec3(a0.xy,h.x);
-    vec3 p1 = vec3(a0.zw,h.y);
-    vec3 p2 = vec3(a1.xy,h.z);
-    vec3 p3 = vec3(a1.zw,h.w);
-    vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2, p2), dot(p3,p3)));
-    p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
-    vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
-    m = m * m;
-    return 42.0 * dot( m*m, vec4( dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3) ) );
-  }
 
   void main() {
     vNormal = normalize(normalMatrix * normal);
-    
-    // Liquid organic wave displacement (single fast octave)
-    float noise = snoise(position * 1.1 + vec3(0.0, 0.0, uTime * 0.3));
-    
-    // Smooth cursor proximity reaction
-    vec3 mouseVec = vec3(uMouse * 2.2, 1.0);
-    float mouseDistance = length(position - mouseVec);
-    float mouseWave = sin(clamp(1.0 - mouseDistance * 0.35, 0.0, 1.0) * 3.14159) * 0.2;
-
-    float displacement = noise * uDistortion + mouseWave;
-    vDisplacement = displacement;
-
-    vec3 newPos = position + normal * displacement;
-
-    vec4 worldPos = modelMatrix * vec4(newPos, 1.0);
-    vWorldPosition = worldPos.xyz;
-
-    vec4 mvPosition = viewMatrix * worldPos;
+    vec4 mvPosition = viewMatrix * modelMatrix * vec4(position, 1.0);
     vViewPosition = -mvPosition.xyz;
-
     gl_Position = projectionMatrix * mvPosition;
   }
 `;
 
-const CORE_FRAGMENT_SHADER = /* glsl */ `
+const GLOBE_FRAGMENT_SHADER = /* glsl */ `
   precision mediump float;
 
-  uniform float uTime;
-  uniform float uFilmThickness;
   uniform vec3 uSolanaPurple;
   uniform vec3 uSolanaGreen;
   uniform vec3 uBaseColor;
 
   varying vec3 vNormal;
-  varying vec3 vWorldPosition;
   varying vec3 vViewPosition;
-  varying float vDisplacement;
-
-  // Lusion-style Cosine Spectral Gradient (Violet, Cyan, Emerald)
-  vec3 spectralPalette(float t) {
-    vec3 a = vec3(0.5, 0.5, 0.5);
-    vec3 b = vec3(0.5, 0.5, 0.5);
-    vec3 c = vec3(1.0, 1.0, 1.0);
-    vec3 d = vec3(0.12, 0.55, 0.88);
-    return a + b * cos(6.28318 * (c * t + d));
-  }
 
   void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(vViewPosition);
 
-    // Fresnel reflectance factor
     float NdotV = max(dot(N, V), 0.0);
-    float fresnel = pow(1.0 - NdotV, 3.0);
+    // Subtle, elegant Fresnel rim
+    float fresnel = pow(1.0 - NdotV, 3.2);
 
-    // Thin-film iridescence
-    float opd = NdotV * uFilmThickness + vDisplacement * 1.2 + sin(uTime * 0.3) * 0.12;
-    vec3 iridescence = spectralPalette(opd);
+    // Dual rim colors: Emerald on right, Violet on left
+    vec3 rimColor = mix(uSolanaPurple, uSolanaGreen, N.x * 0.5 + 0.5);
 
-    // High-speed dual grazing rim highlights
-    vec3 light1 = normalize(vec3(1.0, 1.5, 1.8));
-    vec3 light2 = normalize(vec3(-1.2, -0.8, -1.0));
-    float rim1 = pow(max(dot(N, light1), 0.0), 16.0) * 2.0;
-    float rim2 = pow(max(dot(N, light2), 0.0), 20.0) * 1.6;
-    vec3 specularHighlights = rim1 * uSolanaGreen + rim2 * uSolanaPurple;
-
-    // Beauty composite
-    vec3 finalColor = uBaseColor;
-    finalColor = mix(finalColor, iridescence, fresnel * 0.85);
-    finalColor += specularHighlights;
-
-    gl_FragColor = vec4(finalColor, 0.92);
+    vec3 finalColor = uBaseColor + rimColor * fresnel * 0.8;
+    gl_FragColor = vec4(finalColor, 0.88);
   }
 `;
 
-// Particle Swarm Shaders
-const PARTICLE_VERTEX_SHADER = /* glsl */ `
+// Network Nodes Shader with Real-time Pulsing
+const NODE_VERTEX_SHADER = /* glsl */ `
   precision mediump float;
 
   uniform float uTime;
   uniform float uSize;
 
-  attribute float aScale;
-  attribute vec3 aRandomness;
+  attribute float aPhase;
+  attribute vec3 aColor;
 
   varying vec3 vColor;
   varying float vAlpha;
 
   void main() {
-    vec3 pos = position;
-
-    // Fast 3D orbital swirl
-    float angle = uTime * 0.2 * aRandomness.x + aRandomness.y * 6.28;
-    float radius = length(pos.xz);
-    pos.x = cos(angle) * radius + aRandomness.z * sin(uTime * 0.3);
-    pos.z = sin(angle) * radius + aRandomness.z * cos(uTime * 0.3);
-    pos.y += sin(uTime * 0.4 + aRandomness.x * 6.28) * 0.25;
-
-    vec4 mvPosition = viewMatrix * modelMatrix * vec4(pos, 1.0);
+    vec4 mvPosition = viewMatrix * modelMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    gl_PointSize = uSize * aScale * (150.0 / -mvPosition.z);
+    // Organic pulse rate per node
+    float pulse = sin(uTime * 3.5 + aPhase) * 0.5 + 0.5;
+    gl_PointSize = (uSize + pulse * 6.0) * (140.0 / -mvPosition.z);
 
-    // Alternating subtle Solana neon palette
-    vColor = mix(vec3(0.55, 0.22, 0.95), vec3(0.0, 0.88, 0.55), step(0.5, aRandomness.x));
-    vAlpha = clamp(1.0 - (radius / 3.0), 0.08, 0.4);
+    vColor = aColor;
+    vAlpha = 0.5 + pulse * 0.5;
   }
 `;
 
-const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
+const NODE_FRAGMENT_SHADER = /* glsl */ `
   precision mediump float;
 
   varying vec3 vColor;
@@ -188,14 +85,50 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
   void main() {
     float d = length(gl_PointCoord - vec2(0.5));
     if (d > 0.5) discard;
-    
+
+    // Radial neon glow
     float glow = pow(1.0 - d * 2.0, 2.0);
     gl_FragColor = vec4(vColor, vAlpha * glow);
   }
 `;
 
+// Traveling Photon Pulses along Network Arcs
+const ARC_VERTEX_SHADER = /* glsl */ `
+  precision mediump float;
+
+  uniform float uTime;
+  attribute float aProgress; // 0.0 to 1.0 along the arc
+  attribute vec3 aArcColor;
+
+  varying vec3 vColor;
+  varying float vIntensity;
+
+  void main() {
+    vec4 mvPosition = viewMatrix * modelMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
+
+    // Traveling light wave along the curve
+    float wave = fract(aProgress - uTime * 0.35);
+    float pulse = pow(max(1.0 - abs(wave - 0.5) * 5.0, 0.0), 3.0);
+
+    vIntensity = 0.2 + pulse * 0.8;
+    vColor = aArcColor;
+  }
+`;
+
+const ARC_FRAGMENT_SHADER = /* glsl */ `
+  precision mediump float;
+
+  varying vec3 vColor;
+  varying float vIntensity;
+
+  void main() {
+    gl_FragColor = vec4(vColor, vIntensity * 0.85);
+  }
+`;
+
 // -----------------------------------------------------------------------------
-// Component: LusionExperience (Silky 60-120 FPS Optimized)
+// Component: LusionExperience (3D Data Globe & Network Sphere)
 // -----------------------------------------------------------------------------
 
 export function LusionExperience() {
@@ -225,93 +158,239 @@ export function LusionExperience() {
     // 1. Scene, Camera, Renderer
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 80);
-    camera.position.set(0, 0, 6.2);
+    camera.position.set(0, 0, 5.8);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
       powerPreference: "high-performance",
     });
-    // PERFORMANCE FIX: Clamp pixel ratio to 1.35 max to prevent 4K/Retina GPU overload
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
     renderer.setSize(width, height);
     renderer.setClearColor(0x000000, 0);
     container.appendChild(renderer.domElement);
 
-    // Parent group to decouple GSAP scroll from mouse parallax
-    const sceneGroup = new THREE.Group();
-    sceneGroup.position.set(width > 768 ? 1.7 : 0, 0, 0);
-    scene.add(sceneGroup);
+    // Master Group positioned on the right side on desktop
+    const globeGroup = new THREE.Group();
+    globeGroup.position.set(width > 768 ? 1.65 : 0, 0, 0);
+    // Slight tilt of 23.5 degrees like Earth's axis
+    globeGroup.rotation.z = THREE.MathUtils.degToRad(18);
+    globeGroup.rotation.x = THREE.MathUtils.degToRad(10);
+    scene.add(globeGroup);
 
-    // 2. The Liquid Iridescent Core Mesh
-    // PERFORMANCE FIX: Detail level 24 gives ~5,000 vertices (instead of 81,920 at detail 64)
-    // Runs silky smooth on any GPU while retaining smooth curvature.
-    const coreGeometry = new THREE.IcosahedronGeometry(1.5, 24);
-    const coreUniforms = {
-      uTime: { value: 0 },
-      uMouse: { value: new THREE.Vector2(0, 0) },
-      uDistortion: { value: 0.14 },
-      uFilmThickness: { value: 2.8 },
-      uSolanaPurple: { value: new THREE.Color("#9945FF") },
-      uSolanaGreen: { value: new THREE.Color("#00FFA3") },
-      uBaseColor: { value: new THREE.Color("#020204") },
-    };
+    const GLOBE_RADIUS = 1.45;
 
-    const coreMaterial = new THREE.ShaderMaterial({
-      vertexShader: CORE_VERTEX_SHADER,
-      fragmentShader: CORE_FRAGMENT_SHADER,
-      uniforms: coreUniforms,
+    // 2. Inner Holographic Core (Void Dark + Rim Fresnel)
+    const innerGeometry = new THREE.SphereGeometry(GLOBE_RADIUS * 0.98, 36, 36);
+    const innerMaterial = new THREE.ShaderMaterial({
+      vertexShader: GLOBE_VERTEX_SHADER,
+      fragmentShader: GLOBE_FRAGMENT_SHADER,
+      uniforms: {
+        uSolanaPurple: { value: new THREE.Color("#9945FF") },
+        uSolanaGreen: { value: new THREE.Color("#00FFA3") },
+        uBaseColor: { value: new THREE.Color("#020306") },
+      },
       transparent: true,
-      side: THREE.DoubleSide,
     });
+    const innerGlobe = new THREE.Mesh(innerGeometry, innerMaterial);
+    globeGroup.add(innerGlobe);
 
-    const coreMesh = new THREE.Mesh(coreGeometry, coreMaterial);
-    sceneGroup.add(coreMesh);
+    // 3. Delicate Wireframe Geodesic Shell / Lat-Long Grid
+    const wireframeGeometry = new THREE.SphereGeometry(GLOBE_RADIUS, 28, 28);
+    const wireframeMaterial = new THREE.MeshBasicMaterial({
+      color: 0x1a2634,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.28,
+    });
+    const wireframeGlobe = new THREE.Mesh(wireframeGeometry, wireframeMaterial);
+    globeGroup.add(wireframeGlobe);
 
-    // 3. GPGPU Curl-Noise Particle Swarm (1,200 particles: fast & atmospheric)
-    const particleCount = 1200;
-    const particlePositions = new Float32Array(particleCount * 3);
-    const particleScales = new Float32Array(particleCount);
-    const particleRandomness = new Float32Array(particleCount * 3);
+    // 4. Data Nodes (Distributed using Fibonacci Sphere Lattice)
+    const nodeCount = 180;
+    const nodePositions = new Float32Array(nodeCount * 3);
+    const nodePhases = new Float32Array(nodeCount);
+    const nodeColors = new Float32Array(nodeCount * 3);
 
-    for (let i = 0; i < particleCount; i++) {
-      const radius = 1.4 + Math.random() * 1.5;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(Math.random() * 2 - 1);
+    const solanaGreen = new THREE.Color("#00FFA3");
+    const solanaPurple = new THREE.Color("#9945FF");
+    const solanaWhite = new THREE.Color("#E2E8F0");
 
-      particlePositions[i * 3 + 0] = radius * Math.sin(phi) * Math.cos(theta);
-      particlePositions[i * 3 + 1] = (Math.random() - 0.5) * 3.5;
-      particlePositions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+    const nodeVectors: THREE.Vector3[] = [];
 
-      particleScales[i] = 0.5 + Math.random() * 0.8;
-      particleRandomness[i * 3 + 0] = 0.5 + Math.random() * 0.8;
-      particleRandomness[i * 3 + 1] = Math.random();
-      particleRandomness[i * 3 + 2] = (Math.random() - 0.5) * 0.5;
+    for (let i = 0; i < nodeCount; i++) {
+      // Golden Spiral Fibonacci distribution on sphere surface
+      const y = 1 - (i / (nodeCount - 1)) * 2;
+      const radiusAtY = Math.sqrt(1 - y * y);
+      const theta = 2.399963 * i; // Golden ratio angle in radians
+
+      const x = Math.cos(theta) * radiusAtY;
+      const z = Math.sin(theta) * radiusAtY;
+
+      const vec = new THREE.Vector3(x, y, z).multiplyScalar(GLOBE_RADIUS);
+      nodeVectors.push(vec);
+
+      nodePositions[i * 3 + 0] = vec.x;
+      nodePositions[i * 3 + 1] = vec.y;
+      nodePositions[i * 3 + 2] = vec.z;
+
+      nodePhases[i] = Math.random() * Math.PI * 2;
+
+      // Color distribution: 60% emerald, 30% purple, 10% white
+      const rand = Math.random();
+      const nodeCol = rand > 0.4 ? solanaGreen : rand > 0.1 ? solanaPurple : solanaWhite;
+      nodeColors[i * 3 + 0] = nodeCol.r;
+      nodeColors[i * 3 + 1] = nodeCol.g;
+      nodeColors[i * 3 + 2] = nodeCol.b;
     }
 
-    const particleGeometry = new THREE.BufferGeometry();
-    particleGeometry.setAttribute("position", new THREE.BufferAttribute(particlePositions, 3));
-    particleGeometry.setAttribute("aScale", new THREE.BufferAttribute(particleScales, 1));
-    particleGeometry.setAttribute("aRandomness", new THREE.BufferAttribute(particleRandomness, 3));
+    const nodeGeometry = new THREE.BufferGeometry();
+    nodeGeometry.setAttribute("position", new THREE.BufferAttribute(nodePositions, 3));
+    nodeGeometry.setAttribute("aPhase", new THREE.BufferAttribute(nodePhases, 1));
+    nodeGeometry.setAttribute("aColor", new THREE.BufferAttribute(nodeColors, 3));
 
-    const particleUniforms = {
+    const nodeUniforms = {
       uTime: { value: 0 },
-      uSize: { value: 8.0 },
+      uSize: { value: 5.5 },
     };
 
-    const particleMaterial = new THREE.ShaderMaterial({
-      vertexShader: PARTICLE_VERTEX_SHADER,
-      fragmentShader: PARTICLE_FRAGMENT_SHADER,
-      uniforms: particleUniforms,
+    const nodeMaterial = new THREE.ShaderMaterial({
+      vertexShader: NODE_VERTEX_SHADER,
+      fragmentShader: NODE_FRAGMENT_SHADER,
+      uniforms: nodeUniforms,
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
 
-    const particleSystem = new THREE.Points(particleGeometry, particleMaterial);
-    sceneGroup.add(particleSystem);
+    const nodePoints = new THREE.Points(nodeGeometry, nodeMaterial);
+    globeGroup.add(nodePoints);
 
-    // 4. Smooth Mouse Interaction with Inertia
+    // 5. Great Circle Network Arcs (Connecting Active Nodes)
+    const arcGroup = new THREE.Group();
+    globeGroup.add(arcGroup);
+
+    const arcCount = 28;
+    const arcPointsList: number[] = [];
+    const arcProgressList: number[] = [];
+    const arcColorList: number[] = [];
+
+    for (let a = 0; a < arcCount; a++) {
+      const idx1 = Math.floor(Math.random() * nodeCount);
+      let idx2 = Math.floor(Math.random() * nodeCount);
+      while (idx1 === idx2) idx2 = Math.floor(Math.random() * nodeCount);
+
+      const p1 = nodeVectors[idx1]!;
+      const p2 = nodeVectors[idx2]!;
+      const dist = p1.distanceTo(p2);
+
+      // Only create arcs for medium-distance nodes
+      if (dist < 0.6 || dist > 2.2) continue;
+
+      // Calculate elevated midpoint for 3D trajectory
+      const mid = p1.clone().add(p2).multiplyScalar(0.5);
+      const arcAltitude = GLOBE_RADIUS + dist * 0.28;
+      mid.normalize().multiplyScalar(arcAltitude);
+
+      // Generate smooth Quadratic Bézier Curve points
+      const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
+      const curvePoints = curve.getPoints(24);
+
+      const isGreen = a % 2 === 0;
+      const arcCol = isGreen ? solanaGreen : solanaPurple;
+
+      for (let p = 0; p < curvePoints.length; p++) {
+        const pt = curvePoints[p]!;
+        arcPointsList.push(pt.x, pt.y, pt.z);
+        arcProgressList.push(p / (curvePoints.length - 1));
+        arcColorList.push(arcCol.r, arcCol.g, arcCol.b);
+      }
+    }
+
+    const arcGeometry = new THREE.BufferGeometry();
+    arcGeometry.setAttribute("position", new THREE.Float32BufferAttribute(arcPointsList, 3));
+    arcGeometry.setAttribute("aProgress", new THREE.Float32BufferAttribute(arcProgressList, 1));
+    arcGeometry.setAttribute("aArcColor", new THREE.Float32BufferAttribute(arcColorList, 3));
+
+    const arcUniforms = {
+      uTime: { value: 0 },
+    };
+
+    const arcMaterial = new THREE.ShaderMaterial({
+      vertexShader: ARC_VERTEX_SHADER,
+      fragmentShader: ARC_FRAGMENT_SHADER,
+      uniforms: arcUniforms,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    const arcLines = new THREE.LineSegments(arcGeometry, arcMaterial);
+    arcGroup.add(arcLines);
+
+    // 6. Orbital Telemetry Rings (Satellite Orbits)
+    const ringGroup = new THREE.Group();
+    globeGroup.add(ringGroup);
+
+    // Ring 1: Equatorial Orbit with Dotted Markers
+    const ring1Geometry = new THREE.BufferGeometry();
+    const ring1Points: number[] = [];
+    const r1Radius = GLOBE_RADIUS * 1.35;
+    for (let r = 0; r <= 64; r++) {
+      const angle = (r / 64) * Math.PI * 2;
+      ring1Points.push(Math.cos(angle) * r1Radius, 0, Math.sin(angle) * r1Radius);
+    }
+    ring1Geometry.setAttribute("position", new THREE.Float32BufferAttribute(ring1Points, 3));
+    const ring1Material = new THREE.LineBasicMaterial({
+      color: 0x00FFA3,
+      transparent: true,
+      opacity: 0.35,
+    });
+    const ring1 = new THREE.Line(ring1Geometry, ring1Material);
+    ringGroup.add(ring1);
+
+    // Ring 2: Polar Telemetry Ring
+    const ring2Geometry = new THREE.BufferGeometry();
+    const ring2Points: number[] = [];
+    const r2Radius = GLOBE_RADIUS * 1.45;
+    for (let r = 0; r <= 64; r++) {
+      const angle = (r / 64) * Math.PI * 2;
+      ring2Points.push(Math.cos(angle) * r2Radius, Math.sin(angle) * r2Radius, 0);
+    }
+    ring2Geometry.setAttribute("position", new THREE.Float32BufferAttribute(ring2Points, 3));
+    const ring2Material = new THREE.LineBasicMaterial({
+      color: 0x9945FF,
+      transparent: true,
+      opacity: 0.28,
+    });
+    const ring2 = new THREE.Line(ring2Geometry, ring2Material);
+    ring2.rotation.y = THREE.MathUtils.degToRad(45);
+    ringGroup.add(ring2);
+
+    // 7. Ambient Mempool Telemetry Dust (450 particles orbiting close)
+    const dustCount = 450;
+    const dustPositions = new Float32Array(dustCount * 3);
+    for (let d = 0; d < dustCount; d++) {
+      const r = GLOBE_RADIUS * 1.1 + Math.random() * 0.8;
+      const th = Math.random() * Math.PI * 2;
+      const ph = Math.acos(Math.random() * 2 - 1);
+      dustPositions[d * 3 + 0] = r * Math.sin(ph) * Math.cos(th);
+      dustPositions[d * 3 + 1] = r * Math.sin(ph) * Math.sin(th);
+      dustPositions[d * 3 + 2] = r * Math.cos(ph);
+    }
+    const dustGeometry = new THREE.BufferGeometry();
+    dustGeometry.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
+    const dustMaterial = new THREE.PointsMaterial({
+      size: 2.2,
+      color: 0x00FFA3,
+      transparent: true,
+      opacity: 0.35,
+      blending: THREE.AdditiveBlending,
+    });
+    const dustPoints = new THREE.Points(dustGeometry, dustMaterial);
+    globeGroup.add(dustPoints);
+
+    // 8. Smooth Mouse Tracking with Physics Inertia
     const targetMouse = { x: 0, y: 0 };
     const currentMouse = { x: 0, y: 0 };
 
@@ -321,7 +400,7 @@ export function LusionExperience() {
     }
     window.addEventListener("mousemove", onMouseMove, { passive: true });
 
-    // 5. GSAP Scrollytelling Choreography (Decoupled on sceneGroup)
+    // 9. GSAP Scrollytelling Choreography
     const ctx = gsap.context(() => {
       const tl = gsap.timeline({
         scrollTrigger: {
@@ -332,9 +411,9 @@ export function LusionExperience() {
         },
       });
 
-      // Chapter 1: Hero to Capabilities (Scale, Rotate, Migrate to Center)
+      // Chapter 1: Hero -> Capabilities (Globe zooms slightly & shifts to center)
       tl.to(
-        sceneGroup.position,
+        globeGroup.position,
         {
           x: 0,
           y: -0.2,
@@ -344,58 +423,54 @@ export function LusionExperience() {
         0.1
       )
         .to(
-          sceneGroup.rotation,
+          globeGroup.rotation,
           {
-            x: Math.PI * 0.4,
-            y: Math.PI * 1.0,
+            y: Math.PI * 0.8,
             ease: "none",
           },
           0.1
-        )
-        .to(coreUniforms.uDistortion, { value: 0.28, ease: "power2.out" }, 0.2);
+        );
 
-      // Chapter 2: Capabilities to Pillars (Particles expand outward into Centrifugal MEV Orbit)
+      // Chapter 2: Capabilities -> Architecture (Node expansion & ring acceleration)
       tl.to(
-        particleSystem.scale,
+        ringGroup.rotation,
         {
-          x: 1.6,
-          y: 1.6,
-          z: 1.6,
+          z: Math.PI * 1.5,
           ease: "power2.inOut",
         },
         0.45
       ).to(
-        coreMesh.scale,
+        globeGroup.scale,
         {
-          x: 0.8,
-          y: 0.8,
-          z: 0.8,
+          x: 0.85,
+          y: 0.85,
+          z: 0.85,
           ease: "power2.inOut",
         },
         0.45
       );
 
-      // Chapter 3: Pillars to Pricing (Smoothly recess into ambient dark void)
+      // Chapter 3: Pillars -> Pricing (Smoothly recedes into ambient dark void)
       tl.to(
-        sceneGroup.position,
+        globeGroup.position,
         {
           x: 0,
-          y: -0.8,
-          z: -1.8,
+          y: -0.6,
+          z: -1.6,
           ease: "power3.out",
         },
         0.75
       ).to(
-        coreUniforms.uDistortion,
+        wireframeMaterial,
         {
-          value: 0.1,
+          opacity: 0.12,
           ease: "power2.out",
         },
         0.75
       );
     });
 
-    // 6. Animation Render Loop (60-120 FPS Clock with Visibility Pausing)
+    // 10. Animation Render Loop (60-120 FPS Clock with Visibility Pausing)
     const clock = new THREE.Clock();
     let animId = 0;
     let isTabVisible = true;
@@ -421,24 +496,26 @@ export function LusionExperience() {
       currentMouse.x += (targetMouse.x - currentMouse.x) * 0.05;
       currentMouse.y += (targetMouse.y - currentMouse.y) * 0.05;
 
-      // Update Shader Uniforms
-      coreUniforms.uTime.value = elapsedTime;
-      coreUniforms.uMouse.value.set(currentMouse.x, currentMouse.y);
-      particleUniforms.uTime.value = elapsedTime;
+      // Update shader clocks
+      nodeUniforms.uTime.value = elapsedTime;
+      arcUniforms.uTime.value = elapsedTime;
 
-      // Organic subtle rotation
-      coreMesh.rotation.y += 0.003;
-      coreMesh.rotation.x += 0.0015;
+      // Continuous axial rotation (Earth / Solana decentralized network rotation)
+      globeGroup.rotation.y = elapsedTime * 0.12 + currentMouse.x * 0.35;
+      globeGroup.rotation.x = THREE.MathUtils.degToRad(10) + currentMouse.y * 0.25;
 
-      // Subtle tilt local to coreMesh (does not conflict with sceneGroup scroll position)
-      coreMesh.position.x = currentMouse.x * 0.25;
-      coreMesh.position.y = currentMouse.y * 0.2;
+      // Independent orbital ring rotations
+      ring1.rotation.y = elapsedTime * 0.18;
+      ring2.rotation.z = -elapsedTime * 0.14;
+
+      // Ambient dust rotation
+      dustPoints.rotation.y = -elapsedTime * 0.06;
 
       renderer.render(scene, camera);
     }
     animate();
 
-    // 7. Responsive Viewport Resize Handler
+    // 11. Responsive Viewport Resize Handler
     function onResize() {
       if (!container) return;
       width = container.clientWidth || window.innerWidth;
@@ -450,8 +527,7 @@ export function LusionExperience() {
       renderer.setSize(width, height);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
 
-      // Re-adjust desktop vs mobile placement
-      sceneGroup.position.x = width > 768 ? 1.7 : 0;
+      globeGroup.position.x = width > 768 ? 1.65 : 0;
     }
     window.addEventListener("resize", onResize);
 
@@ -462,11 +538,21 @@ export function LusionExperience() {
       window.removeEventListener("resize", onResize);
       ctx.revert();
 
-      // Dispose Three.js memory cleanly
-      coreGeometry.dispose();
-      coreMaterial.dispose();
-      particleGeometry.dispose();
-      particleMaterial.dispose();
+      // Clean memory disposal
+      innerGeometry.dispose();
+      innerMaterial.dispose();
+      wireframeGeometry.dispose();
+      wireframeMaterial.dispose();
+      nodeGeometry.dispose();
+      nodeMaterial.dispose();
+      arcGeometry.dispose();
+      arcMaterial.dispose();
+      ring1Geometry.dispose();
+      ring1Material.dispose();
+      ring2Geometry.dispose();
+      ring2Material.dispose();
+      dustGeometry.dispose();
+      dustMaterial.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode) {
         renderer.domElement.parentNode.removeChild(renderer.domElement);
