@@ -17,7 +17,6 @@ import { TrackedWalletsList, type TrackedWalletItem } from "@/components/dashboa
 import { ActivityIntelligenceView } from "@/components/dashboard/ActivityIntelligenceView";
 import { DashboardSettingsView } from "@/components/dashboard/DashboardSettingsView";
 import { ReferralEarningsView } from "@/components/dashboard/ReferralEarningsView";
-import { LusionExperience } from "@/components/site/LusionExperience";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
@@ -302,9 +301,6 @@ function Dashboard() {
 
   return (
     <div className="relative min-h-screen bg-black text-white flex flex-col md:flex-row antialiased selection:bg-white selection:text-black">
-      {/* Lusion 3D Liquid Organic Core & Ambient Particle Field */}
-      <LusionExperience />
-
       {/* Desktop Persistent Sidebar */}
       <div className="relative z-10 hidden md:block w-72 shrink-0">
         <DashboardSidebar
