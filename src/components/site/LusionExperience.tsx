@@ -6,11 +6,11 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 gsap.registerPlugin(ScrollTrigger);
 
 // -----------------------------------------------------------------------------
-// Shaders: Lusion-Inspired Ambient Solana Swirling Particle Field
+// Shaders: Ultra-Lightweight Ambient Solana Stardust Field (Zero Lag)
 // -----------------------------------------------------------------------------
 
 const PARTICLE_VERTEX_SHADER = /* glsl */ `
-  precision highp float;
+  precision mediump float;
 
   uniform float uTime;
   uniform float uSize;
@@ -25,42 +25,41 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
   void main() {
     vec3 pos = position;
 
-    // Organic 3D orbital swirl
-    float angle = uTime * 0.22 * aRandomness.x + aRandomness.y * 6.28;
+    // Lightweight 3D orbital swirl
+    float angle = uTime * 0.18 * aRandomness.x + aRandomness.y * 6.28;
     float radius = length(pos.xz);
-    pos.x = cos(angle) * radius + aRandomness.z * sin(uTime * 0.35);
-    pos.z = sin(angle) * radius + aRandomness.z * cos(uTime * 0.35);
-    pos.y += sin(uTime * 0.45 + aRandomness.x * 10.0) * 0.32;
+    pos.x = cos(angle) * radius;
+    pos.z = sin(angle) * radius;
+    pos.y += sin(uTime * 0.35 + aRandomness.x * 6.28) * 0.25;
 
-    // Smooth cursor deflection
-    vec2 m = uMouse * 3.2;
-    float dist = length(pos.xy - m);
-    pos.xy += (pos.xy - m) * (0.25 / (dist * dist + 0.6));
+    // Fast cursor deflection
+    vec2 m = uMouse * 2.5;
+    float distSq = dot(pos.xy - m, pos.xy - m);
+    pos.xy += (pos.xy - m) * (0.2 / (distSq + 0.8));
 
     vec4 mvPosition = viewMatrix * modelMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    gl_PointSize = uSize * aScale * (160.0 / -mvPosition.z);
+    gl_PointSize = uSize * aScale * (130.0 / -mvPosition.z);
 
     // Alternating Solana neon palette (Violet #9945FF & Emerald #00FFA3)
     vColor = mix(vec3(0.6, 0.27, 1.0), vec3(0.0, 1.0, 0.64), step(0.5, aRandomness.x));
-    vAlpha = clamp(1.0 - (radius / 8.0), 0.15, 0.85);
+    vAlpha = clamp(1.0 - (radius / 7.5), 0.12, 0.75);
   }
 `;
 
 const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
-  precision highp float;
+  precision mediump float;
 
   varying vec3 vColor;
   varying float vAlpha;
 
   void main() {
-    // Soft circular point sprite
     float d = length(gl_PointCoord - vec2(0.5));
     if (d > 0.5) discard;
     
-    float glow = pow(1.0 - d * 2.0, 2.0);
-    gl_FragColor = vec4(vColor, vAlpha * glow);
+    float glow = 1.0 - d * 2.0;
+    gl_FragColor = vec4(vColor, vAlpha * glow * glow);
   }
 `;
 
@@ -98,11 +97,11 @@ export function LusionExperience() {
     camera.position.set(0, 0, 6.2);
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false,
       alpha: true,
-      powerPreference: "high-performance",
+      powerPreference: "default",
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     renderer.setSize(width, height);
     renderer.setClearColor(0x000000, 0); // Transparent background
     container.appendChild(renderer.domElement);
@@ -112,19 +111,19 @@ export function LusionExperience() {
     masterGroup.position.set(width > 768 ? 1.2 : 0, 0, 0);
     scene.add(masterGroup);
 
-    // 2. Solana Curl-Noise Particle Swarm (2,200 particles)
-    const particleCount = 2200;
+    // 2. Solana Particle Field (600 lightweight points for 60-120 FPS performance)
+    const particleCount = 600;
     const particlePositions = new Float32Array(particleCount * 3);
     const particleScales = new Float32Array(particleCount);
     const particleRandomness = new Float32Array(particleCount * 3);
 
     for (let i = 0; i < particleCount; i++) {
-      const radius = 1.8 + Math.random() * 5.2;
+      const radius = 1.6 + Math.random() * 4.8;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(Math.random() * 2 - 1);
 
       particlePositions[i * 3 + 0] = radius * Math.sin(phi) * Math.cos(theta);
-      particlePositions[i * 3 + 1] = (Math.random() - 0.5) * 4.5;
+      particlePositions[i * 3 + 1] = (Math.random() - 0.5) * 4.0;
       particlePositions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
 
       particleScales[i] = 0.4 + Math.random() * 0.8;

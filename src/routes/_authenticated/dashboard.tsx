@@ -17,8 +17,6 @@ import { TrackedWalletsList, type TrackedWalletItem } from "@/components/dashboa
 import { ActivityIntelligenceView } from "@/components/dashboard/ActivityIntelligenceView";
 import { DashboardSettingsView } from "@/components/dashboard/DashboardSettingsView";
 import { ReferralEarningsView } from "@/components/dashboard/ReferralEarningsView";
-import { SeasonOneBanner } from "@/components/site/SeasonOneBanner";
-import { recordSeasonOnePointEvent } from "@/lib/season-one-points";
 import { LusionExperience } from "@/components/site/LusionExperience";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -360,8 +358,6 @@ function Dashboard() {
 
         <main className="flex-1 px-4 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10 max-w-5xl w-full mx-auto">
           <div key={activeTab} className="cadelyt-enter space-y-8">
-          <SeasonOneBanner />
-
           {/* TAB 1: OVERVIEW */}
           {activeTab === "overview" && (
             <DashboardOverview
