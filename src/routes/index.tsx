@@ -109,26 +109,29 @@ function Home() {
     <MarketingLayout>
       <LusionExperience />
       {/* Editorial Header Status Strip */}
-      <div className="border-b border-white/[0.06] bg-black/60 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-8 py-2.5 text-xs font-sans text-zinc-400 md:px-12">
+      <div className="border-b border-white/[0.08] bg-black/85 backdrop-blur-xl relative z-10">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-8 py-2.5 text-xs font-sans text-zinc-300 md:px-12">
           <div className="flex items-center gap-4">
-            <span className="flex items-center gap-2 text-zinc-300">
+            <span className="flex items-center gap-2 text-white font-medium">
               <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
               CADELYT // SOLANA TELEMETRY
             </span>
             <span className="hidden sm:inline text-zinc-600">·</span>
-            <span className="hidden sm:inline text-zinc-400">Network: Solana Mainnet</span>
+            <span className="hidden sm:inline text-zinc-300">Network: Solana Mainnet</span>
           </div>
-          <div className="flex items-center gap-4 text-zinc-400">
-            <span className="hidden md:inline text-zinc-500">Dispatch: &lt;340ms</span>
-            <span className="text-white font-medium">Slot Synced</span>
+          <div className="flex items-center gap-4 text-zinc-300">
+            <span className="hidden md:inline text-zinc-300 font-medium">Dispatch: &lt;340ms</span>
+            <span className="text-white font-semibold">Slot Synced</span>
           </div>
         </div>
       </div>
 
       {/* Dulcedo-Inspired Full-Screen Editorial Hero */}
       <section className="relative mx-auto max-w-7xl px-8 pt-24 pb-20 md:px-12 md:pt-36 md:pb-32">
-        <div className="mx-auto max-w-5xl text-center md:text-left">
+        {/* Protective deep dark gradient backing behind typography for 100% razor-sharp contrast */}
+        <div className="pointer-events-none absolute -inset-y-12 -left-12 w-full md:w-[65%] bg-gradient-to-r from-black via-black/90 to-transparent z-0 blur-2xl opacity-95" />
+
+        <div className="relative z-10 mx-auto max-w-5xl text-center md:text-left">
           {/* Eyebrow badge */}
           <div className="rise mb-8 inline-flex items-center gap-3 rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-2 backdrop-blur-xl">
             <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
@@ -144,7 +147,7 @@ function Home() {
           </h1>
 
           <p
-            className="rise mt-10 max-w-2xl text-lg md:text-xl font-light leading-relaxed text-zinc-400"
+            className="rise mt-10 max-w-2xl text-lg md:text-xl font-normal leading-relaxed text-zinc-100"
             style={{ animationDelay: "140ms" }}
           >
             Sub-340ms Telegram alert dispatch, automated MEV noise quarantining, and deep address forensics on Solana. Follow smart money and insider accumulation with zero bot spam.

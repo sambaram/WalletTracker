@@ -70,16 +70,16 @@ export function SiteHeader() {
   return (
     <header
       className={cn(
-        "sticky top-0 z-50 transition-all duration-700",
+        "sticky top-0 z-50 transition-all duration-500",
         scrolled
-          ? "border-b border-white/[0.06] bg-black/70 backdrop-blur-2xl"
-          : "border-b border-transparent bg-transparent",
+          ? "border-b border-white/[0.08] bg-black/90 shadow-[0_8px_30px_rgba(0,0,0,0.85)] backdrop-blur-2xl"
+          : "border-b border-white/[0.05] bg-black/80 backdrop-blur-xl shadow-[0_4px_20px_rgba(0,0,0,0.5)]",
       )}
     >
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-8 md:px-12">
         <div className="flex items-center gap-12">
           <Wordmark />
-          <nav className="hidden items-center gap-8 text-[13px] tracking-wide text-zinc-400 md:flex">
+          <nav className="hidden items-center gap-8 text-[13px] tracking-wide text-zinc-300 font-medium md:flex">
             <Link to="/wallet-intelligence" className="transition-colors hover:text-white">Wallet Intelligence</Link>
             <Link to="/smart-money" className="transition-colors hover:text-white">Smart Money (Q1 2027)</Link>
             <Link to="/pricing" className="transition-colors hover:text-white">Pricing</Link>

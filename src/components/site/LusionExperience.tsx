@@ -173,9 +173,9 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
 
     gl_PointSize = uSize * aScale * (150.0 / -mvPosition.z);
 
-    // Alternating Solana neon palette
-    vColor = mix(vec3(0.6, 0.27, 1.0), vec3(0.0, 1.0, 0.64), step(0.5, aRandomness.x));
-    vAlpha = clamp(1.0 - (radius / 6.5), 0.15, 0.75);
+    // Alternating subtle Solana neon palette
+    vColor = mix(vec3(0.55, 0.22, 0.95), vec3(0.0, 0.88, 0.55), step(0.5, aRandomness.x));
+    vAlpha = clamp(1.0 - (radius / 3.0), 0.08, 0.4);
   }
 `;
 
@@ -254,7 +254,7 @@ export function LusionExperience() {
       uFilmThickness: { value: 2.8 },
       uSolanaPurple: { value: new THREE.Color("#9945FF") },
       uSolanaGreen: { value: new THREE.Color("#00FFA3") },
-      uBaseColor: { value: new THREE.Color("#050508") },
+      uBaseColor: { value: new THREE.Color("#020204") },
     };
 
     const coreMaterial = new THREE.ShaderMaterial({
@@ -275,7 +275,7 @@ export function LusionExperience() {
     const particleRandomness = new Float32Array(particleCount * 3);
 
     for (let i = 0; i < particleCount; i++) {
-      const radius = 1.8 + Math.random() * 3.8;
+      const radius = 1.4 + Math.random() * 1.5;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(Math.random() * 2 - 1);
 
@@ -296,7 +296,7 @@ export function LusionExperience() {
 
     const particleUniforms = {
       uTime: { value: 0 },
-      uSize: { value: 14.0 },
+      uSize: { value: 8.0 },
     };
 
     const particleMaterial = new THREE.ShaderMaterial({
@@ -482,8 +482,8 @@ export function LusionExperience() {
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-0 h-full w-full overflow-hidden opacity-90 transition-opacity duration-1000"
       style={{
-        maskImage: "radial-gradient(ellipse 90% 90% at 50% 40%, black 60%, transparent 100%)",
-        WebkitMaskImage: "radial-gradient(ellipse 90% 90% at 50% 40%, black 60%, transparent 100%)",
+        maskImage: "radial-gradient(ellipse 65% 75% at 75% 48%, black 40%, transparent 85%)",
+        WebkitMaskImage: "radial-gradient(ellipse 65% 75% at 75% 48%, black 40%, transparent 85%)",
       }}
     />
   );
