@@ -218,10 +218,6 @@ function Dashboard() {
   async function handleAddWallet(data: { address: string; label: string; tags: string[] }) {
     const res = await add({ data });
     if (res.ok) {
-      recordSeasonOnePointEvent({
-        kind: "wallet_tracked",
-        identifier: data.address,
-      });
       if (typeof window !== "undefined") {
         const local = localStorage.getItem("cadelyt_local_tracked_wallets");
         const existing: TrackedWalletItem[] = local ? JSON.parse(local) : [];
