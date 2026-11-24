@@ -308,10 +308,8 @@ function Dashboard() {
 
   return (
     <div className="relative min-h-screen bg-black text-white flex flex-col md:flex-row antialiased selection:bg-white selection:text-black">
-      {/* Ambient Solana Stardust Field in Dashboard Background */}
-      <div className="pointer-events-none fixed inset-0 z-0 opacity-40">
-        <LusionExperience />
-      </div>
+      {/* Lusion 3D Liquid Organic Core & Ambient Particle Field */}
+      <LusionExperience />
 
       {/* Desktop Persistent Sidebar */}
       <div className="relative z-10 hidden md:block w-72 shrink-0">
