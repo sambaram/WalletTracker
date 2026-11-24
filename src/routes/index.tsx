@@ -9,6 +9,7 @@ import { Reveal } from "@/components/site/Reveal";
 import { useSession } from "@/hooks/use-session";
 import { WalletConnectModal } from "@/components/wallet/WalletConnectModal";
 import { HeroWalletSearch } from "@/components/site/HeroWalletSearch";
+import { LusionExperience } from "@/components/site/LusionExperience";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -106,6 +107,7 @@ function Home() {
 
   return (
     <MarketingLayout>
+      <LusionExperience />
       {/* Editorial Header Status Strip */}
       <div className="border-b border-white/[0.06] bg-black/60 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-8 py-2.5 text-xs font-sans text-zinc-400 md:px-12">
@@ -216,7 +218,7 @@ function Home() {
       </section>
 
       {/* Editorial Capabilities Comp-Card Grid */}
-      <section className="border-b border-white/[0.08] bg-black">
+      <section className="border-b border-white/[0.08] bg-black/80 backdrop-blur-xl relative z-10">
         <div className="mx-auto max-w-7xl px-8 py-32 md:px-12 md:py-44">
           <Reveal>
             <div className="editorial-eyebrow mb-6">CAPABILITIES // 01</div>
@@ -255,7 +257,7 @@ function Home() {
       </section>
 
       {/* Editorial Execution Pipeline */}
-      <section className="border-b border-white/[0.08] bg-black">
+      <section className="border-b border-white/[0.08] bg-black/80 backdrop-blur-xl relative z-10">
         <div className="mx-auto max-w-7xl px-8 py-32 md:px-12 md:py-44">
           <Reveal>
             <div className="editorial-eyebrow mb-6">ARCHITECTURE // 02</div>
@@ -287,7 +289,7 @@ function Home() {
       </section>
 
       {/* Membership & Subscription Section */}
-      <section className="border-b border-white/[0.08] bg-black px-8 py-32 md:px-12 md:py-44">
+      <section className="border-b border-white/[0.08] bg-black/85 backdrop-blur-xl relative z-10 px-8 py-32 md:px-12 md:py-44">
         <div className="mx-auto max-w-5xl">
           <Reveal className="text-center">
             <div className="editorial-eyebrow mb-6">MEMBERSHIP // 03</div>
