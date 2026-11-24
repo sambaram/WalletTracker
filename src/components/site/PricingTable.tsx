@@ -243,16 +243,16 @@ export function PricingTable() {
                     type="button"
                     onClick={() => handleStartPlan("pro")}
                     variant="default"
-                    className="w-full h-12 rounded-full bg-white text-black hover:bg-zinc-200 font-semibold shadow-md press cursor-pointer"
+                    className="w-full h-12 px-4 rounded-full bg-white text-black hover:bg-zinc-200 text-xs sm:text-sm font-semibold shadow-md press cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis"
                   >
-                    Upgrade to Pro Pilot ($49 USD)
+                    Upgrade to Pro Pilot
                   </Button>
                 ) : (
                   <Button
                     type="button"
                     onClick={() => handleStartPlan("pro")}
                     variant="default"
-                    className="w-full h-12 rounded-full bg-white text-black hover:bg-zinc-200 font-semibold shadow-md press cursor-pointer"
+                    className="w-full h-12 px-4 rounded-full bg-white text-black hover:bg-zinc-200 text-xs sm:text-sm font-semibold shadow-md press cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis"
                   >
                     Get Pro Pilot
                   </Button>
