@@ -6,9 +6,9 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 gsap.registerPlugin(ScrollTrigger);
 
 // -----------------------------------------------------------------------------
-// GLSL Shaders: Lusion.co Tactile 3D Liquid Organic Iridescent Glass Core
-// Note: Uses screen-space derivatives (dFdx/dFdy) for tack-sharp 3D surface
-// geometric normals, multi-lobe specular studio lighting, and cavity AO.
+// GLSL Shaders: Lusion.co Original Liquid Iridescent Core with 3D Surface Normals
+// Exact original colors: Solana Green (#00FFA3), Solana Purple (#9945FF), Obsidian (#050508)
+// Upgraded only with screen-space geometric normals (dFdx/dFdy) so 3D waves are crisp.
 // -----------------------------------------------------------------------------
 
 const CORE_VERTEX_SHADER = /* glsl */ `
@@ -75,19 +75,19 @@ const CORE_VERTEX_SHADER = /* glsl */ `
     vUv = uv;
     
     // Liquid organic undulation waves
-    float noise1 = snoise(position * 1.15 + vec3(0.0, 0.0, uTime * 0.32));
-    float noise2 = snoise(position * 2.3 - vec3(uTime * 0.18, 0.0, 0.0)) * 0.45;
+    float noise1 = snoise(position * 1.2 + vec3(0.0, 0.0, uTime * 0.35));
+    float noise2 = snoise(position * 2.4 - vec3(uTime * 0.2, 0.0, 0.0)) * 0.5;
     
-    // Smooth cursor proximity reaction
+    // Mouse interaction displacement ripple
     vec3 mouseRay = vec3(uMouse.x * 2.0, uMouse.y * 2.0, 1.0);
     float mouseDist = length(position - mouseRay);
-    float mouseInteraction = sin(clamp(1.0 - mouseDist * 0.4, 0.0, 1.0) * 3.14159) * 0.22;
+    float mouseInteraction = sin(clamp(1.0 - mouseDist * 0.4, 0.0, 1.0) * 3.14159) * 0.25;
 
     float displacement = (noise1 + noise2) * uDistortion + mouseInteraction;
     vDisplacement = displacement;
 
     vec3 newPos = position + normal * displacement;
-    vNormal = normalize(normalMatrix * normal);
+    vNormal = normalize(normalMatrix * (normal + vec3(noise1 * 0.2, noise2 * 0.2, 0.0)));
 
     vec4 worldPos = modelMatrix * vec4(newPos, 1.0);
     vWorldPosition = worldPos.xyz;
@@ -125,7 +125,7 @@ const CORE_FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
-    // 1. Calculate true screen-space geometric normals for tack-sharp 3D surface creases
+    // True 3D geometric surface normal calculated from screen-space derivatives
     vec3 dX = dFdx(vViewPosition);
     vec3 dY = dFdy(vViewPosition);
     vec3 N = normalize(cross(dX, dY));
@@ -133,73 +133,53 @@ const CORE_FRAGMENT_SHADER = /* glsl */ `
     vec3 V = normalize(vViewPosition);
     if (dot(N, V) < 0.0) N = -N;
 
-    float NdotV = clamp(dot(N, V), 0.0, 1.0);
+    // Fresnel reflectance factor
+    float NdotV = max(dot(N, V), 0.0);
     float fresnel = pow(1.0 - NdotV, 3.2);
 
-    // 2. High-precision Multi-Lobe Studio Lighting
-    // (A) Studio Key Light (Upper-Right Key)
-    vec3 lightKey = normalize(vec3(1.4, 2.0, 2.2));
-    vec3 HKey = normalize(lightKey + V);
-    float NdotLKey = max(dot(N, lightKey), 0.0);
-    float specKeySharp = pow(max(dot(N, HKey), 0.0), 96.0);
-    float specKeyBroad = pow(max(dot(N, HKey), 0.0), 22.0);
+    // Optical path difference for thin-film iridescence (Exact original formula)
+    float opd = NdotV * uFilmThickness + vDisplacement * 1.5 + sin(uTime * 0.4) * 0.15;
+    vec3 iridescence = spectralPalette(opd);
 
-    // (B) Solana Emerald Rim Light (Grazing Right Rim)
-    vec3 lightGreen = normalize(vec3(2.4, 0.3, 1.2));
-    vec3 HGreen = normalize(lightGreen + V);
-    float specGreen = pow(max(dot(N, HGreen), 0.0), 48.0) * 2.2;
-
-    // (C) Solana Purple Fill Light (Opposing Left Fill)
-    vec3 lightPurple = normalize(vec3(-2.2, -0.8, 1.4));
-    vec3 HPurple = normalize(lightPurple + V);
-    float specPurple = pow(max(dot(N, HPurple), 0.0), 48.0) * 1.9;
-
-    // 3. Tactile 3D Depth & Cavity Ambient Occlusion
-    // Displaced wave peaks are glossy and reflective; valleys have deep, rich shadow
-    float ao = clamp(vDisplacement * 2.8 + 0.95, 0.4, 1.2);
-
-    // 4. Procedural Studio Environment Reflection
-    vec3 R = reflect(-V, N);
-    // Studio softbox strip reflection along top curvature
-    float softbox = smoothstep(0.65, 0.98, R.y) * smoothstep(-0.4, 0.5, R.z) * 1.5;
-    // Ambient metallic environment bounce
-    vec3 envReflection = mix(uSolanaPurple * 0.45, uSolanaGreen * 0.5, clamp(R.x * 0.5 + 0.5, 0.0, 1.0));
-    envReflection += vec3(softbox);
-
-    // 5. Dynamic Surface Iridescence (Waves across the 3D body shift colors as they roll)
-    float wavePhase = NdotV * 1.6 + vDisplacement * 2.4 + sin(uTime * 0.35) * 0.12;
-    vec3 iridescence = spectralPalette(wavePhase);
-
-    // 6. Chromatic Dispersion Highlights (RGB split along grazing angles)
+    // Chromatic dispersion highlights
     float rReflect = pow(1.0 - max(dot(N, V + vec3(uDispersion, 0.0, 0.0)), 0.0), 4.0);
     float gReflect = pow(1.0 - max(dot(N, V), 0.0), 4.0);
     float bReflect = pow(1.0 - max(dot(N, V - vec3(uDispersion, 0.0, 0.0)), 0.0), 4.0);
-    vec3 chromaticRim = vec3(rReflect, gReflect, bReflect) * 0.7;
+    vec3 dispersionHighlight = vec3(rReflect, gReflect, bReflect);
 
-    // 7. Base Body Shading (Dark Polished Obsidian Crystal with Diffuse Curvature)
-    // Diffuse wrap lighting gives the core palpable 3D roundness instead of a flat black hole
-    vec3 darkTitanium = vec3(0.03, 0.045, 0.07);
-    vec3 deepCore = vec3(0.008, 0.012, 0.018);
-    vec3 bodyShading = mix(deepCore, darkTitanium, NdotLKey * 0.6 + (1.0 - NdotV) * 0.4) * ao;
+    // Grazing rim & 3D wave specular highlights (using exact Solana Green and Solana Purple)
+    vec3 light1 = normalize(vec3(1.2, 1.8, 2.0));
+    vec3 light2 = normalize(vec3(-1.5, -1.0, -1.0));
+    
+    // Grazing rim
+    float rim1 = pow(max(dot(N, light1), 0.0), 18.0) * 2.2;
+    float rim2 = pow(max(dot(N, light2), 0.0), 24.0) * 1.8;
+    
+    // Front-facing wave specular glints to bring out palpable 3D ripples
+    vec3 H1 = normalize(light1 + V);
+    vec3 H2 = normalize(light2 + V);
+    float spec1 = pow(max(dot(N, H1), 0.0), 28.0) * 1.6;
+    float spec2 = pow(max(dot(N, H2), 0.0), 28.0) * 1.2;
+    
+    vec3 specularHighlights = (rim1 + spec1) * uSolanaGreen + (rim2 + spec2) * uSolanaPurple;
 
-    // 8. Master Beauty Composite
-    vec3 finalColor = bodyShading;
-    // Layer 1: Iridescent oil-slick film across surface curves
-    finalColor += iridescence * (fresnel * 0.82 + 0.14 * ao);
-    // Layer 2: Glossy studio reflections
-    finalColor += envReflection * (fresnel * 0.88 + 0.16);
-    // Layer 3: Tactile crystal specular highlights
-    finalColor += vec3(1.0) * (specKeySharp * 2.4 + specKeyBroad * 0.4);
-    finalColor += uSolanaGreen * specGreen;
-    finalColor += uSolanaPurple * specPurple;
-    finalColor += chromaticRim * 0.55;
+    // Subsurface scattering glow (Exact original formula)
+    float sss = pow(max(dot(-N, light1), 0.0), 3.0) * 0.4;
+    vec3 sssGlow = mix(uSolanaPurple, uSolanaGreen, 0.5) * sss;
 
-    gl_FragColor = vec4(finalColor, 0.98);
+    // Final Beauty Composite (Exact original composite from first version)
+    vec3 finalColor = uBaseColor;
+    finalColor = mix(finalColor, iridescence, fresnel * 0.9);
+    finalColor += dispersionHighlight * 0.6;
+    finalColor += specularHighlights;
+    finalColor += sssGlow;
+
+    gl_FragColor = vec4(finalColor, 0.94);
   }
 `;
 
 // -----------------------------------------------------------------------------
-// Particle Swarm Shaders: Subtle Crisp Cosmic Stardust Swirl
+// Particle Swarm Shaders: Exact Original Solana Swirl from First Version
 // -----------------------------------------------------------------------------
 
 const PARTICLE_VERTEX_SHADER = /* glsl */ `
@@ -219,11 +199,11 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
     vec3 pos = position;
 
     // Orbital 3D swirl around central core
-    float angle = uTime * 0.22 * aRandomness.x + aRandomness.y * 6.28;
+    float angle = uTime * 0.25 * aRandomness.x + aRandomness.y * 6.28;
     float radius = length(pos.xz);
-    pos.x = cos(angle) * radius + aRandomness.z * sin(uTime * 0.35);
-    pos.z = sin(angle) * radius + aRandomness.z * cos(uTime * 0.35);
-    pos.y += sin(uTime * 0.45 + aRandomness.x * 10.0) * 0.28;
+    pos.x = cos(angle) * radius + aRandomness.z * sin(uTime * 0.4);
+    pos.z = sin(angle) * radius + aRandomness.z * cos(uTime * 0.4);
+    pos.y += sin(uTime * 0.5 + aRandomness.x * 10.0) * 0.3;
 
     // Gentle cursor deflection
     vec2 m = uMouse * 3.0;
@@ -233,11 +213,11 @@ const PARTICLE_VERTEX_SHADER = /* glsl */ `
     vec4 mvPosition = viewMatrix * modelMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    gl_PointSize = uSize * aScale * (120.0 / -mvPosition.z);
+    gl_PointSize = uSize * aScale * (180.0 / -mvPosition.z);
 
-    // Alternating Solana neon palette (Violet & Emerald)
+    // Alternating Solana neon palette (Exact original colors)
     vColor = mix(vec3(0.6, 0.27, 1.0), vec3(0.0, 1.0, 0.64), step(0.5, aRandomness.x));
-    vAlpha = clamp(1.0 - (radius / 6.0), 0.1, 0.55);
+    vAlpha = clamp(1.0 - (radius / 7.0), 0.15, 0.85);
   }
 `;
 
@@ -248,17 +228,17 @@ const PARTICLE_FRAGMENT_SHADER = /* glsl */ `
   varying float vAlpha;
 
   void main() {
-    // Soft circular point sprite with crisp center
+    // Soft circular point sprite
     float d = length(gl_PointCoord - vec2(0.5));
     if (d > 0.5) discard;
     
-    float glow = pow(1.0 - d * 2.0, 2.5);
+    float glow = pow(1.0 - d * 2.0, 2.0);
     gl_FragColor = vec4(vColor, vAlpha * glow);
   }
 `;
 
 // -----------------------------------------------------------------------------
-// Component: LusionExperience (Signature Tactile 3D Liquid Iridescent Glass Core)
+// Component: LusionExperience (Signature Original Colors with 3D Surface Normals)
 // -----------------------------------------------------------------------------
 
 export function LusionExperience() {
@@ -305,18 +285,17 @@ export function LusionExperience() {
     masterGroup.position.set(width > 768 ? 1.65 : 0, 0, 0);
     scene.add(masterGroup);
 
-    // 2. The Liquid Iridescent Core Mesh
-    // 36 subdivisions provide razor-smooth curves (~13,000 vertices) with 60-120 FPS
+    // 2. The Liquid Iridescent Core Mesh (36 subdivisions for smooth 3D curves)
     const coreGeometry = new THREE.IcosahedronGeometry(1.65, 36);
     const coreUniforms = {
       uTime: { value: 0 },
       uMouse: { value: new THREE.Vector2(0, 0) },
-      uDistortion: { value: 0.2 },
+      uDistortion: { value: 0.16 },
       uDispersion: { value: 0.04 },
       uFilmThickness: { value: 3.2 },
       uSolanaPurple: { value: new THREE.Color("#9945FF") },
       uSolanaGreen: { value: new THREE.Color("#00FFA3") },
-      uBaseColor: { value: new THREE.Color("#030508") },
+      uBaseColor: { value: new THREE.Color("#050508") },
     };
 
     const coreMaterial = new THREE.ShaderMaterial({
@@ -324,30 +303,28 @@ export function LusionExperience() {
       fragmentShader: CORE_FRAGMENT_SHADER,
       uniforms: coreUniforms,
       transparent: true,
-      side: THREE.FrontSide, // Crisp front-face rendering, eliminates muddy backface glow
-      depthWrite: true,
-      depthTest: true,
+      side: THREE.DoubleSide, // Exact original double-sided material
     });
 
     const coreMesh = new THREE.Mesh(coreGeometry, coreMaterial);
     masterGroup.add(coreMesh);
 
-    // 3. Subtle Ambient Solana Stardust Swarm (600 refined points for delicate cosmic depth)
-    const particleCount = 600;
+    // 3. Solana Curl-Noise Particle Swarm (Exact original 2,000 particles)
+    const particleCount = 2000;
     const particlePositions = new Float32Array(particleCount * 3);
     const particleScales = new Float32Array(particleCount);
     const particleRandomness = new Float32Array(particleCount * 3);
 
     for (let i = 0; i < particleCount; i++) {
-      const radius = 2.0 + Math.random() * 3.8;
+      const radius = 2.0 + Math.random() * 4.5;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(Math.random() * 2 - 1);
 
       particlePositions[i * 3 + 0] = radius * Math.sin(phi) * Math.cos(theta);
-      particlePositions[i * 3 + 1] = (Math.random() - 0.5) * 3.5;
+      particlePositions[i * 3 + 1] = (Math.random() - 0.5) * 4.0;
       particlePositions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
 
-      particleScales[i] = 0.35 + Math.random() * 0.65;
+      particleScales[i] = 0.4 + Math.random() * 0.8;
       particleRandomness[i * 3 + 0] = 0.5 + Math.random() * 0.8;
       particleRandomness[i * 3 + 1] = Math.random();
       particleRandomness[i * 3 + 2] = (Math.random() - 0.5) * 0.6;
@@ -360,7 +337,7 @@ export function LusionExperience() {
 
     const particleUniforms = {
       uTime: { value: 0 },
-      uSize: { value: 5.0 }, // Crisp, refined stardust points
+      uSize: { value: 16.0 }, // Exact original size
       uMouse: { value: new THREE.Vector2(0, 0) },
     };
 
@@ -417,24 +394,24 @@ export function LusionExperience() {
           },
           0.1
         )
-        .to(coreUniforms.uDistortion, { value: 0.35, ease: "power2.out" }, 0.15);
+        .to(coreUniforms.uDistortion, { value: 0.32, ease: "power2.out" }, 0.15);
 
       // Chapter 2: Capabilities to Architecture / Pillars (Particles expand outward)
       tl.to(
         particleSystem.scale,
         {
-          x: 1.6,
-          y: 1.6,
-          z: 1.6,
+          x: 1.75,
+          y: 1.75,
+          z: 1.75,
           ease: "power2.inOut",
         },
         0.45
       ).to(
         coreMesh.scale,
         {
-          x: 0.82,
-          y: 0.82,
-          z: 0.82,
+          x: 0.8,
+          y: 0.8,
+          z: 0.8,
           ease: "power2.inOut",
         },
         0.45
