@@ -1,4 +1,8 @@
 import { useEffect } from "react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+
+gsap.registerPlugin(ScrollTrigger);
 
 // Augment window object for Lenis global from /vendor/lenis.min.js
 declare global {
@@ -16,6 +20,7 @@ declare global {
       syncTouch?: boolean;
       syncTouchLerp?: number;
     }) => {
+      on: (event: string, callback: (...args: any[]) => void) => void;
       raf: (time: number) => void;
       destroy: () => void;
       scrollTo: (target: string | number | HTMLElement, options?: { offset?: number; immediate?: boolean; duration?: number }) => void;
@@ -26,10 +31,10 @@ declare global {
 
 /**
  * SmoothScrollProvider
- * Official Lenis Smooth Scroll Engine (1.1.18) matching Dulcedo / Awwwards Site-of-the-Day standard.
+ * Official Lenis Smooth Scroll Engine (1.1.18) matching Lusion.co / Awwwards standard.
  * - Ultra-smooth exponential inertia physics
  * - Eliminates wheel jitter and synthetic scroll lag
- * - Native touch handling with momentum
+ * - Frame-locked with GSAP ScrollTrigger for 120 FPS buttery transitions
  */
 export function SmoothScrollProvider() {
   useEffect(() => {
@@ -37,15 +42,14 @@ export function SmoothScrollProvider() {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     let lenisInstance: any = null;
-    let rafId: number | null = null;
+    let tickerCallback: ((time: number) => void) | null = null;
 
     function initLenis() {
       if (!window.Lenis) return false;
 
-      // Dulcedo exact smooth scroll curve & inertia physics:
-      // duration 1.25s, exponential ease-out with smoothWheel and touch inertia
+      // Lusion.co signature smooth scroll curve & inertia physics:
       lenisInstance = new window.Lenis({
-        duration: 1.2,
+        duration: 1.25,
         easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
         direction: "vertical",
         gestureDirection: "vertical",
@@ -58,12 +62,15 @@ export function SmoothScrollProvider() {
 
       window.__lenis = lenisInstance;
 
-      function raf(time: number) {
-        lenisInstance?.raf(time);
-        rafId = requestAnimationFrame(raf);
-      }
+      // Frame-lock Lenis with GSAP ScrollTrigger to ensure zero desync
+      lenisInstance.on("scroll", ScrollTrigger.update);
 
-      rafId = requestAnimationFrame(raf);
+      tickerCallback = (time: number) => {
+        lenisInstance?.raf(time * 1000);
+      };
+      gsap.ticker.add(tickerCallback);
+      gsap.ticker.lagSmoothing(0);
+
       return true;
     }
 
@@ -79,14 +86,14 @@ export function SmoothScrollProvider() {
       return () => {
         clearInterval(interval);
         clearTimeout(timeout);
-        if (rafId) cancelAnimationFrame(rafId);
+        if (tickerCallback) gsap.ticker.remove(tickerCallback);
         lenisInstance?.destroy();
         delete window.__lenis;
       };
     }
 
     return () => {
-      if (rafId) cancelAnimationFrame(rafId);
+      if (tickerCallback) gsap.ticker.remove(tickerCallback);
       lenisInstance?.destroy();
       delete window.__lenis;
     };
