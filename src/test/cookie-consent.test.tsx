@@ -1,41 +1,34 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { CookieConsentBanner } from "@/components/site/CookieConsentBanner";
 
 describe("CookieConsentBanner", () => {
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
-  it("renders when consent has not been recorded", () => {
+  it("renders on mount by default on every page load", () => {
     render(<CookieConsentBanner />);
-    expect(screen.getByRole("region", { name: /cookie and privacy consent/i })).toBeDefined();
-    expect(screen.getByText(/Data Privacy & Essential Cookies/i)).toBeDefined();
-    expect(screen.getByRole("button", { name: /accept all/i })).toBeDefined();
-    expect(screen.getByRole("button", { name: /essential only/i })).toBeDefined();
+    expect(screen.getByRole("complementary", { name: /cookie and privacy consent/i })).toBeDefined();
+    expect(screen.getByText(/Privacy & Cookies:/i)).toBeDefined();
+    expect(screen.getByRole("button", { name: /accept/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /essential/i })).toBeDefined();
   });
 
-  it("does not render when consent is already accepted", () => {
-    localStorage.setItem("cadelyt_cookie_consent_v1", "accepted");
-    const { container } = render(<CookieConsentBanner />);
-    expect(container.firstChild).toBeNull();
-  });
-
-  it("saves 'accepted' to localStorage and hides when 'Accept All' is clicked", () => {
+  it("hides when 'Accept' is clicked", () => {
     render(<CookieConsentBanner />);
-    const acceptBtn = screen.getByRole("button", { name: /accept all/i });
+    const acceptBtn = screen.getByRole("button", { name: /accept/i });
     fireEvent.click(acceptBtn);
-
-    expect(localStorage.getItem("cadelyt_cookie_consent_v1")).toBe("accepted");
-    expect(screen.queryByRole("region", { name: /cookie and privacy consent/i })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: /cookie and privacy consent/i })).toBeNull();
   });
 
-  it("saves 'essential_only' to localStorage and hides when 'Essential Only' is clicked", () => {
+  it("hides when 'Essential' is clicked", () => {
     render(<CookieConsentBanner />);
-    const declineBtn = screen.getByRole("button", { name: /essential only/i });
+    const declineBtn = screen.getByRole("button", { name: /essential/i });
     fireEvent.click(declineBtn);
+    expect(screen.queryByRole("complementary", { name: /cookie and privacy consent/i })).toBeNull();
+  });
 
-    expect(localStorage.getItem("cadelyt_cookie_consent_v1")).toBe("essential_only");
-    expect(screen.queryByRole("region", { name: /cookie and privacy consent/i })).toBeNull();
+  it("hides when close X button is clicked", () => {
+    render(<CookieConsentBanner />);
+    const closeBtn = screen.getByRole("button", { name: /close banner/i });
+    fireEvent.click(closeBtn);
+    expect(screen.queryByRole("complementary", { name: /cookie and privacy consent/i })).toBeNull();
   });
 });
