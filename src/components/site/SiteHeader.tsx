@@ -111,7 +111,7 @@ export function SiteHeader() {
               {isActivePro && (
                 <Badge
                   aria-live="polite"
-                  className="h-8 rounded-full border border-emerald-400/35 bg-emerald-400/10 px-3 font-sans text-[10px] font-semibold tracking-[0.14em] text-emerald-300"
+                  className="h-8 rounded-full border border-white/20 bg-white/10 px-3 font-sans text-[10px] font-semibold tracking-[0.14em] text-zinc-200"
                 >
                   <Crown className="mr-1 h-3 w-3" />
                   VIP PRO
@@ -148,7 +148,7 @@ export function SiteHeader() {
                 {isActivePro && (
                   <div
                     aria-live="polite"
-                    className="mb-2 flex items-center justify-center rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 font-sans text-[10px] font-semibold tracking-[0.14em] text-emerald-300"
+                    className="mb-2 flex items-center justify-center rounded-full border border-white/20 bg-white/10 px-3 py-2 font-sans text-[10px] font-semibold tracking-[0.14em] text-zinc-200"
                   >
                     <Crown className="mr-1.5 h-3.5 w-3.5" />
                     VIP PRO ACTIVE

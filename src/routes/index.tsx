@@ -135,7 +135,7 @@ function Home() {
         <div className="relative z-10 mx-auto max-w-5xl text-center md:text-left">
           {/* Eyebrow badge */}
           <div className="rise mb-8 inline-flex items-center gap-3 rounded-full border border-white/[0.14] bg-white/[0.04] px-5 py-2 backdrop-blur-2xl shadow-[0_4px_20px_rgba(0,0,0,0.5)]">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_10px_rgba(52,211,153,0.8)]" />
+            <span className="h-2 w-2 rounded-full bg-white animate-pulse shadow-[0_0_10px_rgba(255,255,255,0.8)]" />
             <span className="font-sans text-xs uppercase tracking-[0.18em] text-white/95 font-semibold drop-shadow-sm">
               SOLANA CAPITAL INTELLIGENCE
             </span>
