@@ -12,7 +12,13 @@ import { getUserEntitlement } from "@/lib/billing.functions";
 
 export function Wordmark({ className }: { className?: string }) {
   return (
-    <Link to="/" className={cn("text-[17px] font-medium tracking-[0.22em] font-sans transition-opacity hover:opacity-80", className)}>
+    <Link
+      to="/"
+      className={cn(
+        "text-[17px] font-bold tracking-[0.24em] font-sans bg-gradient-to-b from-white via-white/95 to-white/60 bg-clip-text text-transparent drop-shadow-[0_2px_10px_rgba(255,255,255,0.2)] transition-opacity hover:opacity-85",
+        className,
+      )}
+    >
       CADELYT
     </Link>
   );
@@ -79,11 +85,11 @@ export function SiteHeader() {
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-8 md:px-12">
         <div className="flex items-center gap-12">
           <Wordmark />
-          <nav className="hidden items-center gap-8 text-[13px] tracking-wide text-zinc-300 font-medium md:flex">
-            <Link to="/wallet-intelligence" className="transition-colors hover:text-white">Wallet Intelligence</Link>
-            <Link to="/smart-money" className="transition-colors hover:text-white">Smart Money (Q1 2027)</Link>
-            <Link to="/pricing" className="transition-colors hover:text-white">Pricing</Link>
-            <Link to="/docs" className="transition-colors hover:text-white">Documentation</Link>
+          <nav className="hidden items-center gap-8 text-[13px] tracking-wide text-zinc-200 font-medium md:flex">
+            <Link to="/wallet-intelligence" className="transition-colors hover:text-white drop-shadow-sm">Wallet Intelligence</Link>
+            <Link to="/smart-money" className="transition-colors hover:text-white drop-shadow-sm">Smart Money (Q1 2027)</Link>
+            <Link to="/pricing" className="transition-colors hover:text-white drop-shadow-sm">Pricing</Link>
+            <Link to="/docs" className="transition-colors hover:text-white drop-shadow-sm">Documentation</Link>
           </nav>
         </div>
         <div className="hidden items-center gap-3 md:flex">

@@ -133,21 +133,22 @@ function Home() {
 
         <div className="relative z-10 mx-auto max-w-5xl text-center md:text-left">
           {/* Eyebrow badge */}
-          <div className="rise mb-8 inline-flex items-center gap-3 rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-2 backdrop-blur-xl">
-            <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-            <span className="font-sans text-xs uppercase tracking-[0.16em] text-zinc-300 font-medium">
+          <div className="rise mb-8 inline-flex items-center gap-3 rounded-full border border-white/[0.14] bg-white/[0.04] px-5 py-2 backdrop-blur-2xl shadow-[0_4px_20px_rgba(0,0,0,0.5)]">
+            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_10px_rgba(52,211,153,0.8)]" />
+            <span className="font-sans text-xs uppercase tracking-[0.18em] text-white/95 font-semibold drop-shadow-sm">
               SOLANA CAPITAL INTELLIGENCE
             </span>
           </div>
 
           {/* Canonical Slogan in Monumental Dulcedo Editorial Typography */}
-          <h1 className="display rise text-white tracking-[-0.055em] font-normal leading-[0.92]">
-            See Wallets <br className="hidden md:block" />
-            <span className="editorial-serif italic font-light text-zinc-300">Moving</span> Solana.
+          <h1 className="display rise tracking-[-0.055em] font-normal leading-[0.92]">
+            <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(255,255,255,0.2)]">See Wallets</span> <br className="hidden md:block" />
+            <span className="editorial-serif italic font-light bg-gradient-to-b from-white via-zinc-200 to-zinc-400 bg-clip-text text-transparent drop-shadow-sm">Moving</span>{" "}
+            <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(255,255,255,0.2)]">Solana.</span>
           </h1>
 
           <p
-            className="rise mt-10 max-w-2xl text-lg md:text-xl font-normal leading-relaxed text-zinc-100"
+            className="rise mt-10 max-w-2xl text-lg md:text-xl font-normal leading-relaxed text-zinc-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]"
             style={{ animationDelay: "140ms" }}
           >
             Sub-340ms Telegram alert dispatch, automated MEV noise quarantining, and deep address forensics on Solana. Follow smart money and insider accumulation with zero bot spam.
@@ -334,13 +335,15 @@ function Home() {
       </section>
 
       {/* Final Editorial Call to Action */}
-      <section className="bg-black px-8 py-36 md:py-52 text-center">
+      <section className="relative z-10 bg-black/90 backdrop-blur-2xl border-t border-white/[0.08] px-8 py-36 md:py-52 text-center">
         <Reveal>
           <div className="editorial-eyebrow mb-6">GET STARTED</div>
-          <h2 className="display text-white tracking-[-0.055em] font-normal">
-            See Wallets <span className="editorial-serif italic text-zinc-400">Moving</span> Solana.
+          <h2 className="display tracking-[-0.055em] font-normal">
+            <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(255,255,255,0.2)]">See Wallets</span>{" "}
+            <span className="editorial-serif italic font-light bg-gradient-to-b from-white via-zinc-200 to-zinc-400 bg-clip-text text-transparent drop-shadow-sm">Moving</span>{" "}
+            <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(255,255,255,0.2)]">Solana.</span>
           </h2>
-          <p className="mx-auto mt-8 max-w-xl text-lg font-light text-zinc-400">
+          <p className="mx-auto mt-8 max-w-xl text-lg font-normal text-zinc-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
             Connect your wallet to observe and track influential Solana capital rotations today.
           </p>
           <div className="mt-12 flex justify-center">

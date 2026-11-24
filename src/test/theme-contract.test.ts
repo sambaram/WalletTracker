@@ -62,6 +62,7 @@ describe("Global Black & White Theme Contract", () => {
       "PricingTable.tsx",
       "ProductPreview.tsx",
       "SiteHeader.tsx",
+      "SiteFooter.tsx",
       "WalletActivityPanel.tsx",
       "CookieConsentBanner.tsx",
       "index.tsx",
