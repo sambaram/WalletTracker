@@ -458,8 +458,8 @@ export async function handleTelegramWebhookRequest(
           "",
           "<b>Commands:</b>",
           "/link &lt;address&gt; - Bind your Telegram for instant alerts",
+          "/watchlist - View currently tracked whale wallets",
           "/snipe &lt;mint&gt; &lt;amount&gt; - Preview a tier-correct Jupiter swap",
-          "/points - Check Airdrop Season 1 points",
           "/referral - View your referral link & commission earnings",
           "/help - Show this guide",
         ].join("\n");
