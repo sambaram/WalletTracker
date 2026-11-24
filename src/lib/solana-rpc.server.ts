@@ -43,36 +43,123 @@ export class SolanaRpcError extends Error {
   }
 }
 
-export type RpcConfig = { url: string; host: string; timeoutMs: number };
+export type RpcTier = "free" | "pro";
+
+export type RpcConfigOptions = {
+  isPro?: boolean | undefined;
+  tier?: RpcTier | undefined;
+};
+
+export type RpcConfig = {
+  url: string;
+  host: string;
+  timeoutMs: number;
+  tier?: RpcTier;
+  isDedicated?: boolean;
+};
 
 /**
  * Reads RPC configuration from the server environment.
+ * Supports tier-gated routing:
+ *  - Pro VIP users route to dedicated private endpoints (`SOLANA_RPC_URL_PRO` / `SOLANA_PRO_RPC_URL`).
+ *  - Free / Standard users route to free endpoints (`SOLANA_RPC_URL_FREE` / `SOLANA_FREE_RPC_URL` / `SOLANA_RPC_URL`).
  * Returns null when unconfigured so callers can surface a clear error rather
  * than fabricating data.
  */
 export function readRpcConfig(
   env: Record<string, string | undefined> = process.env,
+  options?: boolean | RpcConfigOptions,
 ): RpcConfig | null {
-  const raw = env["SOLANA_RPC_URL"]?.trim();
+  const isPro = typeof options === "boolean" ? options : Boolean(options?.isPro || options?.tier === "pro");
+  const tier: RpcTier = isPro ? "pro" : "free";
+
+  let raw: string | undefined;
+  let isDedicated = false;
+
+  if (isPro) {
+    raw = env["SOLANA_RPC_URL_PRO"]?.trim() || env["SOLANA_PRO_RPC_URL"]?.trim();
+    if (raw) {
+      isDedicated = true;
+    } else {
+      raw = env["SOLANA_RPC_URL"]?.trim();
+    }
+  } else {
+    raw =
+      env["SOLANA_RPC_URL_FREE"]?.trim() ||
+      env["SOLANA_FREE_RPC_URL"]?.trim() ||
+      env["SOLANA_RPC_URL"]?.trim();
+  }
+
   if (!raw) return null;
 
   let parsed: URL;
   try {
     parsed = new URL(raw);
   } catch {
-    throw new SolanaRpcError("not_configured", "SOLANA_RPC_URL is not a valid URL.");
+    const varName = isDedicated ? "SOLANA_RPC_URL_PRO" : "SOLANA_RPC_URL";
+    throw new SolanaRpcError("not_configured", `${varName} is not a valid URL.`);
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new SolanaRpcError("not_configured", "SOLANA_RPC_URL must use http(s).");
+    const varName = isDedicated ? "SOLANA_RPC_URL_PRO" : "SOLANA_RPC_URL";
+    throw new SolanaRpcError("not_configured", `${varName} must use http(s).`);
   }
 
+  const defaultTimeout = isPro ? 6_000 : DEFAULT_TIMEOUT_MS;
   const timeoutRaw = Number(env["SOLANA_RPC_TIMEOUT_MS"]);
   const timeoutMs =
     Number.isFinite(timeoutRaw) && timeoutRaw > 0 && timeoutRaw <= 60_000
       ? timeoutRaw
-      : DEFAULT_TIMEOUT_MS;
+      : defaultTimeout;
 
-  return { url: raw, host: parsed.host, timeoutMs };
+  return { url: raw, host: parsed.host, timeoutMs, tier, isDedicated };
+}
+
+/**
+ * Reads WebSocket RPC configuration with tier-gated routing support.
+ */
+export function readRpcWssConfig(
+  env: Record<string, string | undefined> = process.env,
+  options?: boolean | RpcConfigOptions,
+): { url: string; host: string; tier: RpcTier; isDedicated: boolean } | null {
+  const isPro = typeof options === "boolean" ? options : Boolean(options?.isPro || options?.tier === "pro");
+  const tier: RpcTier = isPro ? "pro" : "free";
+
+  let raw: string | undefined;
+  let isDedicated = false;
+
+  if (isPro) {
+    raw = env["SOLANA_WSS_URL_PRO"]?.trim() || env["SOLANA_PRO_WSS_URL"]?.trim();
+    if (raw) {
+      isDedicated = true;
+    } else {
+      raw = env["SOLANA_WSS_URL"]?.trim();
+    }
+  } else {
+    raw =
+      env["SOLANA_WSS_URL_FREE"]?.trim() ||
+      env["SOLANA_FREE_WSS_URL"]?.trim() ||
+      env["SOLANA_WSS_URL"]?.trim();
+  }
+
+  if (!raw) {
+    const httpRpc = readRpcConfig(env, options);
+    if (!httpRpc) return null;
+    try {
+      const parsed = new URL(httpRpc.url);
+      const protocol = parsed.protocol === "https:" ? "wss:" : "ws:";
+      raw = `${protocol}//${parsed.host}${parsed.pathname}${parsed.search}`;
+      isDedicated = Boolean(httpRpc.isDedicated);
+    } catch {
+      return null;
+    }
+  }
+
+  try {
+    const parsed = new URL(raw);
+    return { url: raw, host: parsed.host, tier, isDedicated };
+  } catch {
+    return null;
+  }
 }
 
 /** Never leak a provider API key embedded in the URL path or query. */

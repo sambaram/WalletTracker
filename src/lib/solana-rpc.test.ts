@@ -38,6 +38,34 @@ describe("readRpcConfig", () => {
     expect(() => readRpcConfig({ SOLANA_RPC_URL: "not-a-url" })).toThrow(SolanaRpcError);
     expect(() => readRpcConfig({ SOLANA_RPC_URL: "ftp://rpc.example.com" })).toThrow(SolanaRpcError);
   });
+
+  it("supports tier-gated routing between Free (standard) and Pro VIP ($300 node)", () => {
+    const env = {
+      SOLANA_RPC_URL_FREE: "https://free-node.quicknode.pro/free-key",
+      SOLANA_RPC_URL_PRO: "https://pro-node.quicknode.pro/pro-key",
+    };
+
+    // Free user routes to free endpoint
+    const freeConfig = readRpcConfig(env, false);
+    expect(freeConfig?.url).toBe("https://free-node.quicknode.pro/free-key");
+    expect(freeConfig?.tier).toBe("free");
+    expect(freeConfig?.isDedicated).toBe(false);
+
+    // Pro user routes to dedicated VIP endpoint
+    const proConfig = readRpcConfig(env, true);
+    expect(proConfig?.url).toBe("https://pro-node.quicknode.pro/pro-key");
+    expect(proConfig?.tier).toBe("pro");
+    expect(proConfig?.isDedicated).toBe(true);
+
+    // Fallback to SOLANA_RPC_URL if specific tier is not set
+    const fallbackEnv = {
+      SOLANA_RPC_URL: "https://shared-node.quicknode.pro/shared-key",
+    };
+    const fallbackFree = readRpcConfig(fallbackEnv, false);
+    const fallbackPro = readRpcConfig(fallbackEnv, true);
+    expect(fallbackFree?.url).toBe("https://shared-node.quicknode.pro/shared-key");
+    expect(fallbackPro?.url).toBe("https://shared-node.quicknode.pro/shared-key");
+  });
 });
 
 describe("redactUrl", () => {

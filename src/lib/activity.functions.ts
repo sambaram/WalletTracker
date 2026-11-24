@@ -300,6 +300,8 @@ export type SyncParams = {
   supabase: SyncClient;
   /** Optional concurrency bound for detail fetching. Defaults to 5 in production, 1 in test runner. */
   concurrency?: number | undefined;
+  /** Whether the caller is an active VIP Pro user (routes to dedicated node). */
+  isPro?: boolean | undefined;
 };
 
 export async function runSync(
@@ -412,9 +414,10 @@ export async function runSync(
   }
 
   // Configuration must be explicit: never fabricate activity when unset.
+  // Pro users automatically route to the dedicated high-speed node.
   let config: RpcConfig | null = null;
   try {
-    config = readConfig();
+    config = readConfig(process.env, params.isPro);
   } catch (error) {
     if (error instanceof SolanaRpcError) {
       console.error("syncWalletActivity:config", error.kind);
@@ -864,11 +867,32 @@ export const syncWalletActivity = createServerFn({ method: "POST" })
       // keep context.supabase
     }
 
+    const targetUserId = formatWalletUuid((context as any).walletAddress || context.userId);
+    let isPro = false;
+    try {
+      const { data: sub } = await (db as any)
+        .from("subscriptions")
+        .select("plan_id, status, current_period_end")
+        .eq("user_id", targetUserId)
+        .maybeSingle();
+      if (
+        sub &&
+        (sub.status === "active" || sub.status === "trialing") &&
+        sub.plan_id === "pro" &&
+        (!sub.current_period_end || new Date(sub.current_period_end).getTime() > Date.now())
+      ) {
+        isPro = true;
+      }
+    } catch {
+      // fallback
+    }
+
     return runSync({
       walletId: data.walletId,
       address: data.address,
       limit: data.limit,
-      userId: formatWalletUuid((context as any).walletAddress || context.userId),
+      userId: targetUserId,
+      isPro,
       supabase: db,
     });
   });
