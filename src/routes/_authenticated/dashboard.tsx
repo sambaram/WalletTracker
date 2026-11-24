@@ -348,8 +348,8 @@ function Dashboard() {
           onQuickAddWallet={() => setActiveTab("wallets")}
         />
 
-        <main className="flex-1 px-6 py-8 sm:px-10 sm:py-12 lg:px-14 lg:py-16 max-w-[1480px] w-full mx-auto">
-          <div key={activeTab} className="cadelyt-enter space-y-10">
+        <main className="flex-1 px-4 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10 max-w-5xl w-full mx-auto">
+          <div key={activeTab} className="cadelyt-enter space-y-8">
           {/* TAB 1: OVERVIEW */}
           {activeTab === "overview" && (
             <DashboardOverview

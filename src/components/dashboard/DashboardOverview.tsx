@@ -34,26 +34,26 @@ export function DashboardOverview({
   const activeCount = wallets.filter((w) => !w.is_paused).length;
 
   return (
-    <div className="space-y-12 max-w-5xl">
+    <div className="space-y-8 max-w-4xl">
       {/* Calm Editorial Hero */}
-      <div className="border-b border-zinc-900 pb-8 flex flex-col md:flex-row md:items-end justify-between gap-6">
+      <div className="border-b border-zinc-900 pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <span className="text-[11px] font-sans uppercase tracking-[0.2em] text-zinc-500 font-medium">
+          <span className="text-[10px] font-sans uppercase tracking-[0.2em] text-zinc-500 font-medium">
             CADELYT TERMINAL // SURVEILLANCE
           </span>
-          <h1 className="text-3xl sm:text-4xl font-normal tracking-tight text-white mt-2 font-display">
+          <h1 className="text-2xl sm:text-3xl font-normal tracking-tight text-white mt-1.5 font-display">
             On-Chain <span className="font-serif italic text-zinc-400">Intelligence</span> &amp; Telemetry.
           </h1>
-          <p className="text-zinc-500 text-sm mt-2 max-w-xl font-light">
+          <p className="text-zinc-500 text-xs sm:text-sm mt-1.5 max-w-lg font-light leading-relaxed">
             Real-time Solana ledger inspection, sub-340ms Telegram alert pipeline, and automated MEV noise quarantine.
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           <Button
             size="sm"
             onClick={() => onNavigateTab("wallets")}
-            className="h-8 px-4 rounded-lg bg-white text-black hover:bg-zinc-200 text-xs font-medium cursor-pointer"
+            className="h-8 px-3.5 rounded-lg bg-white text-black hover:bg-zinc-200 text-xs font-medium cursor-pointer"
           >
             <Plus className="mr-1.5 h-3.5 w-3.5" /> Track Target
           </Button>
@@ -61,7 +61,7 @@ export function DashboardOverview({
             size="sm"
             variant="outline"
             onClick={() => onNavigateTab("activity")}
-            className="h-8 px-4 rounded-lg border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium cursor-pointer"
+            className="h-8 px-3.5 rounded-lg border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium cursor-pointer"
           >
             Live Activity <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
           </Button>
@@ -69,52 +69,52 @@ export function DashboardOverview({
       </div>
 
       {/* Quiet Key Metrics Row - 4 Clean Columns without Clutter Boxes */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-6 py-2 border-b border-zinc-900 pb-10">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 py-1 border-b border-zinc-900 pb-8">
         <div>
-          <div className="text-[11px] font-sans uppercase tracking-wider text-zinc-500">
+          <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-500">
             Monitored Targets
           </div>
-          <div className="text-2xl sm:text-3xl font-light text-white font-sans mt-2 tabular">
+          <div className="text-2xl font-light text-white font-sans mt-1.5 tabular">
             {wallets.length} <span className="text-xs text-zinc-600 font-light">/ {effectiveLimit}</span>
           </div>
-          <div className="text-[11px] text-zinc-500 font-sans mt-1">
+          <div className="text-[11px] text-zinc-500 font-sans mt-0.5">
             {activeCount} active · {wallets.length - activeCount} paused
           </div>
         </div>
 
         <div>
-          <div className="text-[11px] font-sans uppercase tracking-wider text-zinc-500">
+          <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-500">
             Telemetry Feed
           </div>
-          <div className="text-2xl sm:text-3xl font-light text-white font-sans mt-2 flex items-center gap-2">
+          <div className="text-2xl font-light text-white font-sans mt-1.5 flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-emerald-400" />
             <span>Active</span>
           </div>
-          <div className="text-[11px] text-zinc-500 font-sans mt-1">
+          <div className="text-[11px] text-zinc-500 font-sans mt-0.5">
             WebSocket logsSubscribe
           </div>
         </div>
 
         <div>
-          <div className="text-[11px] font-sans uppercase tracking-wider text-zinc-500">
+          <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-500">
             Dispatch Latency
           </div>
-          <div className="text-2xl sm:text-3xl font-light text-white font-sans mt-2 tabular">
+          <div className="text-2xl font-light text-white font-sans mt-1.5 tabular">
             &lt; 340<span className="text-xs text-zinc-500 font-sans">ms</span>
           </div>
-          <div className="text-[11px] text-zinc-500 font-sans mt-1">
+          <div className="text-[11px] text-zinc-500 font-sans mt-0.5">
             Zero mempool front-run
           </div>
         </div>
 
         <div>
-          <div className="text-[11px] font-sans uppercase tracking-wider text-zinc-500">
+          <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-500">
             License Tier
           </div>
-          <div className="text-2xl sm:text-3xl font-light text-white font-sans mt-2">
+          <div className="text-2xl font-light text-white font-sans mt-1.5">
             {isPro ? "Pro Pilot" : "Free"}
           </div>
-          <div className="text-[11px] text-zinc-500 font-sans mt-1">
+          <div className="text-[11px] text-zinc-500 font-sans mt-0.5">
             {isPro ? "Full quota unlocked" : "Standard capacity"}
           </div>
         </div>
