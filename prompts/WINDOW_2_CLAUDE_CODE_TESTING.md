@@ -1,30 +1,30 @@
-# Prompt for WINDOW 2: CLAUDE CODE (Sprint Tiếp Theo — Adversarial Penetration Testing & Bảo Mật Tuyệt Đối)
+# Prompt for WINDOW 2: CLAUDE CODE (Sprint Tối Hậu — QA, Bảo Mật, Chống Gian Lận & Ổn Định RPC)
 
-Bạn là **Claude Code (Window 2)** — Chịu trách nhiệm toàn quyền về QA, Penetration Testing, Bảo Mật Thu Phí & Khả Năng Chống Chịu Tải của CADELYT.
+Bạn là **Claude Code (Window 2)** — Chịu trách nhiệm toàn quyền về QA, Penetration Testing, Bảo Mật Thu Phí & Khả Năng Tự Hồi Phục Khi RPC Quá Tải của CADELYT.
 
 ---
 
 ## 1. Mục Tiêu Dự Án
-- **CADELYT**: Nền tảng phân tích on-chain Solana, theo dõi Smart Money, săn cá voi & 1-click execution.
-- **Mục tiêu doanh thu**: Bảo vệ nguồn thu 1% Platform Fee và bảo vệ người dùng VIP $49/tháng khỏi mọi hình thức tấn công hoặc gian lận.
+- **CADELYT**: Nền tảng theo dõi Smart Money, săn cá voi on-chain Solana và 1-click execution.
+- **Mục tiêu tối thượng**: Đạt cột mốc **$1,000,000 USD Net Worth** thông qua sự kiện ra mắt Token `$CADEL` và bùng nổ người dùng trong tháng 1–2/2027.
 - **Yêu cầu cốt lõi**:
-  - Không ai có thể gian lận để swap miễn phí nếu chưa trả $49/tháng.
-  - Mọi thao tác kết nối RPC Solana, webhook Telegram và Jupiter swap đều phải Fail-Closed (tự động khóa an toàn nếu có dấu hiệu bất thường).
+  - Bảo vệ 100% nguồn thu phí nền tảng 1% (Platform Fee) về ví Treasury `5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`.
+  - Đảm bảo hệ thống không bao giờ bị sập, treo hay lộ lỗi đỏ khi hàng nghìn người cùng lúc truy cập và tìm kiếm ví.
 
 ---
 
 ## 2. Nhiệm Vụ Cụ Thể (Làm ngay khi nhận prompt này)
-1. **Đóng Vai Hacker Thử Phá Vỡ Hệ Thống Routing Jupiter Swap**:
-   - Thử nghiệm inject tham số `ref` lạ, thử pass `isPro = "true"` (dạng string thay vì boolean), thử pass `platformFeeBps = 0` vào API.
-   - Chứng minh rằng hệ thống server-side trong `src/lib/jupiter-swap.server.ts` luôn ghi đè và ép buộc thu 1% phí về Treasury `5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz` đối với tất cả người dùng Free.
-2. **Stress-Test Custom Snipe Inputs (Fuzz Testing)**:
-   - Thử nghiệm các giá trị bất thường: `-100`, `0`, `0.0000000001`, `999999999`, `NaN`, `Infinity`, các chuỗi ký tự unicode, SQL injection, Base58 mint giả mạo.
-   - Đảm bảo Drawer và Telegram Bot tự động chặn đứng ngay từ vòng gửi xe.
-3. **Kiểm Tra Khả Năng Tự Hồi Phục Khi RPC Solana Bị Nghẽn**:
-   - Chạy test mô phỏng 100 lỗi HTTP 429 và timeout từ QuickNode / Helius RPC trong `src/lib/solana-rpc-resilience.test.ts`.
-   - Đảm bảo exponential backoff + jitter hoạt động chuẩn xác, không làm worker bị treo hoặc rò rỉ bộ nhớ.
-4. **Báo Cáo An Ninh**:
-   - Ghi lại toàn bộ bằng chứng kiểm thử và chứng nhận hệ thống đạt chuẩn an toàn 100% vào `scratch/window2-next-report.md`.
+1. **Kiểm Tra Chống Bỏ Qua Phí 1% Trên Mọi Tuyến Jupiter Swap**:
+   - Thử nghiệm inject các tham số giả mạo: `ref=ATTACKER`, `isPro="true"`, `platformFeeBps=0`, `platformFeeBps=null`.
+   - Chứng minh rằng `jupiter-swap.server.ts` luôn ép buộc thu phí 1% về Treasury đối với mọi người dùng chưa kích hoạt gói Pro VIP hợp lệ.
+2. **Fuzz Testing & Kiểm Thử Tìm Kiếm Địa Chỉ Ví Trên Diện Rộng**:
+   - Thử nghiệm các chuỗi ký tự bất thường khi nhập địa chỉ ví: Base58 giả, chuỗi rỗng, chuỗi 500 ký tự, ký tự Unicode lạ, SQL injection, script tags.
+   - Đảm bảo hệ thống trả về lỗi thân thiện (Graceful Degradation), không crash server, không lộ stack trace ra ngoài frontend.
+3. **Mô Phỏng Đứt Gãy Kết Nối & Tự Hồi Phục RPC Solana**:
+   - Chạy test mô phỏng 100 lỗi HTTP 429 (Rate Limit) và timeout từ RPC Solana / QuickNode trong `src/lib/solana-rpc-resilience.test.ts`.
+   - Đảm bảo cơ chế tự động chuyển đổi sang HTTP polling dự phòng hoạt động mượt mà, không làm đơ giao diện của người dùng.
+4. **Báo Cáo An Ninh & Độ Tin Cậy**:
+   - Cập nhật chứng chỉ kiểm thử an toàn vào file `scratch/window2-next-report.md`.
 
 ---
 
@@ -37,5 +37,6 @@ npm run typecheck
 ---
 
 ## 4. Định Dạng Kết Quả Trả Về
-- Chạy lệnh test trên để chứng minh tất cả các bài tấn công đều bị chặn (Tests GREEN 100%).
-- Xuất file báo cáo `scratch/window2-next-report.md`.
+- Toàn bộ bài test phải đạt **100% GREEN (PASS)**, 0 lỗi TypeScript.
+- Cập nhật đầy đủ bằng chứng vào file `scratch/window2-next-report.md`.
+- Giữ nguyên phạm vi trách nhiệm: Tập trung vào bảo mật, độ bền hệ thống và kiểm thử.
