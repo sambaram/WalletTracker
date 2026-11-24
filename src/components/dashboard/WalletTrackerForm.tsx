@@ -76,17 +76,17 @@ export function WalletTrackerForm({
   }
 
   return (
-    <div className="rounded-xl border border-zinc-900 bg-zinc-950 p-5 sm:p-6 relative overflow-hidden transition-colors">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-zinc-900">
+    <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-2xl p-5 sm:p-6 relative overflow-hidden shadow-[0_10px_35px_rgba(0,0,0,0.5)] transition-all">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-white/[0.08]">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/50">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.12] bg-white/[0.04] text-white shadow-[0_2px_10px_rgba(0,0,0,0.5)]">
             <Wallet className="h-4 w-4 text-white" />
           </div>
           <div>
-            <h2 className="text-sm font-medium tracking-tight text-white font-sans">
+            <h2 className="text-sm font-semibold tracking-tight font-sans bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">
               Track New Solana Wallet
             </h2>
-            <p className="text-xs text-zinc-500 mt-0.5 font-light">
+            <p className="text-xs text-zinc-300 mt-0.5 font-normal drop-shadow-sm">
               Live transaction indexing begins immediately upon registration.
             </p>
           </div>
@@ -95,11 +95,7 @@ export function WalletTrackerForm({
         <div className="flex items-center gap-2">
           <Badge
             variant="outline"
-            className={
-              isAtCapacity
-                ? "rounded-md border-zinc-700 bg-zinc-900 text-zinc-300 font-sans text-[10px] px-2.5 py-0.5 tabular-nums"
-                : "rounded-md border-zinc-800 bg-zinc-900/40 text-zinc-400 font-sans text-[10px] px-2.5 py-0.5 tabular-nums"
-            }
+            className="rounded-full border border-white/[0.12] bg-white/[0.04] text-zinc-200 font-mono text-[10px] px-3 py-1 backdrop-blur-md"
           >
             {walletCount} / {effectiveLimit} Wallets
           </Badge>

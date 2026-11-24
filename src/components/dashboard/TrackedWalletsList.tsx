@@ -49,25 +49,25 @@ export function TrackedWalletsList({
   };
 
   return (
-    <div className="rounded-xl border border-zinc-900 bg-zinc-950 overflow-hidden mt-6 transition-colors">
+    <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-2xl overflow-hidden mt-6 shadow-[0_10px_35px_rgba(0,0,0,0.5)] transition-all">
       {/* Header with Command Search */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-900 px-5 sm:px-6 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 sm:px-6 py-4">
         <div>
-          <h2 className="text-sm font-medium tracking-tight text-white font-sans">Watchlist</h2>
-          <p className="text-xs text-zinc-500 mt-0.5 tabular-nums">
+          <h2 className="text-sm font-semibold tracking-tight font-sans bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">Watchlist</h2>
+          <p className="text-xs text-zinc-300 mt-0.5 tabular-nums drop-shadow-sm">
             {wallets.length} monitored wallet{wallets.length === 1 ? "" : "s"} on Solana Mainnet
           </p>
         </div>
 
         <div className="relative w-full sm:w-64">
-          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-400" />
           <input
             type="text"
             placeholder="Search watchlist..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search watchlist"
-            className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-zinc-800 bg-black text-xs font-sans text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-zinc-700 transition-colors"
+            className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-white/[0.12] bg-white/[0.03] text-xs font-sans text-white placeholder-zinc-500 focus:outline-none focus:border-white/30 backdrop-blur-md transition-all"
           />
         </div>
       </div>

@@ -19,6 +19,7 @@ import { DashboardSettingsView } from "@/components/dashboard/DashboardSettingsV
 import { ReferralEarningsView } from "@/components/dashboard/ReferralEarningsView";
 import { SeasonOneBanner } from "@/components/site/SeasonOneBanner";
 import { recordSeasonOnePointEvent } from "@/lib/season-one-points";
+import { LusionExperience } from "@/components/site/LusionExperience";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
@@ -307,6 +308,11 @@ function Dashboard() {
 
   return (
     <div className="relative min-h-screen bg-black text-white flex flex-col md:flex-row antialiased selection:bg-white selection:text-black">
+      {/* Ambient Solana Stardust Field in Dashboard Background */}
+      <div className="pointer-events-none fixed inset-0 z-0 opacity-40">
+        <LusionExperience />
+      </div>
+
       {/* Desktop Persistent Sidebar */}
       <div className="relative z-10 hidden md:block w-72 shrink-0">
         <DashboardSidebar
@@ -318,7 +324,7 @@ function Dashboard() {
           isPro={isPro}
           selectedWallet={selectedWallet}
           onSignOut={handleSignOut}
-          className="fixed inset-y-0 left-0 w-72 z-30 border-r border-zinc-900 bg-black"
+          className="fixed inset-y-0 left-0 w-72 z-30 border-r border-white/[0.08] bg-black/85 backdrop-blur-3xl shadow-[10px_0_30px_rgba(0,0,0,0.6)]"
         />
       </div>
 
@@ -326,7 +332,7 @@ function Dashboard() {
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent
           side="left"
-          className="p-0 w-80 bg-black border-r border-white/[0.08] shadow-[30px_0_60px_-15px_rgba(0,0,0,0.9)] text-white"
+          className="p-0 w-80 bg-black/95 backdrop-blur-3xl border-r border-white/[0.12] shadow-[30px_0_60px_-15px_rgba(0,0,0,0.9)] text-white"
         >
           <DashboardSidebar
             activeTab={activeTab}

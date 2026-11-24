@@ -142,45 +142,45 @@ export function DashboardSettingsView({
   return (
     <div className="space-y-8 max-w-4xl">
       {/* Account Identity */}
-      <div className="rounded-2xl border border-zinc-900 bg-zinc-950 p-6 sm:p-8">
-        <h2 className="text-sm font-semibold tracking-tight text-white mb-1 font-display">
+      <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-2xl p-6 sm:p-8 shadow-[0_10px_35px_rgba(0,0,0,0.5)]">
+        <h2 className="text-sm font-semibold tracking-tight font-sans bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm mb-1">
           Account &amp; Authentication
         </h2>
-        <p className="text-xs text-zinc-400 mb-6 leading-relaxed font-light">
+        <p className="text-xs text-zinc-300 mb-6 leading-relaxed font-normal drop-shadow-sm">
           Cryptographically signed session authenticated via Supabase Auth &amp; Row Level Security.
         </p>
 
         <div className="space-y-3 text-xs font-sans">
-          <div className="flex flex-wrap items-center justify-between gap-2 p-4 rounded-xl border border-zinc-900 bg-black">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-4 rounded-xl border border-white/[0.08] bg-white/[0.02] backdrop-blur-md">
             <div className="min-w-0">
-              <span className="text-zinc-500 block text-[10px] luxury-eyebrow">
+              <span className="text-zinc-400 block text-[10px] uppercase tracking-wider font-mono">
                 Authenticated Email
               </span>
-              <span className="text-white text-xs break-all mt-0.5 block">
+              <span className="text-white text-xs break-all mt-1 block font-medium drop-shadow-sm">
                 {userEmail || "Session Active"}
               </span>
             </div>
             <Badge
               variant="outline"
-              className="rounded-full border-zinc-800 bg-zinc-900 text-zinc-300 text-[10px] px-2.5"
+              className="rounded-full border border-white/[0.14] bg-white/[0.04] text-zinc-200 text-[10px] px-3 py-1 backdrop-blur-md"
             >
               Verified
             </Badge>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl border border-zinc-900 bg-black">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl border border-white/[0.08] bg-white/[0.02] backdrop-blur-md">
             <div className="min-w-0 flex-1">
-              <span className="text-zinc-500 block text-[10px] luxury-eyebrow">
+              <span className="text-zinc-400 block text-[10px] uppercase tracking-wider font-mono">
                 Internal User ID
               </span>
-              <span className="text-zinc-300 text-xs break-all mt-0.5 block">{userId || "—"}</span>
+              <span className="text-zinc-200 text-xs break-all mt-1 block font-mono">{userId || "—"}</span>
             </div>
             {userId && (
               <Button
                 size="sm"
                 variant="ghost"
                 onClick={copyUserId}
-                className="h-7 rounded-full text-xs text-zinc-300 hover:text-white hover:bg-zinc-900 border border-zinc-800 px-3 shrink-0 cursor-pointer"
+                className="h-8 rounded-full text-xs text-zinc-200 hover:text-white hover:bg-white/[0.08] border border-white/[0.12] px-3.5 shrink-0 cursor-pointer transition-all"
               >
                 {copied ? (
                   <Check className="h-3 w-3 text-white mr-1" />

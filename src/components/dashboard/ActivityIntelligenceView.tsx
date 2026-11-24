@@ -23,22 +23,23 @@ export function ActivityIntelligenceView({
   return (
     <div className="space-y-8">
       {/* Header Engine Spotlight Card */}
-      <div className="rounded-2xl border border-zinc-900 bg-zinc-950 p-6 sm:p-8">
+      <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-2xl p-6 sm:p-8 shadow-[0_10px_35px_rgba(0,0,0,0.5)]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/50">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/[0.12] bg-white/[0.04] text-white shadow-[0_2px_10px_rgba(0,0,0,0.5)]">
               <Cpu className="h-5 w-5 text-white" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-3">
-                <h2 className="text-base sm:text-xl font-medium tracking-tight text-white font-display">
-                  Activity Intelligence &amp; <span className="luxury-serif-accent italic font-normal">Forensics Engine</span>
+                <h2 className="text-base sm:text-xl font-normal tracking-tight text-white font-display">
+                  <span className="bg-gradient-to-b from-white via-white/95 to-white/70 bg-clip-text text-transparent drop-shadow-sm">Activity Intelligence &amp;</span>{" "}
+                  <span className="editorial-serif italic font-light bg-gradient-to-b from-white via-zinc-200 to-zinc-400 bg-clip-text text-transparent drop-shadow-sm">Forensics Engine</span>
                 </h2>
-                <Badge className="rounded-full bg-zinc-900 text-zinc-300 border border-zinc-800 font-sans text-[10px] tracking-wide px-2.5 py-0.5">
+                <Badge className="rounded-full border border-white/[0.14] bg-white/[0.04] text-zinc-200 font-sans text-[10px] tracking-wide px-3 py-1 backdrop-blur-md">
                   Real-time Enriched
                 </Badge>
               </div>
-              <p className="text-xs sm:text-sm text-zinc-400 mt-1 leading-relaxed font-light max-w-[65ch]">
+              <p className="text-xs sm:text-sm text-zinc-300 mt-1.5 leading-relaxed font-normal max-w-[65ch] drop-shadow-sm">
                 Multi-pass Solana transaction analysis separating genuine wallet action from passive observation.
               </p>
             </div>
@@ -51,7 +52,7 @@ export function ActivityIntelligenceView({
                 onSelectWallet(selectedWallet.id);
                 onNavigateTab("activity");
               }}
-              className="h-10 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold px-5 transition-all cursor-pointer shrink-0"
+              className="h-10 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold px-5 shadow-[0_4px_16px_rgba(255,255,255,0.25)] transition-all cursor-pointer shrink-0"
             >
               <Activity className="mr-1.5 h-3.5 w-3.5 text-black" />
               Inspect Live Stream
@@ -60,10 +61,10 @@ export function ActivityIntelligenceView({
         </div>
 
         {/* Distinct Intelligence Pillar Surface Archetypes */}
-        <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6 pt-6 border-t border-white/[0.06]">
-          <div className="rounded-2xl border border-white/[0.06] bg-black/40 p-5 space-y-2.5">
+        <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6 pt-6 border-t border-white/[0.08]">
+          <div className="rounded-2xl border border-white/[0.08] bg-black/50 backdrop-blur-xl p-5 space-y-2.5 shadow-[0_4px_20px_rgba(0,0,0,0.4)] hover:border-white/[0.18] transition-all">
             <div className="flex items-center gap-2 text-[10px] font-sans text-zinc-400">
-              <ShieldCheck className="h-4 w-4 text-white shrink-0" />
+              <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
               <span className="uppercase tracking-[0.14em]">Observed-Only Isolation</span>
             </div>
             <p className="text-xs text-zinc-300 leading-relaxed">
@@ -73,9 +74,9 @@ export function ActivityIntelligenceView({
             </p>
           </div>
 
-          <div className="rounded-2xl border border-white/[0.06] bg-black/40 p-5 space-y-2.5">
+          <div className="rounded-2xl border border-white/[0.08] bg-black/50 backdrop-blur-xl p-5 space-y-2.5 shadow-[0_4px_20px_rgba(0,0,0,0.4)] hover:border-white/[0.18] transition-all">
             <div className="flex items-center gap-2 text-[10px] font-sans text-zinc-400">
-              <Zap className="h-4 w-4 text-white shrink-0" />
+              <Zap className="h-4 w-4 text-cyan-400 shrink-0" />
               <span className="uppercase tracking-[0.14em]">MEV Tip Verification</span>
             </div>
             <p className="text-xs text-zinc-300 leading-relaxed">
@@ -84,9 +85,9 @@ export function ActivityIntelligenceView({
             </p>
           </div>
 
-          <div className="rounded-2xl border border-white/[0.06] bg-black/40 p-5 space-y-2.5">
+          <div className="rounded-2xl border border-white/[0.08] bg-black/50 backdrop-blur-xl p-5 space-y-2.5 shadow-[0_4px_20px_rgba(0,0,0,0.4)] hover:border-white/[0.18] transition-all">
             <div className="flex items-center gap-2 text-[10px] font-sans text-zinc-400">
-              <FileSearch className="h-4 w-4 text-white shrink-0" />
+              <FileSearch className="h-4 w-4 text-purple-400 shrink-0" />
               <span className="uppercase tracking-[0.14em]">SPL Token Balance Deltas</span>
             </div>
             <p className="text-xs text-zinc-300 leading-relaxed">
@@ -98,11 +99,11 @@ export function ActivityIntelligenceView({
       </div>
 
       {/* 10 Forensics Sections Reference Card */}
-      <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 p-6 sm:p-8 backdrop-blur-xl">
-        <h3 className="text-[11px] font-sans uppercase tracking-[0.18em] text-zinc-400 font-medium mb-1.5">
+      <div className="rounded-2xl border border-white/[0.08] bg-black/60 p-6 sm:p-8 backdrop-blur-2xl shadow-[0_10px_35px_rgba(0,0,0,0.5)]">
+        <h3 className="text-[11px] font-sans uppercase tracking-[0.18em] text-zinc-400 font-semibold mb-1.5">
           Integrated Forensics Drawer Architecture
         </h3>
-        <p className="text-xs sm:text-sm text-zinc-400 mb-8 leading-relaxed">
+        <p className="text-xs sm:text-sm text-zinc-300 mb-8 leading-relaxed drop-shadow-sm">
           Clicking <strong className="text-white font-medium">Inspect</strong> on any transaction in the Live Activity table reveals the complete 10-section forensic audit:
         </p>
 
@@ -121,12 +122,12 @@ export function ActivityIntelligenceView({
           ].map((item) => (
             <div
               key={item.num}
-              className="p-5 rounded-2xl border border-white/[0.06] bg-black/40 space-y-2.5 transition-all hover:border-white/20"
+              className="p-5 rounded-2xl border border-white/[0.08] bg-black/50 backdrop-blur-xl space-y-2.5 transition-all hover:border-white/20 shadow-[0_4px_16px_rgba(0,0,0,0.4)]"
             >
-              <div className="inline-flex items-center justify-center rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-[10px] text-zinc-200 font-sans tabular-nums">
+              <div className="inline-flex items-center justify-center rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-[10px] text-zinc-200 font-mono tabular-nums">
                 {item.num}
               </div>
-              <div className="text-white font-medium text-xs leading-snug">{item.title}</div>
+              <div className="text-white font-medium text-xs leading-snug drop-shadow-sm">{item.title}</div>
               <div className="text-[11px] text-zinc-400 leading-snug">{item.desc}</div>
             </div>
           ))}
