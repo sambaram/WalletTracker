@@ -68,6 +68,11 @@ export default {
         return await handleLiveActivityStreamRequest(request);
       }
 
+      if (url.pathname === "/api/webhooks/quicknode-stream") {
+        const { handleQuickNodeStreamRequest } = await import("./lib/quicknode-stream.server");
+        return await handleQuickNodeStreamRequest(request);
+      }
+
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);
