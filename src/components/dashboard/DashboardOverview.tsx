@@ -35,6 +35,8 @@ import {
   SIGNAL_FILTERS_EVENT,
   type SignalFilterSettings,
 } from "./DashboardSettingsView";
+import { ConfluenceRadarCard } from "./ConfluenceRadarCard";
+import { WalletPortfolioCard } from "./WalletPortfolioCard";
 
 interface DashboardOverviewProps {
   wallets: TrackedWalletItem[];
@@ -308,6 +310,14 @@ export function DashboardOverview({
           </div>
         </div>
       </div>
+
+      {/* Smart Money Confluence Radar (Deterministic Consensus Across Watchlist) */}
+      <ConfluenceRadarCard />
+
+      {/* Live On-Chain Portfolio Holdings (Active Tracked Target) */}
+      {wallets.length > 0 && wallets[0] && (
+        <WalletPortfolioCard address={wallets[0].address} />
+      )}
 
       {/* Algorithmic Behavior Profile & Net Token Flow Ledger */}
       {statsReady && rows.length > 0 && (

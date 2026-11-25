@@ -33,6 +33,7 @@ import type { AlgorithmicFundingGraph } from "@/lib/funding-graph.server";
 import type { TokenSecurityIntelligence } from "@/lib/token-intelligence.server";
 import type { AmlRiskLevel } from "@/lib/aml-sanctions";
 import { FundingFlowGraph } from "./FundingFlowGraph";
+import { WalletPortfolioCard } from "./WalletPortfolioCard";
 import {
   explorerAccountUrl,
   explorerTxUrl,
@@ -618,6 +619,12 @@ export function ActivityIntelligenceView({
                 graph={fundingGraph}
                 onPivotAddress={(addr) => void runScan(addr)}
               />
+
+              {scanAddress && (
+                <div className="mt-6">
+                  <WalletPortfolioCard address={scanAddress} />
+                </div>
+              )}
             </div>
           )}
 

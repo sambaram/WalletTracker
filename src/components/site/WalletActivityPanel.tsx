@@ -26,7 +26,11 @@ import { Badge } from "@/components/ui/badge";
 import { useLiveActivity, type LiveConnectionStatus } from "@/hooks/useLiveActivity";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { TransactionForensicsDrawer, mapTipPresentation } from "@/components/dashboard/TransactionForensicsDrawer";
+import {
+  TransactionForensicsDrawer,
+  mapTipPresentation,
+} from "@/components/dashboard/TransactionForensicsDrawer";
+import { classifyTrackingNoiseLevel } from "@/lib/scam-detector";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 
@@ -60,7 +64,15 @@ function isAbnormalFailure(row: ActivityRow) {
   return row.status === "failed" && row.involvement !== "OBSERVED_ONLY";
 }
 
-function isThreatRow(row: ActivityRow) {
+function isThreatRow(row: ActivityRow, trackedAddress?: string) {
+  if (trackedAddress) {
+    try {
+      const level = classifyTrackingNoiseLevel(row, { trackedAddress });
+      if (level === "THREAT_SCAMMER") return true;
+    } catch {
+      // fallback
+    }
+  }
   return (resolveRowAml(row)?.score ?? 0) >= 15 || isAbnormalFailure(row);
 }
 
@@ -182,10 +194,12 @@ export function WalletActivityPanel({
   walletId,
   address,
   isPro = false,
+  initialNoiseFilter = "all",
 }: {
   walletId: string;
   address: string;
   isPro?: boolean;
+  initialNoiseFilter?: NoiseFilter | undefined;
 }) {
   const qc = useQueryClient();
   const sync = useServerFn(syncWalletActivity);
@@ -196,7 +210,7 @@ export function WalletActivityPanel({
   const [newlyReceivedIds, setNewlyReceivedIds] = useState<Set<string>>(new Set());
   const [forensicRow, setForensicRow] = useState<ActivityRow | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [noiseFilter, setNoiseFilter] = useState<NoiseFilter>("clean");
+  const [noiseFilter, setNoiseFilter] = useState<NoiseFilter>(initialNoiseFilter);
   const [statusFilter, setStatusFilter] = useState<"all" | "success" | "failed">("all");
 
   const handleNewActivity = React.useCallback(
@@ -222,7 +236,6 @@ export function WalletActivityPanel({
         setNewlyReceivedIds((prev) => new Set(prev).add(newRow.id));
         toast.info(
           `New on-chain activity: ${shortAddress(newRow.signature, 6)} (${formatClassificationLabel(newRow.classification)})`,
-          { id: "live-activity-toast" },
         );
 
         setTimeout(() => {
@@ -382,7 +395,7 @@ export function WalletActivityPanel({
       case "transfer":
         return row.classification === "transfer";
       case "threats":
-        return isThreatRow(row);
+        return isThreatRow(row, address);
       default:
         return true;
     }

@@ -1,0 +1,365 @@
+import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import {
+  Wallet,
+  RefreshCw,
+  ExternalLink,
+  ShieldCheck,
+  AlertTriangle,
+  Flame,
+  Search,
+  Filter,
+  Eye,
+  EyeOff,
+} from "lucide-react";
+import { getWalletPortfolioFn } from "@/lib/portfolio.functions";
+import type { PortfolioTokenHolding, WalletPortfolioSnapshot } from "@/lib/portfolio.server";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+
+function formatUsd(amount: number | null | undefined): string {
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) return "$--";
+  if (amount >= 1_000_000) return `$${(amount / 1_000_000).toFixed(2)}M`;
+  if (amount >= 10_000) return `$${amount.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+  if (amount >= 1) return `$${amount.toFixed(2)}`;
+  if (amount >= 0.0001) return `$${amount.toFixed(4)}`;
+  return `<$0.0001`;
+}
+
+function formatCryptoAmount(amount: number): string {
+  if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(2)}M`;
+  if (amount >= 10_000) return amount.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  if (amount >= 1) return amount.toFixed(3);
+  if (amount >= 0.001) return amount.toFixed(4);
+  return amount.toFixed(6);
+}
+
+function shortMint(mint: string): string {
+  if (!mint || mint.length < 10) return mint;
+  return `${mint.slice(0, 4)}…${mint.slice(-4)}`;
+}
+
+export function WalletPortfolioCard({
+  address,
+  className,
+}: {
+  address: string;
+  className?: string;
+}) {
+  const getPortfolio = useServerFn(getWalletPortfolioFn);
+  const [hideDust, setHideDust] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const query = useQuery({
+    queryKey: ["portfolio-snapshot", address],
+    queryFn: async () => {
+      const res = await getPortfolio({ data: { address } });
+      if (!res.ok) throw new Error(res.error);
+      return res.portfolio;
+    },
+    staleTime: 20_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const snapshot = query.data;
+
+  const holdings = React.useMemo(() => {
+    if (!snapshot?.holdings) return [];
+    return snapshot.holdings.filter((h) => {
+      if (hideDust && h.isSpamDust) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchSymbol = (h.symbol || "").toLowerCase().includes(q);
+        const matchName = (h.name || "").toLowerCase().includes(q);
+        const matchMint = h.mint.toLowerCase().includes(q);
+        if (!matchSymbol && !matchName && !matchMint) return false;
+      }
+      return true;
+    });
+  }, [snapshot?.holdings, hideDust, searchQuery]);
+
+  return (
+    <div
+      className={cn(
+        "rounded-2xl border border-white/[0.08] bg-black/40 backdrop-blur-xl p-5 sm:p-6 text-white shadow-2xl relative overflow-hidden",
+        className,
+      )}
+    >
+      {/* Background glow accent */}
+      <div className="absolute top-0 right-0 -mr-20 -mt-20 w-64 h-64 rounded-full bg-cyan-500/5 blur-3xl pointer-events-none" />
+
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-cyan-400">
+            <Wallet className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-semibold tracking-tight text-white">Live On-Chain Holdings</h3>
+              <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" title="Live RPC state" />
+            </div>
+            <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
+              Verified Solana RPC · SPL &amp; Token-2022 Accounts · DexScreener Pricing
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => query.refetch()}
+            disabled={query.isFetching}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-colors disabled:opacity-50 cursor-pointer"
+            title="Refresh portfolio from blockchain"
+          >
+            <RefreshCw className={cn("w-3.5 h-3.5", query.isFetching && "animate-spin text-cyan-400")} />
+            <span>{query.isFetching ? "Syncing…" : "Refresh"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Balance Summary Header */}
+      {query.isLoading ? (
+        <div className="py-6 space-y-3">
+          <Skeleton className="h-10 w-48 bg-zinc-900/80" />
+          <Skeleton className="h-5 w-64 bg-zinc-900/80" />
+        </div>
+      ) : query.isError ? (
+        <div className="py-8 text-center text-xs text-zinc-400">
+          <p className="text-red-400 font-medium mb-1">Failed to query on-chain balances</p>
+          <p className="text-[11px] text-zinc-500 max-w-sm mx-auto">{query.error?.message}</p>
+        </div>
+      ) : snapshot ? (
+        <div className="py-5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-4">
+            <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+              <span className="text-[10px] uppercase font-sans tracking-wider text-zinc-500">Estimated Net Worth</span>
+              <div className="text-2xl font-bold font-mono tracking-tight text-white mt-1">
+                {formatUsd(snapshot.totalValueUsd)}
+              </div>
+              <span className="text-[11px] text-zinc-400 mt-1 block">
+                {snapshot.tokensCount} token assets held
+              </span>
+            </div>
+
+            <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+              <span className="text-[10px] uppercase font-sans tracking-wider text-zinc-500">Native SOL Balance</span>
+              <div className="text-xl font-bold font-mono tracking-tight text-emerald-400 mt-1">
+                {formatCryptoAmount(snapshot.solBalance)} SOL
+              </div>
+              <span className="text-[11px] text-zinc-400 mt-1 block">
+                ≈ {formatUsd(snapshot.solValueUsd)} {snapshot.solPriceUsd ? `(@ $${snapshot.solPriceUsd.toFixed(2)})` : ""}
+              </span>
+            </div>
+
+            <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+              <span className="text-[10px] uppercase font-sans tracking-wider text-zinc-500">SPL Security Scan</span>
+              <div className="flex items-center gap-2 mt-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <span className="text-xs font-medium text-zinc-200">
+                  {snapshot.tokensCount - snapshot.spamTokensCount} Clean Assets
+                </span>
+              </div>
+              <span className="text-[11px] text-amber-400/90 mt-1 block">
+                {snapshot.spamTokensCount > 0 ? `${snapshot.spamTokensCount} spam/dust assets flagged` : "0 high-risk rug flags"}
+              </span>
+            </div>
+          </div>
+
+          {/* Controls: Search + Dust Filter Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 pb-3">
+            <div className="relative flex-1 min-w-[200px] max-w-xs">
+              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search symbol, name, mint…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-white/[0.03] border border-white/10 text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setHideDust(!hideDust)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans border transition-all cursor-pointer",
+                  hideDust
+                    ? "bg-cyan-500/10 text-cyan-300 border-cyan-500/30"
+                    : "bg-white/[0.04] text-zinc-400 border-white/10 hover:text-white",
+                )}
+              >
+                {hideDust ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <span>
+                  {hideDust ? `Hide Dust / Spam (${snapshot.spamTokensCount})` : "Showing All Assets"}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Holdings List */}
+          {holdings.length === 0 ? (
+            <div className="p-8 text-center text-xs text-zinc-500 border border-white/[0.06] rounded-xl bg-white/[0.01]">
+              {searchQuery
+                ? "No holdings match your search filter."
+                : "No token holdings detected for this wallet. Pure native SOL only."}
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-white/[0.07] rounded-xl bg-black/20">
+              <table className="w-full text-left text-xs font-sans">
+                <thead>
+                  <tr className="border-b border-white/[0.06] text-[10px] uppercase tracking-wider text-zinc-500 bg-white/[0.01]">
+                    <th className="py-2.5 px-4 font-medium">Asset</th>
+                    <th className="py-2.5 px-4 font-medium text-right">Balance</th>
+                    <th className="py-2.5 px-4 font-medium text-right">Price</th>
+                    <th className="py-2.5 px-4 font-medium text-right">Value (USD)</th>
+                    <th className="py-2.5 px-4 font-medium text-right">Security Audit</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.04]">
+                  {/* Native SOL Row First */}
+                  <tr className="hover:bg-white/[0.02] transition-colors">
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-purple-500 to-cyan-400 flex items-center justify-center text-[10px] font-bold text-black flex-shrink-0">
+                          SOL
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-medium text-white flex items-center gap-1.5">
+                            <span>Solana</span>
+                            <span className="text-[10px] font-mono text-zinc-500 uppercase">Native</span>
+                          </div>
+                          <div className="text-[11px] font-mono text-zinc-500 truncate">SOL</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono text-white">
+                      {formatCryptoAmount(snapshot.solBalance)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono text-zinc-300">
+                      {snapshot.solPriceUsd ? `$${snapshot.solPriceUsd.toFixed(2)}` : "--"}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-semibold text-emerald-400">
+                      {formatUsd(snapshot.solValueUsd)}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                        <ShieldCheck className="w-3 h-3" />
+                        Native L1
+                      </span>
+                    </td>
+                  </tr>
+
+                  {/* SPL Tokens */}
+                  {holdings.map((token) => (
+                    <tr
+                      key={token.mint}
+                      className={cn(
+                        "hover:bg-white/[0.02] transition-colors",
+                        token.isSpamDust && "opacity-75 bg-amber-950/[0.03]",
+                      )}
+                    >
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3">
+                          {token.logoUrl ? (
+                            <img
+                              src={token.logoUrl}
+                              alt={token.symbol || "Token"}
+                              className="w-7 h-7 rounded-full bg-zinc-900 object-cover flex-shrink-0 border border-white/10"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLElement).style.display = "none";
+                              }}
+                            />
+                          ) : (
+                            <div className="w-7 h-7 rounded-full bg-white/[0.05] border border-white/10 flex items-center justify-center text-[10px] font-bold text-zinc-300 flex-shrink-0">
+                              {(token.symbol || "SPL").slice(0, 3)}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-medium text-white flex items-center gap-1.5 truncate">
+                              <span>{token.name || token.symbol || "Unknown Token"}</span>
+                              {token.symbol && (
+                                <span className="text-[10px] font-mono text-zinc-400 uppercase">
+                                  ${token.symbol}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 text-[10px] font-mono text-zinc-500">
+                              <span>{shortMint(token.mint)}</span>
+                              <a
+                                href={`https://solscan.io/token/${token.mint}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="hover:text-cyan-400 transition-colors"
+                                title="View on Solscan"
+                              >
+                                <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4 text-right font-mono text-white">
+                        {formatCryptoAmount(token.uiAmount)}
+                      </td>
+
+                      <td className="py-3 px-4 text-right font-mono text-zinc-400">
+                        {token.priceUsd ? formatUsd(token.priceUsd) : "--"}
+                      </td>
+
+                      <td className="py-3 px-4 text-right font-mono font-medium text-white">
+                        {token.valueUsd !== null ? (
+                          <span className={cn(token.valueUsd >= 50 && "text-emerald-400 font-semibold")}>
+                            {formatUsd(token.valueUsd)}
+                          </span>
+                        ) : (
+                          <span className="text-zinc-500">--</span>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-4 text-right">
+                        {token.riskScore >= 60 ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-red-500/15 text-red-300 border border-red-500/30"
+                            title={`Flagged high risk (Score: ${token.riskScore})`}
+                          >
+                            <AlertTriangle className="w-3 h-3" />
+                            Rug Risk
+                          </span>
+                        ) : token.onChain?.mintAuthority ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                            title="Mint authority remains active (inflationary)"
+                          >
+                            <Flame className="w-3 h-3" />
+                            Mintable
+                          </span>
+                        ) : token.onChain?.freezeAuthority ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-yellow-500/15 text-yellow-300 border border-yellow-500/30"
+                            title="Freeze authority remains active"
+                          >
+                            Freezeable
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-white/[0.04] text-zinc-400 border border-white/10">
+                            Clean
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
