@@ -33,7 +33,8 @@ export const PRICING_PLANS: PlanItem[] = [
       "Up to 3 tracked wallets",
       "Core activity monitoring",
       "Standard telemetry stream",
-      "1-Click Jupiter Swaps (1% Fee)",
+      "Real-time whale wallet tracking",
+      "Noise & micro-SOL dust filtering",
       "No credit card required",
     ],
     cta: "Start free",
@@ -49,11 +50,12 @@ export const PRICING_PLANS: PlanItem[] = [
     popular: true,
     features: [
       "Up to 25 tracked wallets",
-      "0% Platform Fee on 1-Click Swaps (VIP Routing)",
+      "Zero-noise MEV filtering (clean signals only)",
+      "Scammer & address-poisoning detection",
+      "1-hop AML source-of-funds audit",
       "5-minute sync cadence",
       "Real-time alert notifications",
       "Sub-340ms priority Telegram alert dispatch",
-      "MEV & circular bot noise quarantining",
       "Deep address forensics & fund genealogy",
     ],
     cta: "Get Pro Pilot",
@@ -110,7 +112,8 @@ export function PricingTable() {
       } catch (err) {
         console.warn("Failed to query entitlement in PricingTable", err);
       }
-      const isProLocal = typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
+      const isProLocal =
+        typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
       return {
         ok: true,
         entitlement: {
@@ -216,7 +219,9 @@ export function PricingTable() {
               </div>
 
               <div className="mt-6 flex items-baseline gap-1.5">
-                <span className="tabular text-4xl font-normal tracking-tight text-white">{plan.price}</span>
+                <span className="tabular text-4xl font-normal tracking-tight text-white">
+                  {plan.price}
+                </span>
                 {plan.period && (
                   <span className="text-xs font-sans text-zinc-500">{plan.period}</span>
                 )}
@@ -235,7 +240,11 @@ export function PricingTable() {
             <div className="mt-10">
               {isProPlan && !isActivePro ? (
                 planStatusLoading ? (
-                  <Button variant="default" disabled className="w-full h-12 rounded-full font-medium">
+                  <Button
+                    variant="default"
+                    disabled
+                    className="w-full h-12 rounded-full font-medium"
+                  >
                     Checking plan...
                   </Button>
                 ) : session ? (
@@ -258,15 +267,27 @@ export function PricingTable() {
                   </Button>
                 )
               ) : isProPlan && isActivePro ? (
-                <Button asChild variant="secondary" className="w-full h-12 rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 press cursor-pointer">
+                <Button
+                  asChild
+                  variant="secondary"
+                  className="w-full h-12 rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 press cursor-pointer"
+                >
                   <Link to="/dashboard">{proCta}</Link>
                 </Button>
               ) : plan.disabled ? (
-                <Button variant="outline" disabled className="w-full h-12 rounded-full border-white/10 text-zinc-600 cursor-not-allowed">
+                <Button
+                  variant="outline"
+                  disabled
+                  className="w-full h-12 rounded-full border-white/10 text-zinc-600 cursor-not-allowed"
+                >
                   {plan.cta}
                 </Button>
               ) : plan.ctaLink.startsWith("mailto:") ? (
-                <Button asChild variant="outline" className="w-full h-12 rounded-full border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white press cursor-pointer">
+                <Button
+                  asChild
+                  variant="outline"
+                  className="w-full h-12 rounded-full border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white press cursor-pointer"
+                >
                   <a href={plan.ctaLink}>{plan.cta}</a>
                 </Button>
               ) : plan.id === "free" ? (

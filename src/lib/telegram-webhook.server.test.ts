@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  formatTelegramHelpMessage,
+  formatTelegramStatusMessage,
   handleTelegramWebhookRequest,
   resolveTelegramAirdropActivity,
+  resolveTelegramLinkedStatus,
 } from "./telegram-webhook.server";
 import { calculateAirdropSeasonOnePoints, formatTelegramAirdropPoints } from "./telegram-points";
 import type { TelegramLinkingDb } from "./telegram-link.server";
@@ -24,6 +27,51 @@ function createValidWebhookRequest(body: unknown, secret: string | null = SECRET
 }
 
 describe("Telegram Webhook Route Handler", () => {
+  it("formats clean help and status messages without execution actions", () => {
+    const help = formatTelegramHelpMessage();
+    expect(help).toContain("CADELYT Wallet Intelligence &amp; Security");
+    expect(help).toContain("/status");
+    expect(help).toContain("/link");
+    expect(help).toContain("Inspect Forensics");
+    expect(help).not.toMatch(/snip|swap|jup\.ag|1-click execution/i);
+
+    const linked = formatTelegramStatusMessage({ linked: true });
+    expect(linked).toContain("Linked and receiving alerts");
+    expect(linked).toContain("Zero-Noise filter:</b> Enabled");
+    expect(linked).toContain("AML / Scam screening:</b> Enabled");
+    expect(linked).not.toMatch(/snip|swap|jup\.ag|1-click execution/i);
+
+    const unlinked = formatTelegramStatusMessage({ linked: false });
+    expect(unlinked).toContain("Not linked");
+    expect(unlinked).toContain("/link");
+  });
+
+  it("resolves /status linkage safely", async () => {
+    const linked = await resolveTelegramLinkedStatus("778899", {
+      from() {
+        return {
+          select() {
+            return {
+              eq() {
+                return {
+                  maybeSingle: async () => ({ data: { user_id: "user-1" } }),
+                };
+              },
+            };
+          },
+        };
+      },
+    } as never);
+    expect(linked).toBe(true);
+
+    const unlinked = await resolveTelegramLinkedStatus("778899", {
+      from() {
+        throw new Error("db down");
+      },
+    } as never);
+    expect(unlinked).toBe(false);
+  });
+
   it("rejects non-POST requests with 405 Method Not Allowed", async () => {
     const req = new Request("https://cadelyt.local/api/telegram-webhook", {
       method: "GET",

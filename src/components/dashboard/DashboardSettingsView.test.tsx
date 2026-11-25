@@ -2,7 +2,11 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { DashboardSettingsView } from "./DashboardSettingsView";
+import {
+  DashboardSettingsView,
+  SIGNAL_FILTERS_EVENT,
+  SIGNAL_FILTERS_STORAGE_KEY,
+} from "./DashboardSettingsView";
 import * as telegramSettingsFns from "@/lib/telegram-settings.functions";
 
 vi.mock("@tanstack/react-start", () => ({
@@ -36,6 +40,7 @@ describe("DashboardSettingsView", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
   });
 
   it("renders account identity and authentication details", async () => {
@@ -56,6 +61,102 @@ describe("DashboardSettingsView", () => {
     expect(screen.getByText("test-user-uuid-1234")).toBeInTheDocument();
     expect(screen.getByText("RPC Telemetry & Node Health")).toBeInTheDocument();
     expect(screen.getByText("Terminate Session")).toBeInTheDocument();
+    expect(screen.getByText("Signal Noise & Compliance")).toBeInTheDocument();
+  });
+
+  it("renders noise and compliance filters enabled by default", async () => {
+    vi.mocked(telegramSettingsFns.getTelegramLinkStatus).mockResolvedValue({
+      isConfigured: true,
+      isLinked: false,
+      botUsername: "CadelytBot",
+      activeToken: null,
+      tokenExpiresAt: null,
+      chatIdMasked: null,
+      lastDelivery: null,
+    });
+
+    renderWithClient(<DashboardSettingsView {...defaultProps} />);
+
+    expect(await screen.findByText("Signal Noise & Compliance")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Hide Observed-Only MEV Noise" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("switch", { name: "Hide Micro-SOL Dust" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("switch", { name: "Scammer / OFAC Alerts" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
+  it("persists filter toggles locally and notifies same-tab consumers", async () => {
+    vi.mocked(telegramSettingsFns.getTelegramLinkStatus).mockResolvedValue({
+      isConfigured: true,
+      isLinked: false,
+      botUsername: "CadelytBot",
+      activeToken: null,
+      tokenExpiresAt: null,
+      chatIdMasked: null,
+      lastDelivery: null,
+    });
+
+    const onChange = vi.fn();
+    window.addEventListener(SIGNAL_FILTERS_EVENT, onChange);
+
+    renderWithClient(<DashboardSettingsView {...defaultProps} />);
+
+    const dustSwitch = await screen.findByRole("switch", { name: "Hide Micro-SOL Dust" });
+    fireEvent.click(dustSwitch);
+
+    expect(dustSwitch).toHaveAttribute("aria-checked", "false");
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(
+      JSON.parse(window.localStorage.getItem(SIGNAL_FILTERS_STORAGE_KEY) ?? "{}"),
+    ).toMatchObject({
+      hideObservedOnly: true,
+      hideMicroDust: false,
+      alertOnScammerOfac: true,
+    });
+
+    window.removeEventListener(SIGNAL_FILTERS_EVENT, onChange);
+  });
+
+  it("restores persisted filter preferences on mount", async () => {
+    vi.mocked(telegramSettingsFns.getTelegramLinkStatus).mockResolvedValue({
+      isConfigured: true,
+      isLinked: false,
+      botUsername: "CadelytBot",
+      activeToken: null,
+      tokenExpiresAt: null,
+      chatIdMasked: null,
+      lastDelivery: null,
+    });
+
+    window.localStorage.setItem(
+      SIGNAL_FILTERS_STORAGE_KEY,
+      JSON.stringify({
+        hideObservedOnly: false,
+        hideMicroDust: false,
+        alertOnScammerOfac: true,
+      }),
+    );
+
+    renderWithClient(<DashboardSettingsView {...defaultProps} />);
+
+    expect(
+      await screen.findByRole("switch", { name: "Hide Observed-Only MEV Noise" }),
+    ).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("switch", { name: "Hide Micro-SOL Dust" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(screen.getByRole("switch", { name: "Scammer / OFAC Alerts" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
   });
 
   it("renders notice when Telegram bot is not configured on server", async () => {

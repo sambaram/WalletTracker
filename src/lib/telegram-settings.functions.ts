@@ -12,9 +12,243 @@ import {
   createSupabaseTelegramDb,
   maskChatId,
 } from "./telegram-link.server";
+import { DEFAULT_TRACKING_ALERT_PREFERENCES, type TrackingAlertPreferences } from "./scam-detector";
 
 const DEFAULT_TELEGRAM_BOT_USERNAME = "CADELYTbot";
 const TELEGRAM_BOT_TOKEN_RE = /^\d+:[A-Za-z0-9_-]+$/;
+const MAX_MIN_SOL_THRESHOLD = 1_000_000_000;
+
+export const TELEGRAM_ALERT_PREFERENCE_COLUMNS = [
+  "hide_observed_only",
+  "hide_micro_dust",
+  "alert_on_aml_threat",
+  "min_sol_threshold",
+] as const;
+
+export type TelegramAlertPreferences = TrackingAlertPreferences;
+
+export type TelegramAlertPreferencesResult = {
+  ok: boolean;
+  durable: boolean;
+  preferences: TelegramAlertPreferences;
+  error?: string;
+};
+
+export type TelegramAlertPreferencePatch = {
+  [K in keyof TelegramAlertPreferences]?: TelegramAlertPreferences[K] | undefined;
+};
+
+function cloneDefaultAlertPreferences(): TelegramAlertPreferences {
+  return { ...DEFAULT_TRACKING_ALERT_PREFERENCES };
+}
+
+function readBoolean(value: unknown, fallback: boolean): boolean {
+  if (typeof value === "boolean") return value;
+  if (value === 1 || value === "1" || value === "true") return true;
+  if (value === 0 || value === "0" || value === "false") return false;
+  return fallback;
+}
+
+function readMinSolThreshold(value: unknown, fallback: number): number {
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim() !== ""
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  return Math.min(parsed, MAX_MIN_SOL_THRESHOLD);
+}
+
+/**
+ * Accepts either camelCase preference objects or legacy/snake_case database
+ * rows and always returns a complete, bounded settings object.
+ */
+export function normalizeTelegramAlertPreferences(
+  value: unknown,
+  fallback: TelegramAlertPreferences = DEFAULT_TRACKING_ALERT_PREFERENCES,
+): TelegramAlertPreferences {
+  const row =
+    value && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : ({} as Record<string, unknown>);
+  return {
+    hideObservedOnly: readBoolean(
+      row["hideObservedOnly"] ?? row["hide_observed_only"],
+      fallback.hideObservedOnly,
+    ),
+    hideMicroDust: readBoolean(
+      row["hideMicroDust"] ?? row["hide_micro_dust"],
+      fallback.hideMicroDust,
+    ),
+    alertOnAmlThreat: readBoolean(
+      row["alertOnAmlThreat"] ?? row["alert_on_aml_threat"],
+      fallback.alertOnAmlThreat,
+    ),
+    minSolThreshold: readMinSolThreshold(
+      row["minSolThreshold"] ?? row["min_sol_threshold"],
+      fallback.minSolThreshold,
+    ),
+  };
+}
+
+export const telegramAlertPreferencePatchSchema = z
+  .object({
+    hideObservedOnly: z.boolean().optional(),
+    hideMicroDust: z.boolean().optional(),
+    alertOnAmlThreat: z.boolean().optional(),
+    minSolThreshold: z.number().finite().min(0).max(MAX_MIN_SOL_THRESHOLD).optional(),
+  })
+  .strict();
+
+type AlertPreferenceReadClient = {
+  from: (table: string) => {
+    select: (columns: string) => {
+      eq: (
+        column: string,
+        value: string,
+      ) => {
+        maybeSingle: () => Promise<{
+          data: Record<string, unknown> | null;
+          error: { code?: string; message?: string } | null;
+        }>;
+      };
+    };
+  };
+};
+
+type AlertPreferenceWriteClient = {
+  from: (table: string) => {
+    update: (patch: Record<string, unknown>) => {
+      eq: (
+        column: string,
+        value: string,
+      ) => {
+        select: (columns: string) => {
+          maybeSingle: () => Promise<{
+            data: { user_id?: string } | null;
+            error: { code?: string; message?: string } | null;
+          }>;
+        };
+      };
+    };
+  };
+};
+
+function isMissingPreferenceSchema(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    error.code === "42703" ||
+    error.code === "42P01" ||
+    error.code === "PGRST204" ||
+    /column .* does not exist|relation .* does not exist/i.test(error.message ?? "")
+  );
+}
+
+/**
+ * Reads alert preferences from existing telegram_links columns. A deployment
+ * that has not applied the preference migration remains fully functional and
+ * receives the product defaults.
+ */
+export async function executeLoadTelegramAlertPreferences(
+  userId: string,
+  supabase: unknown,
+): Promise<TelegramAlertPreferencesResult> {
+  const defaults = cloneDefaultAlertPreferences();
+  try {
+    const client = supabase as AlertPreferenceReadClient;
+    const { data, error } = await client
+      .from("telegram_links")
+      .select(["chat_id", ...TELEGRAM_ALERT_PREFERENCE_COLUMNS].join(", "))
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (error) {
+      if (!isMissingPreferenceSchema(error)) {
+        console.warn("telegram-alert-preferences:read_failed", error.code ?? "database_error");
+      }
+      return { ok: true, durable: false, preferences: defaults };
+    }
+    return {
+      ok: true,
+      durable: data !== null,
+      preferences: normalizeTelegramAlertPreferences(data, defaults),
+    };
+  } catch {
+    return { ok: true, durable: false, preferences: defaults };
+  }
+}
+
+/**
+ * Safely updates only preference columns that already exist. If the migration
+ * has not been applied, no partial/fabricated persistence is reported.
+ */
+export async function executeUpdateTelegramAlertPreferences(
+  userId: string,
+  patch: TelegramAlertPreferencePatch,
+  supabase: unknown,
+): Promise<TelegramAlertPreferencesResult> {
+  const current = await executeLoadTelegramAlertPreferences(userId, supabase);
+  const merged = normalizeTelegramAlertPreferences(patch, current.preferences);
+  const dbPatch: Record<string, unknown> = {};
+  if (patch.hideObservedOnly !== undefined) {
+    dbPatch["hide_observed_only"] = merged.hideObservedOnly;
+  }
+  if (patch.hideMicroDust !== undefined) {
+    dbPatch["hide_micro_dust"] = merged.hideMicroDust;
+  }
+  if (patch.alertOnAmlThreat !== undefined) {
+    dbPatch["alert_on_aml_threat"] = merged.alertOnAmlThreat;
+  }
+  if (patch.minSolThreshold !== undefined) {
+    dbPatch["min_sol_threshold"] = merged.minSolThreshold;
+  }
+
+  if (Object.keys(dbPatch).length === 0) {
+    return {
+      ok: true,
+      durable: current.durable,
+      preferences: current.preferences,
+    };
+  }
+
+  try {
+    const client = supabase as AlertPreferenceWriteClient;
+    const { data, error } = await client
+      .from("telegram_links")
+      .update(dbPatch)
+      .eq("user_id", userId)
+      .select("user_id")
+      .maybeSingle();
+    if (error) {
+      if (!isMissingPreferenceSchema(error)) {
+        console.warn("telegram-alert-preferences:write_failed", error.code ?? "database_error");
+      }
+      return {
+        ok: false,
+        durable: false,
+        preferences: current.preferences,
+        error: "Alert preference storage is not available yet. Existing defaults remain active.",
+      };
+    }
+    if (data?.user_id !== userId) {
+      return {
+        ok: false,
+        durable: false,
+        preferences: current.preferences,
+        error: "Connect Telegram before saving alert preferences.",
+      };
+    }
+    return { ok: true, durable: true, preferences: merged };
+  } catch {
+    return {
+      ok: false,
+      durable: false,
+      preferences: current.preferences,
+      error: "Could not save alert preferences. Existing defaults remain active.",
+    };
+  }
+}
 
 function readConfiguredTelegramBot(): { botToken: string; botUsername: string } | null {
   const botToken = process.env["TELEGRAM_BOT_TOKEN"]?.trim();
@@ -167,6 +401,35 @@ export const getTelegramLinkStatus = createServerFn({ method: "GET" })
       chatIdMasked,
       lastDelivery,
     };
+  });
+
+/**
+ * Returns the caller's tracking-noise and AML alert preferences. Missing
+ * columns are handled as an expected backward-compatible fallback.
+ */
+export const getTelegramAlertPreferences = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<TelegramAlertPreferencesResult> => {
+    return executeLoadTelegramAlertPreferences(context.userId, context.supabase);
+  });
+
+export const updateTelegramAlertPreferences = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data: unknown) => telegramAlertPreferencePatchSchema.parse(data))
+  .handler(async ({ data, context }): Promise<TelegramAlertPreferencesResult> => {
+    let adminClient: unknown;
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      adminClient = supabaseAdmin;
+    } catch {
+      return {
+        ok: false,
+        durable: false,
+        preferences: cloneDefaultAlertPreferences(),
+        error: "Alert preference storage is currently unavailable.",
+      };
+    }
+    return executeUpdateTelegramAlertPreferences(context.userId, data, adminClient);
   });
 
 /**

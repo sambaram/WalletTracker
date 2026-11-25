@@ -108,12 +108,12 @@ describe("parseTelegramLinkUpdate", () => {
 describe("parseTelegramActionUpdate", () => {
   const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 
-  it("parses valid inline keyboard Snipe callback queries", () => {
+  it("ignores execution callback query data", () => {
     const cbPayload = {
       update_id: 99,
       callback_query: {
-        id: "cb_snipe_101",
-        data: `snipe:${mint}:0.5`,
+        id: "cb_legacy_101",
+        data: `legacy:${mint}:0.5`,
         message: {
           chat: { id: 778899 },
         },
@@ -122,54 +122,23 @@ describe("parseTelegramActionUpdate", () => {
 
     const res = parseTelegramActionUpdate(cbPayload);
     expect(res).toEqual({
-      kind: "callback_snipe",
-      id: "cb_snipe_101",
-      chatId: "778899",
-      tokenMint: mint,
-      amountSol: 0.5,
+      kind: "ignored",
+      reason: "callback actions are disabled",
     });
   });
 
-  it("parses callback_query with custom snipe action", () => {
-    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
-    const cbPayload = {
-      update_id: 99,
-      callback_query: {
-        id: "cb_snipe_custom_102",
-        data: `snipe:${mint}:custom`,
-        message: {
-          chat: { id: 778899 },
-        },
-      },
-    };
-
-    const res = parseTelegramActionUpdate(cbPayload);
-    expect(res).toEqual({
-      kind: "callback_snipe_custom",
-      id: "cb_snipe_custom_102",
-      chatId: "778899",
-      tokenMint: mint,
-    });
-  });
-
-  it("parses /snipe <mint> <amount> custom command", () => {
-    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
-    const snipePayload = {
+  it("does not recognize legacy execution commands", () => {
+    const legacyPayload = {
       update_id: 103,
       message: {
-        text: `/snipe ${mint} 3.75`,
+        text: `/legacy ${mint} 3.75`,
         chat: { id: 778899, type: "private" },
         from: { id: 778899, is_bot: false },
       },
     };
 
-    const res = parseTelegramActionUpdate(snipePayload);
-    expect(res).toEqual({
-      kind: "snipe_command",
-      chatId: "778899",
-      tokenMint: mint,
-      amountSol: 3.75,
-    });
+    const res = parseTelegramActionUpdate(legacyPayload);
+    expect(res.kind).toBe("ignored");
   });
 
   it("parses referral onboarding from /start ref_<code>", () => {
@@ -190,7 +159,7 @@ describe("parseTelegramActionUpdate", () => {
     });
   });
 
-  it("parses /referral and /help commands", () => {
+  it("parses /referral, /help, and /status commands", () => {
     const cmdPayload = {
       update_id: 101,
       message: {
@@ -206,6 +175,19 @@ describe("parseTelegramActionUpdate", () => {
       chatId: "778899",
       command: "/referral",
     });
+
+    for (const command of ["/help", "/status@CadelytBot"]) {
+      expect(
+        parseTelegramActionUpdate({
+          ...cmdPayload,
+          message: { ...cmdPayload.message, text: command },
+        }),
+      ).toEqual({
+        kind: "command",
+        chatId: "778899",
+        command: command.split("@")[0],
+      });
+    }
   });
 
   it("delegates /start <token> linking correctly", () => {

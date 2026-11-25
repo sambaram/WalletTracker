@@ -1,5 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { handleCronSyncRequest } from "./cron-endpoint.server";
+import {
+  applyCronAlertNoisePrefilter,
+  createCronNoiseFilteredOutboxDb,
+  handleCronSyncRequest,
+} from "./cron-endpoint.server";
+import { DEFAULT_TRACKING_ALERT_PREFERENCES, type ScamActivityLike } from "./scam-detector";
+import type { AlertActivityItem, AlertDeliveryRecord } from "./telegram-outbox.server";
 
 describe("Cron endpoint authentication & handling (/api/cron/sync-wallets)", () => {
   const originalEnv = process.env;
@@ -115,5 +121,169 @@ describe("Cron endpoint authentication & handling (/api/cron/sync-wallets)", () 
     const res = await handleCronSyncRequest(req);
     expect(res.status).not.toBe(503);
     expect(res.status).not.toBe(401);
+  });
+});
+
+describe("cron alert noise pre-filter", () => {
+  function row(overrides: Partial<ScamActivityLike> = {}): ScamActivityLike {
+    return {
+      signature: "5".repeat(88),
+      status: "success",
+      involvement: "SIGNER_FEE_PAYER",
+      is_signer: true,
+      sol_delta_lamports: "-1000000000",
+      token_deltas: [],
+      ...overrides,
+    };
+  }
+
+  it("suppresses observed-only and dust rows while prioritizing threats and size", () => {
+    const observed = row({
+      id: "observed",
+      involvement: "OBSERVED_ONLY",
+      is_signer: false,
+      sol_delta_lamports: "0",
+    });
+    const dust = row({
+      id: "dust",
+      involvement: "OBSERVED_ONLY",
+      is_signer: false,
+      sol_delta_lamports: "1000",
+    });
+    const threat = row({
+      id: "threat",
+      sol_delta_lamports: "0",
+      aml: {
+        score: 100,
+        level: "critical",
+        sanctioned_counterparties: [
+          {
+            address: "42RLPACwZPx3vYYmxSueqsogfynBDqXK298EDsNoyoHi",
+            list: "OFAC_SDN",
+            entityName: "Test",
+            program: "OFAC",
+          },
+        ],
+        flagged_programs: [],
+        signals: [],
+        counterparties_checked: 1,
+      },
+    });
+    const large = row({ id: "large", sol_delta_lamports: "-1000000000" });
+    const result = applyCronAlertNoisePrefilter([observed, dust, threat, large], {
+      ...DEFAULT_TRACKING_ALERT_PREFERENCES,
+      minSolThreshold: 0.01,
+    });
+
+    expect(result.deliver.map((item) => item.id)).toEqual(["threat", "large"]);
+    expect(result.suppressed.map((item) => item.level)).toEqual(["NOISE_OBSERVED", "NOISE_DUST"]);
+    expect(result.counts.THREAT_SCAMMER).toBe(1);
+  });
+
+  it("filters claimed outbox records before delivery and permanently retires suppressed rows", async () => {
+    const claimed: AlertDeliveryRecord[] = [
+      {
+        user_id: "user-1",
+        wallet_id: "wallet-1",
+        activity_id: "noise-id",
+        chat_id: "chat-1",
+        status: "processing",
+        attempts: 0,
+        claim_version: 1,
+      },
+      {
+        user_id: "user-1",
+        wallet_id: "wallet-1",
+        activity_id: "signal-id",
+        chat_id: "chat-1",
+        status: "processing",
+        attempts: 0,
+        claim_version: 1,
+      },
+    ];
+    const details: AlertActivityItem[] = [
+      {
+        id: "noise-id",
+        wallet_id: "wallet-1",
+        signature: "n".repeat(88),
+        status: "success",
+        classification: "transfer",
+        wallet_address: "11111111111111111111111111111111",
+        involvement: "OBSERVED_ONLY",
+        is_signer: false,
+        sol_delta_lamports: "0",
+        token_deltas: [],
+      },
+      {
+        id: "signal-id",
+        wallet_id: "wallet-1",
+        signature: "s".repeat(88),
+        status: "success",
+        classification: "transfer",
+        wallet_address: "11111111111111111111111111111111",
+        involvement: "SIGNER_FEE_PAYER",
+        is_signer: true,
+        sol_delta_lamports: "-1000000000",
+        token_deltas: [],
+      },
+    ];
+    const markAlertFailed = vi.fn(async () => ({ success: true, error: null }));
+    const base = {
+      getUserLinkedChat: vi.fn(async () => ({ chatId: "chat-1", error: null })),
+      enqueuePendingAlerts: vi.fn(async () => ({ count: 0, error: null })),
+      claimPendingAlerts: vi.fn(async () => ({ records: claimed, error: null })),
+      releaseClaimedAlert: vi.fn(async () => ({ success: true, error: null })),
+      markAlertDelivered: vi.fn(async () => ({ success: true, error: null })),
+      markAlertFailed,
+      getActivityDetailsForAlerts: vi.fn(async () => ({
+        activities: details,
+        error: null,
+      })),
+    };
+    const filtered = createCronNoiseFilteredOutboxDb(base, {
+      loadPreferences: async () => ({ ...DEFAULT_TRACKING_ALERT_PREFERENCES }),
+    });
+
+    const result = await filtered.claimPendingAlerts("user-1", "wallet-1");
+
+    expect(result.records.map((record) => record.activity_id)).toEqual(["signal-id"]);
+    expect(markAlertFailed).toHaveBeenCalledWith("noise-id", 1, "noise_prefiltered", 3);
+    expect(filtered.getNoiseStats()).toMatchObject({
+      delivered: 1,
+      suppressed: 1,
+    });
+  });
+
+  it("fails open when activity metadata cannot be loaded", async () => {
+    const claimed: AlertDeliveryRecord[] = [
+      {
+        user_id: "user-1",
+        wallet_id: "wallet-1",
+        activity_id: "unknown-id",
+        chat_id: "chat-1",
+        status: "processing",
+        attempts: 0,
+        claim_version: 2,
+      },
+    ];
+    const base = {
+      getUserLinkedChat: vi.fn(async () => ({ chatId: "chat-1", error: null })),
+      enqueuePendingAlerts: vi.fn(async () => ({ count: 0, error: null })),
+      claimPendingAlerts: vi.fn(async () => ({ records: claimed, error: null })),
+      releaseClaimedAlert: vi.fn(async () => ({ success: true, error: null })),
+      markAlertDelivered: vi.fn(async () => ({ success: true, error: null })),
+      markAlertFailed: vi.fn(async () => ({ success: true, error: null })),
+      getActivityDetailsForAlerts: vi.fn(async () => ({
+        activities: [],
+        error: { message: "metadata unavailable" },
+      })),
+    };
+    const filtered = createCronNoiseFilteredOutboxDb(base, {
+      loadPreferences: async () => ({ ...DEFAULT_TRACKING_ALERT_PREFERENCES }),
+    });
+
+    const result = await filtered.claimPendingAlerts("user-1", "wallet-1");
+    expect(result.records).toEqual(claimed);
+    expect(base.markAlertFailed).not.toHaveBeenCalled();
   });
 });

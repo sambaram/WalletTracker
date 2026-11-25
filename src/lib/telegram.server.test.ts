@@ -312,7 +312,9 @@ describe("sendTelegramMessage", () => {
     });
 
     const markup = {
-      inline_keyboard: [[{ text: "⚡ Snipe 0.5 SOL", callback_data: "snipe:mint123:0.5" }]],
+      inline_keyboard: [
+        [{ text: "Inspect Forensics", url: "https://cadelyt.com/wallet-intelligence" }],
+      ],
     };
 
     const res = await sendTelegramMessage(
@@ -349,7 +351,7 @@ describe("answerTelegramCallbackQuery", () => {
     const result = await answerTelegramCallbackQuery(
       "cb_query_999",
       VALID_TOKEN,
-      { text: "⚡ Initializing Snipe...", showAlert: false },
+      { text: "Opening wallet intelligence...", showAlert: false },
       fakeFetch as unknown as typeof fetch,
     );
 
@@ -357,7 +359,7 @@ describe("answerTelegramCallbackQuery", () => {
     expect(capturedEndpoint).toBe(`https://api.telegram.org/bot${VALID_TOKEN}/answerCallbackQuery`);
     expect(capturedBody).toEqual({
       callback_query_id: "cb_query_999",
-      text: "⚡ Initializing Snipe...",
+      text: "Opening wallet intelligence...",
       show_alert: false,
     });
   });

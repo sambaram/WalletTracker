@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Search, Sparkles, ArrowRight, Zap, AlertCircle } from "lucide-react";
+import { Search, ArrowRight, AlertCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { isValidSolanaAddress, shortAddress } from "@/lib/solana";
@@ -42,7 +42,8 @@ export const SAMPLE_WALLETS: SampleWallet[] = [
     address: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
     sampleActivity: {
       id: "preview-row-1",
-      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmBrLq5E41G1q2gGzBypQ37pVC5Z4u7RwhE",
+      signature:
+        "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmBrLq5E41G1q2gGzBypQ37pVC5Z4u7RwhE",
       slot: 302194821,
       block_time: new Date(Date.now() - 1000 * 60 * 4).toISOString(),
       status: "finalized",
@@ -68,12 +69,13 @@ export const SAMPLE_WALLETS: SampleWallet[] = [
     },
   },
   {
-    label: "Raydium Sniper",
-    tag: "⚡ Block 0 Sniper",
+    label: "Raydium Market Maker",
+    tag: "⚡ Zero-Noise Signal",
     address: "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8",
     sampleActivity: {
       id: "preview-row-2",
-      signature: "3N7R1bW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU1q2gGzBypQ37pVC5Z4u7RwhE5VERv8NMvzbJMEkV8xnrLkE",
+      signature:
+        "3N7R1bW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU1q2gGzBypQ37pVC5Z4u7RwhE5VERv8NMvzbJMEkV8xnrLkE",
       slot: 302192100,
       block_time: new Date(Date.now() - 1000 * 60 * 18).toISOString(),
       status: "finalized",
@@ -104,7 +106,8 @@ export const SAMPLE_WALLETS: SampleWallet[] = [
     address: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
     sampleActivity: {
       id: "preview-row-3",
-      signature: "4K7R1bW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU1q2gGzBypQ37pVC5Z4u7RwhE5VERv8NMvzbJMEkV8xnrLkE",
+      signature:
+        "4K7R1bW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU1q2gGzBypQ37pVC5Z4u7RwhE5VERv8NMvzbJMEkV8xnrLkE",
       slot: 302189400,
       block_time: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
       status: "finalized",
@@ -139,7 +142,9 @@ export function HeroWalletSearch({ onStartTracking }: HeroWalletSearchProps) {
   const [addressInput, setAddressInput] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [selectedActivity, setSelectedActivity] = React.useState<ActivityRow | null>(null);
-  const [selectedAddress, setSelectedAddress] = React.useState<string>("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU");
+  const [selectedAddress, setSelectedAddress] = React.useState<string>(
+    "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+  );
   const [drawerOpen, setDrawerOpen] = React.useState(false);
 
   const handleInspectAddress = (addr: string, customRow?: ActivityRow) => {
@@ -175,7 +180,8 @@ export function HeroWalletSearch({ onStartTracking }: HeroWalletSearchProps) {
     // Generic live preview activity row
     const generatedRow: ActivityRow = {
       id: `live-${Date.now()}`,
-      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmBrLq5E41G1q2gGzBypQ37pVC5Z4u7RwhE",
+      signature:
+        "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmBrLq5E41G1q2gGzBypQ37pVC5Z4u7RwhE",
       slot: 302195000,
       block_time: new Date().toISOString(),
       status: "finalized",
@@ -218,7 +224,9 @@ export function HeroWalletSearch({ onStartTracking }: HeroWalletSearchProps) {
             <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
             Address Reconnaissance
           </span>
-          <span className="hidden sm:inline text-zinc-500">Non-Custodial · Instant Forensics</span>
+          <span className="hidden sm:inline text-zinc-500">
+            Non-Custodial · AML &amp; Threat Forensics
+          </span>
         </div>
 
         <form onSubmit={handleSubmit} className="flex items-center gap-2 pt-2 px-1">

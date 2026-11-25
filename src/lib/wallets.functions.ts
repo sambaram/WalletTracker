@@ -8,17 +8,139 @@ export function formatWalletUuid(input: string): string {
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input)) {
     return input;
   }
-  const clean = input.replace(/^wallet-/, "").trim().toLowerCase();
+  const clean = input
+    .replace(/^wallet-/, "")
+    .trim()
+    .toLowerCase();
   const hash = createHash("sha256").update(`cadelyt-wallet:${clean}`).digest("hex");
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
+
+export const WALLET_GROUP_SUGGESTIONS = ["Whale", "Smart Money", "Research"] as const;
+export type WalletGroupSuggestion = (typeof WALLET_GROUP_SUGGESTIONS)[number];
+
+const WALLET_GROUP_TAGS: Record<WalletGroupSuggestion, string> = {
+  Whale: "whale",
+  "Smart Money": "smart-money",
+  Research: "research",
+};
+
+const WALLET_GROUP_ALIASES = new Map<string, WalletGroupSuggestion>([
+  ["whale", "Whale"],
+  ["whales", "Whale"],
+  ["cá voi", "Whale"],
+  ["smart-money", "Smart Money"],
+  ["smart money", "Smart Money"],
+  ["smart_money", "Smart Money"],
+  ["sm", "Smart Money"],
+  ["research", "Research"],
+  ["researcher", "Research"],
+]);
+
+/**
+ * Normalizes free-form tags into stable, case-insensitive slugs while
+ * preserving unknown user labels. This keeps grouping deterministic without
+ * introducing a database column.
+ */
+export function normalizeWalletTags(tags: readonly string[]): string[] {
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of tags) {
+    const clean = raw
+      .trim()
+      .toLowerCase()
+      .replace(/[_\s]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 24);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    normalized.push(clean);
+    if (normalized.length >= 8) break;
+  }
+  return normalized;
+}
+
+/**
+ * Suggests a watchlist group from an explicit group, label, or existing tags.
+ * The label is intentionally advisory unless the caller selected a group.
+ */
+export function suggestWalletGroup(input: {
+  group?: WalletGroupSuggestion | null | undefined;
+  label?: string | null | undefined;
+  tags?: readonly string[] | undefined;
+}): WalletGroupSuggestion | null {
+  if (input.group) return input.group;
+  const candidates = [...(input.label ? [input.label] : []), ...(input.tags ?? [])];
+  for (const candidate of candidates) {
+    const normalized = candidate.trim().toLowerCase();
+    const byAlias = WALLET_GROUP_ALIASES.get(normalized);
+    if (byAlias) return byAlias;
+    const normalizedSlug = normalizeWalletTags([candidate])[0];
+    const bySlug = normalizedSlug ? WALLET_GROUP_ALIASES.get(normalizedSlug) : undefined;
+    if (bySlug) return bySlug;
+    if (normalizedSlug?.includes("smart-money")) return "Smart Money";
+    if (normalizedSlug?.includes("whale") || normalizedSlug?.includes("cá-voi")) {
+      return "Whale";
+    }
+    if (normalizedSlug?.includes("research")) return "Research";
+  }
+  return null;
+}
+
+function tagsWithWalletGroup(
+  tags: readonly string[],
+  group: WalletGroupSuggestion | null | undefined,
+): string[] {
+  if (!group) return normalizeWalletTags(tags);
+  return normalizeWalletTags([...tags, WALLET_GROUP_TAGS[group]]);
 }
 
 const addSchema = z.object({
   address: z.string().trim().refine(isValidSolanaAddress, "Not a valid Solana public address"),
   label: z.string().trim().max(60).optional(),
   tags: z.array(z.string().trim().min(1).max(24)).max(8).default([]),
+  group: z.enum(WALLET_GROUP_SUGGESTIONS).optional(),
   notes: z.string().trim().max(1000).optional(),
 });
+
+async function findExistingWalletId(
+  db: {
+    from: (table: string) => {
+      select?: (columns: string) => {
+        eq: (
+          column: string,
+          value: string,
+        ) => {
+          eq: (
+            column: string,
+            value: string,
+          ) => {
+            maybeSingle: () => Promise<{
+              data: { id?: string } | null;
+              error?: unknown;
+            }>;
+          };
+        };
+      };
+    };
+  },
+  userId: string,
+  address: string,
+): Promise<string | null> {
+  try {
+    const table = db.from("tracked_wallets");
+    const select = table.select;
+    if (typeof select !== "function") return null;
+    const { data, error } = await select("id")
+      .eq("user_id", userId)
+      .eq("address", address)
+      .maybeSingle();
+    return !error && data?.id ? String(data.id) : null;
+  } catch {
+    return null;
+  }
+}
 
 export const addWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -27,9 +149,11 @@ export const addWallet = createServerFn({ method: "POST" })
     const isWalletAuth = Boolean(
       (context as any).isWalletAuth ||
       (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
-      Boolean((context as any).walletAddress)
+      Boolean((context as any).walletAddress),
     );
-    const targetUserId = formatWalletUuid((context as any).walletAddress || context.userId || "anonymous");
+    const targetUserId = formatWalletUuid(
+      (context as any).walletAddress || context.userId || "anonymous",
+    );
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let db = context.supabase as any;
@@ -44,13 +168,24 @@ export const addWallet = createServerFn({ method: "POST" })
       }
     }
 
+    const existingId = await findExistingWalletId(db, targetUserId, data.address);
+    if (existingId) {
+      return { ok: true as const, id: existingId };
+    }
+
+    const group = suggestWalletGroup({
+      group: data.group,
+      label: data.label,
+      tags: data.tags,
+    });
+    const tags = tagsWithWalletGroup(data.tags, group);
     const { data: row, error } = await db
       .from("tracked_wallets")
       .insert({
         user_id: targetUserId,
         address: data.address,
-        label: data.label || null,
-        tags: data.tags,
+        label: data.label || group || null,
+        tags,
         notes: data.notes || null,
         checkpoint_at: new Date().toISOString(),
       })
@@ -59,23 +194,13 @@ export const addWallet = createServerFn({ method: "POST" })
 
     if (error) {
       if (error.message?.includes("WALLET_LIMIT_REACHED"))
-        return { ok: false as const, error: "You've reached your plan's wallet limit. Upgrade to track more." };
+        return {
+          ok: false as const,
+          error: "You've reached your plan's wallet limit. Upgrade to track more.",
+        };
       if (error.code === "23505") {
-        if (isWalletAuth) {
-          try {
-            const { data: existing } = await db
-              .from("tracked_wallets")
-              .select("id")
-              .eq("user_id", targetUserId)
-              .eq("address", data.address)
-              .maybeSingle();
-            if (existing?.id) {
-              return { ok: true as const, id: existing.id };
-            }
-          } catch {
-            // fallback
-          }
-        }
+        const racedExistingId = await findExistingWalletId(db, targetUserId, data.address);
+        if (racedExistingId) return { ok: true as const, id: racedExistingId };
         return { ok: false as const, error: "This wallet is already on your watchlist." };
       }
       console.error("addWallet", error.code);
@@ -97,9 +222,11 @@ export const listWallets = createServerFn({ method: "GET" })
     const isWalletAuth = Boolean(
       (context as any).isWalletAuth ||
       (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
-      Boolean((context as any).walletAddress)
+      Boolean((context as any).walletAddress),
     );
-    const targetUserId = formatWalletUuid((context as any).walletAddress || context.userId || "anonymous");
+    const targetUserId = formatWalletUuid(
+      (context as any).walletAddress || context.userId || "anonymous",
+    );
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let db = context.supabase as any;
@@ -136,6 +263,7 @@ const updateSchema = z.object({
   id: z.string().uuid(),
   label: z.string().trim().max(60).nullable().optional(),
   tags: z.array(z.string().trim().min(1).max(24)).max(8).optional(),
+  group: z.enum(WALLET_GROUP_SUGGESTIONS).optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
   is_paused: z.boolean().optional(),
 });
@@ -147,9 +275,11 @@ export const updateWallet = createServerFn({ method: "POST" })
     const isWalletAuth = Boolean(
       (context as any).isWalletAuth ||
       (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
-      Boolean((context as any).walletAddress)
+      Boolean((context as any).walletAddress),
     );
-    const targetUserId = formatWalletUuid((context as any).walletAddress || context.userId || "anonymous");
+    const targetUserId = formatWalletUuid(
+      (context as any).walletAddress || context.userId || "anonymous",
+    );
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let db = context.supabase as any;
@@ -164,10 +294,25 @@ export const updateWallet = createServerFn({ method: "POST" })
       }
     }
 
-    const { id, ...rest } = data;
+    const { id, group, tags, ...rest } = data;
+    const normalizedGroup = suggestWalletGroup({
+      group,
+      label: rest.label,
+      tags,
+    });
+    const normalizedTags =
+      tags !== undefined
+        ? tagsWithWalletGroup(tags, normalizedGroup)
+        : group !== undefined
+          ? tagsWithWalletGroup([], normalizedGroup)
+          : undefined;
     const patch = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) as {
-      label?: string | null; tags?: string[]; notes?: string | null; is_paused?: boolean;
+      label?: string | null;
+      tags?: string[];
+      notes?: string | null;
+      is_paused?: boolean;
     };
+    if (normalizedTags !== undefined) patch.tags = normalizedTags;
     const { error } = await db
       .from("tracked_wallets")
       .update(patch)
@@ -184,9 +329,11 @@ export const removeWallet = createServerFn({ method: "POST" })
     const isWalletAuth = Boolean(
       (context as any).isWalletAuth ||
       (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
-      Boolean((context as any).walletAddress)
+      Boolean((context as any).walletAddress),
     );
-    const targetUserId = formatWalletUuid((context as any).walletAddress || context.userId || "anonymous");
+    const targetUserId = formatWalletUuid(
+      (context as any).walletAddress || context.userId || "anonymous",
+    );
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let db = context.supabase as any;

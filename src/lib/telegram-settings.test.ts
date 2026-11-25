@@ -5,6 +5,12 @@ import {
   getActiveTelegramLinkTokenForUser,
   revokeTelegramLinkTokensForUser,
 } from "./telegram-link";
+import { DEFAULT_TRACKING_ALERT_PREFERENCES } from "./scam-detector";
+import {
+  executeLoadTelegramAlertPreferences,
+  executeUpdateTelegramAlertPreferences,
+  normalizeTelegramAlertPreferences,
+} from "./telegram-settings.functions";
 
 describe("telegram-link active token lookups", () => {
   it("resolves the active unexpired token for a user", () => {
@@ -148,5 +154,188 @@ describe("telegram token durable persistence safety", () => {
     expect(res.messageId).toBe(999);
     expect(sentChatId).toBe("chat-test-123");
     expect(sentText).toContain("CADELYT Test Alert");
+  });
+});
+
+describe("Telegram tracking-noise alert preferences", () => {
+  function mockPreferenceClient(options: {
+    row?: Record<string, unknown> | null;
+    readError?: { code?: string; message?: string } | null;
+    writeError?: { code?: string; message?: string } | null;
+    writeRowFound?: boolean;
+  }) {
+    const updates: Array<{ patch: Record<string, unknown>; userId: string }> = [];
+    return {
+      updates,
+      client: {
+        from: (table: string) => {
+          expect(table).toBe("telegram_links");
+          return {
+            select: () => ({
+              eq: (_column: string, value: string) => ({
+                maybeSingle: async () => {
+                  expect(value).toBe("user-1");
+                  return {
+                    data: options.row ?? null,
+                    error: options.readError ?? null,
+                  };
+                },
+              }),
+            }),
+            update: (patch: Record<string, unknown>) => ({
+              eq: (column: string, value: string) => ({
+                select: (_columns: string) => ({
+                  maybeSingle: async () => {
+                    expect(column).toBe("user_id");
+                    updates.push({ patch, userId: value });
+                    return {
+                      data:
+                        options.writeError || options.writeRowFound === false
+                          ? null
+                          : { user_id: value },
+                      error: options.writeError ?? null,
+                    };
+                  },
+                }),
+              }),
+            }),
+          };
+        },
+      },
+    };
+  }
+
+  it("normalizes camelCase and snake_case records with bounded defaults", () => {
+    expect(
+      normalizeTelegramAlertPreferences({
+        hide_observed_only: "false",
+        hideMicroDust: false,
+        alert_on_aml_threat: "true",
+        min_sol_threshold: "0.25",
+      }),
+    ).toEqual({
+      hideObservedOnly: false,
+      hideMicroDust: false,
+      alertOnAmlThreat: true,
+      minSolThreshold: 0.25,
+    });
+
+    expect(
+      normalizeTelegramAlertPreferences({
+        hideObservedOnly: "invalid",
+        minSolThreshold: -1,
+      }),
+    ).toEqual(DEFAULT_TRACKING_ALERT_PREFERENCES);
+  });
+
+  it("loads persisted preferences from telegram_links", async () => {
+    const { client } = mockPreferenceClient({
+      row: {
+        chat_id: "12345",
+        hide_observed_only: false,
+        hide_micro_dust: true,
+        alert_on_aml_threat: false,
+        min_sol_threshold: 0.05,
+      },
+    });
+    const result = await executeLoadTelegramAlertPreferences("user-1", client);
+
+    expect(result).toEqual({
+      ok: true,
+      durable: true,
+      preferences: {
+        hideObservedOnly: false,
+        hideMicroDust: true,
+        alertOnAmlThreat: false,
+        minSolThreshold: 0.05,
+      },
+    });
+  });
+
+  it("falls back to defaults when preference columns have not been migrated", async () => {
+    const { client } = mockPreferenceClient({
+      readError: {
+        code: "42703",
+        message: 'column "hide_observed_only" does not exist',
+      },
+    });
+    const result = await executeLoadTelegramAlertPreferences("user-1", client);
+
+    expect(result.ok).toBe(true);
+    expect(result.durable).toBe(false);
+    expect(result.preferences).toEqual(DEFAULT_TRACKING_ALERT_PREFERENCES);
+  });
+
+  it("updates only explicitly supplied preferences", async () => {
+    const { client, updates } = mockPreferenceClient({
+      row: {
+        hide_observed_only: true,
+        hide_micro_dust: true,
+        alert_on_aml_threat: true,
+        min_sol_threshold: 0,
+      },
+    });
+    const result = await executeUpdateTelegramAlertPreferences(
+      "user-1",
+      {
+        hideObservedOnly: false,
+        minSolThreshold: 0.1,
+      },
+      client,
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      durable: true,
+      preferences: {
+        hideObservedOnly: false,
+        hideMicroDust: true,
+        alertOnAmlThreat: true,
+        minSolThreshold: 0.1,
+      },
+    });
+    expect(updates).toEqual([
+      {
+        userId: "user-1",
+        patch: {
+          hide_observed_only: false,
+          min_sol_threshold: 0.1,
+        },
+      },
+    ]);
+  });
+
+  it("reports unavailable storage instead of claiming a fake save", async () => {
+    const { client } = mockPreferenceClient({
+      readError: { code: "42703", message: "column does not exist" },
+      writeError: { code: "PGRST204", message: "column hide_observed_only not found" },
+    });
+    const result = await executeUpdateTelegramAlertPreferences(
+      "user-1",
+      { hideMicroDust: false },
+      client,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.durable).toBe(false);
+    expect(result.preferences).toEqual(DEFAULT_TRACKING_ALERT_PREFERENCES);
+    expect(result.error).toContain("not available");
+  });
+
+  it("does not claim a durable save when no linked Telegram row was updated", async () => {
+    const { client, updates } = mockPreferenceClient({
+      row: null,
+      writeRowFound: false,
+    });
+    const result = await executeUpdateTelegramAlertPreferences(
+      "user-1",
+      { hideObservedOnly: false },
+      client,
+    );
+
+    expect(updates).toHaveLength(1);
+    expect(result.ok).toBe(false);
+    expect(result.durable).toBe(false);
+    expect(result.error).toContain("Connect Telegram");
   });
 });

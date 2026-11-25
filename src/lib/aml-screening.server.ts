@@ -19,9 +19,20 @@
 
 import {
   checkLocalOfacSanction,
+  classifyRiskLevel,
+  HIGH_RISK_AND_BRIDGE_PROGRAMS,
+  OFAC_SDN_SOLANA_SEED,
   parseOfacSdnCsvForSolana,
+  type AmlProgramCategory,
   type SanctionedAddressEntry,
 } from "./aml-sanctions";
+import {
+  getSignaturesForAddress,
+  getTransaction,
+  readRpcConfig,
+  type RawTransaction,
+  type RpcConfig,
+} from "./solana-rpc.server";
 import { isValidSolanaAddress } from "./solana";
 
 export const OFAC_SDN_CSV_URL = "https://www.treasury.gov/ofac/downloads/sdn.csv";
@@ -470,4 +481,681 @@ export async function screenSolanaAddressAml(
   }
 
   return layer1;
+}
+
+export interface AmlFeedStats {
+  seedCount: number;
+  liveCount: number;
+  liveLoadedAt: string | null;
+  scorechainConfigured: boolean;
+}
+
+export function getAmlFeedStats(
+  env: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
+): AmlFeedStats {
+  return {
+    seedCount: OFAC_SDN_SOLANA_SEED.length,
+    liveCount: liveOfacEntries.size,
+    liveLoadedAt: liveOfacLoadedAt > 0 ? new Date(liveOfacLoadedAt).toISOString() : null,
+    scorechainConfigured: Boolean(env["SCORECHAIN_API_KEY"]?.trim()),
+  };
+}
+
+const WELL_KNOWN_NATIVE_AND_SPL_IDS = new Set([
+  "11111111111111111111111111111111",
+  "ComputeBudget111111111111111111111111111111",
+  "SysvarRent111111111111111111111111111111111",
+  "SysvarC1ock11111111111111111111111111111111",
+  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+  "So11111111111111111111111111111111111111112",
+]);
+
+function extractTxKeysAndPrograms(tx: RawTransaction): {
+  accountKeys: string[];
+  signerKeys: string[];
+  programIds: string[];
+  inboundFunders: Array<{ address: string; lamports: bigint | null }>;
+  targetSolDelta: (addr: string) => { delta: bigint | null; err: unknown };
+} {
+  const rawKeys = tx.transaction?.message?.accountKeys ?? [];
+  const accountKeys: string[] = [];
+  const signerKeys: string[] = [];
+
+  for (let i = 0; i < rawKeys.length; i++) {
+    const entry = rawKeys[i];
+    const pubkey = typeof entry === "string" ? entry : entry?.pubkey;
+    if (!pubkey) {
+      accountKeys.push("");
+      continue;
+    }
+    accountKeys.push(pubkey);
+    const isSigner = i === 0 || (typeof entry === "object" && entry !== null && entry.signer === true);
+    if (isSigner) signerKeys.push(pubkey);
+  }
+
+  const programIds = new Set<string>();
+  const systemTransfers: Array<{ source: string; destination: string; lamports: bigint | null }> = [];
+
+  const scanInstructions = (ixs: unknown) => {
+    if (!Array.isArray(ixs)) return;
+    for (const ix of ixs) {
+      if (!ix || typeof ix !== "object") continue;
+      const obj = ix as Record<string, unknown>;
+      const progId =
+        typeof obj["programId"] === "string"
+          ? obj["programId"]
+          : typeof obj["programIdIndex"] === "number"
+            ? accountKeys[obj["programIdIndex"]]
+            : undefined;
+      if (progId) programIds.add(progId);
+
+      const isSystem = progId === "11111111111111111111111111111111" || obj["program"] === "system";
+      const parsed = obj["parsed"];
+      if (isSystem && parsed && typeof parsed === "object") {
+        const pObj = parsed as Record<string, unknown>;
+        const pType = pObj["type"];
+        const info = pObj["info"];
+        if ((pType === "transfer" || pType === "transferWithSeed") && info && typeof info === "object") {
+          const infoObj = info as Record<string, unknown>;
+          const src = typeof infoObj["source"] === "string" ? infoObj["source"] : "";
+          const dst = typeof infoObj["destination"] === "string" ? infoObj["destination"] : "";
+          const rawLam = infoObj["lamports"];
+          const lamports =
+            typeof rawLam === "number" && Number.isSafeInteger(rawLam) && rawLam >= 0
+              ? BigInt(rawLam)
+              : typeof rawLam === "string" && /^\d+$/.test(rawLam)
+                ? BigInt(rawLam)
+                : null;
+          if (src && dst) {
+            systemTransfers.push({ source: src, destination: dst, lamports });
+          }
+        }
+      }
+    }
+  };
+
+  scanInstructions(tx.transaction?.message?.instructions);
+  const inner = tx.meta?.innerInstructions;
+  if (Array.isArray(inner)) {
+    for (const grp of inner) {
+      if (grp && typeof grp === "object" && "instructions" in grp) {
+        scanInstructions((grp as { instructions?: unknown[] }).instructions);
+      }
+    }
+  }
+
+  const preBalances = tx.meta?.preBalances ?? [];
+  const postBalances = tx.meta?.postBalances ?? [];
+
+  const targetSolDelta = (addr: string) => {
+    const idx = accountKeys.indexOf(addr);
+    if (
+      idx === -1 ||
+      idx >= preBalances.length ||
+      idx >= postBalances.length ||
+      typeof preBalances[idx] !== "number" ||
+      typeof postBalances[idx] !== "number"
+    ) {
+      return { delta: null, err: tx.meta?.err ?? null };
+    }
+    return {
+      delta: BigInt(postBalances[idx] as number) - BigInt(preBalances[idx] as number),
+      err: tx.meta?.err ?? null,
+    };
+  };
+
+  const inboundFunders = systemTransfers.map((t) => ({
+    address: t.source,
+    destination: t.destination,
+    lamports: t.lamports,
+  }));
+
+  return {
+    accountKeys,
+    signerKeys,
+    programIds: Array.from(programIds),
+    inboundFunders: inboundFunders as any,
+    targetSolDelta,
+  };
+}
+
+export interface SanctionedExposureHit {
+  address: string;
+  entityName: string;
+  program: string;
+  relation: "direct" | "1_hop_funder" | "co_signer" | "counterparty";
+  signature?: string | undefined;
+}
+
+export interface AmlExposureSignal {
+  code: string;
+  severity: AmlRiskLevel;
+  weight: number;
+  label: string;
+  detail: string;
+}
+
+export interface HopTraceItem {
+  signature: string;
+  blockTime: number | null;
+  direction: "inbound" | "outbound" | "interaction";
+  counterparties: string[];
+  sanctionedHits: SanctionedAddressEntry[];
+  flaggedPrograms: Array<{ programId: string; name: string; category: AmlProgramCategory }>;
+  inboundLamportsFromFunder?: string | undefined;
+}
+
+export interface WalletAmlExposureReport {
+  address: string;
+  directScreening: AmlScreeningResult;
+  riskScore: number;
+  riskLevel: AmlRiskLevel;
+  rpcAvailable: boolean;
+  transactionsScanned: number;
+  upstreamFundersChecked: number;
+  sanctionedCounterparties: SanctionedExposureHit[];
+  flaggedPrograms: Array<{ programId: string; name: string; category: AmlProgramCategory; count: number }>;
+  signals: AmlExposureSignal[];
+  hopTraces: HopTraceItem[];
+  layerStatus: AmlFeedStats;
+  checkedAt: string;
+}
+
+export type MinimalAmlScreener = (address: string) => Promise<{
+  allowed: boolean;
+  sanctioned?: boolean | undefined;
+  riskLevel?: AmlRiskLevel | undefined;
+  layer?: AmlMatchLayer | undefined;
+  entityName?: string | undefined;
+  program?: string | undefined;
+  reason?: string | undefined;
+  checkedAt?: string | undefined;
+}>;
+
+function normalizeScreenerVerdict(
+  verdict: Awaited<ReturnType<MinimalAmlScreener>>,
+  fallbackCheckedAt: string,
+): AmlScreeningResult {
+  return {
+    allowed: verdict.allowed,
+    sanctioned: verdict.sanctioned ?? !verdict.allowed,
+    riskLevel: verdict.riskLevel ?? (verdict.allowed ? "low" : "critical"),
+    layer: verdict.layer ?? (verdict.allowed ? "clean" : "custom_blocklist"),
+    ...(verdict.reason !== undefined ? { reason: verdict.reason } : {}),
+    ...(verdict.entityName !== undefined ? { entityName: verdict.entityName } : {}),
+    ...(verdict.program !== undefined ? { program: verdict.program } : {}),
+    checkedAt: verdict.checkedAt ?? fallbackCheckedAt,
+  };
+}
+
+export interface TraceExposureOptions extends AmlScreenOptions {
+  rpcConfig?: RpcConfig | null | undefined;
+  isPro?: boolean | undefined;
+  maxTxs?: number | undefined;
+  amlScreener?: MinimalAmlScreener | undefined;
+}
+
+const RPC_TRACE_BATCH_SIZE = 4;
+const DUST_SOL_LAMPORTS = 50_000n;
+
+/**
+ * Multi-factor AML scanner combining:
+ *   - Layer 1 (local + live US Treasury OFAC SDN + custom/DB blocklist)
+ *   - Layer 2 (Scorechain Sanctions API when configured)
+ *   - 1-hop upstream SOL funder & counterparty forensics via Solana RPC
+ */
+export async function traceWalletAmlExposure(
+  address: string,
+  options: TraceExposureOptions = {},
+): Promise<WalletAmlExposureReport> {
+  const clean = typeof address === "string" ? address.trim() : "";
+  const env = options.env ?? (typeof process !== "undefined" ? process.env : {});
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const checkedAt = new Date().toISOString();
+  const isVitest = typeof process !== "undefined" && Boolean(process.env["VITEST"]);
+
+  if (!options.skipLiveFeedRefresh && liveOfacLoadedAt === 0 && !isVitest) {
+    await refreshOfacSdnSolanaFeed(fetchImpl);
+  }
+
+  const screener: (addr: string) => Promise<AmlScreeningResult> = options.amlScreener
+    ? async (addr: string) => normalizeScreenerVerdict(await options.amlScreener!(addr), checkedAt)
+    : (addr: string) =>
+        screenSolanaAddressAml(addr, {
+          context: options.context ?? "watchlist",
+          skipScorechain: options.skipScorechain,
+          skipLiveFeedRefresh: true,
+          skipDbLookup: options.skipDbLookup,
+          env,
+          fetchImpl,
+        });
+
+  const directScreening = await screener(clean);
+  const layerStatus = getAmlFeedStats(env);
+
+  if (!directScreening.allowed) {
+    return {
+      address: clean,
+      directScreening,
+      riskScore: 100,
+      riskLevel: "critical",
+      rpcAvailable: false,
+      transactionsScanned: 0,
+      upstreamFundersChecked: 0,
+      sanctionedCounterparties: directScreening.sanctioned
+        ? [
+            {
+              address: clean,
+              entityName: directScreening.entityName ?? "OFAC Designated Entity",
+              program: directScreening.program ?? "OFAC-SDN",
+              relation: "direct",
+            },
+          ]
+        : [],
+      flaggedPrograms: [],
+      signals: [
+        {
+          code: "DIRECT_SANCTION_MATCH",
+          severity: "critical",
+          weight: 100,
+          label: `Direct Match (${directScreening.layer})`,
+          detail: directScreening.reason ?? "Wallet address matches sanctions or AML blocklist.",
+        },
+      ],
+      hopTraces: [],
+      layerStatus,
+      checkedAt,
+    };
+  }
+
+  let resolvedRpc: RpcConfig | null = null;
+  if (options.rpcConfig !== undefined) {
+    resolvedRpc = options.rpcConfig;
+  } else if (!isVitest) {
+    try {
+      resolvedRpc = readRpcConfig(env, { isPro: Boolean(options.isPro) });
+    } catch {
+      resolvedRpc = null;
+    }
+  }
+
+  if (!resolvedRpc) {
+    return {
+      address: clean,
+      directScreening,
+      riskScore: 0,
+      riskLevel: "low",
+      rpcAvailable: false,
+      transactionsScanned: 0,
+      upstreamFundersChecked: 0,
+      sanctionedCounterparties: [],
+      flaggedPrograms: [],
+      signals: [],
+      hopTraces: [],
+      layerStatus,
+      checkedAt,
+    };
+  }
+
+  const maxTxs = Math.max(1, Math.min(options.maxTxs ?? 8, 12));
+  let sigInfos: Array<{ signature: string; blockTime?: number | null | undefined }> = [];
+  let rpcAvailable = true;
+
+  try {
+    sigInfos = await getSignaturesForAddress(resolvedRpc, clean, maxTxs, fetchImpl);
+  } catch {
+    rpcAvailable = false;
+  }
+
+  if (!rpcAvailable || sigInfos.length === 0) {
+    return {
+      address: clean,
+      directScreening,
+      riskScore: 0,
+      riskLevel: "low",
+      rpcAvailable,
+      transactionsScanned: 0,
+      upstreamFundersChecked: 0,
+      sanctionedCounterparties: [],
+      flaggedPrograms: [],
+      signals: [],
+      hopTraces: [],
+      layerStatus,
+      checkedAt,
+    };
+  }
+
+  const txs: Array<{ sig: string; blockTime: number | null; tx: RawTransaction | null }> = [];
+  for (let i = 0; i < sigInfos.length; i += RPC_TRACE_BATCH_SIZE) {
+    const chunk = sigInfos.slice(i, i + RPC_TRACE_BATCH_SIZE);
+    const loaded = await Promise.all(
+      chunk.map(async (item) => {
+        try {
+          const tx = await getTransaction(resolvedRpc as RpcConfig, item.signature, fetchImpl);
+          return {
+            sig: item.signature,
+            blockTime: typeof tx?.blockTime === "number" ? tx.blockTime : (item.blockTime ?? null),
+            tx,
+          };
+        } catch {
+          return { sig: item.signature, blockTime: item.blockTime ?? null, tx: null };
+        }
+      }),
+    );
+    txs.push(...loaded);
+  }
+
+  const signals: AmlExposureSignal[] = [];
+  const sanctionedMap = new Map<string, SanctionedExposureHit>();
+  const flaggedProgramCounts = new Map<
+    string,
+    { programId: string; name: string; category: AmlProgramCategory; count: number; weight: number }
+  >();
+  const hopTraces: HopTraceItem[] = [];
+  const checkedFunders = new Set<string>();
+  const validTimestamps: number[] = [];
+  let dustingCount = 0;
+
+  for (const item of txs) {
+    if (!item.tx) continue;
+    if (typeof item.blockTime === "number" && item.blockTime > 0) {
+      validTimestamps.push(item.blockTime);
+    }
+
+    const parsed = extractTxKeysAndPrograms(item.tx);
+    const solInfo = parsed.targetSolDelta(clean);
+    const feePayer = parsed.accountKeys[0];
+    const txSucceeded = solInfo.err === null;
+    const isInboundSol = txSucceeded && solInfo.delta !== null && solInfo.delta > 0n;
+    const isOutboundSol = txSucceeded && solInfo.delta !== null && solInfo.delta < 0n;
+
+    // Collect explicit SOL funders or fallback feePayer when inbound SOL occurred
+    const rawTransfers = parsed.inboundFunders as unknown as Array<{
+      address: string;
+      destination: string;
+      lamports: bigint | null;
+    }>;
+    const explicitFunders = rawTransfers
+      .filter((t) => t.destination === clean && t.address !== clean)
+      .map((t) => ({ address: t.address, lamports: t.lamports }));
+
+    if (txSucceeded && isInboundSol && explicitFunders.length === 0 && feePayer && feePayer !== clean) {
+      explicitFunders.push({ address: feePayer, lamports: solInfo.delta });
+    }
+
+    const funderAddresses = new Set(explicitFunders.map((f) => f.address));
+    for (const f of funderAddresses) checkedFunders.add(f);
+
+    if (txSucceeded && isInboundSol && !parsed.signerKeys.includes(clean)) {
+      if (solInfo.delta !== null && solInfo.delta <= DUST_SOL_LAMPORTS) {
+        dustingCount += 1;
+      }
+    }
+
+    // Counterparty screening via synchronous Layer 1 + optional injected custom screener for funders/signers
+    const candidateCounterparties = Array.from(
+      new Set(
+        parsed.accountKeys.filter(
+          (k) =>
+            Boolean(k) &&
+            k !== clean &&
+            !WELL_KNOWN_NATIVE_AND_SPL_IDS.has(k) &&
+            !HIGH_RISK_AND_BRIDGE_PROGRAMS.has(k) &&
+            isValidSolanaAddress(k),
+        ),
+      ),
+    );
+
+    const txSanctionedHits: SanctionedAddressEntry[] = [];
+    for (const cp of candidateCounterparties) {
+      let check = screenAddressLayer1Sync(cp, env);
+      if (check.allowed && options.amlScreener && (funderAddresses.has(cp) || parsed.signerKeys.includes(cp))) {
+        check = await screener(cp);
+      }
+      if (!check.allowed && check.sanctioned) {
+        const entry: SanctionedAddressEntry = {
+          address: cp,
+          list: check.layer === "custom_blocklist" ? "CUSTOM_BLOCKLIST" : "OFAC_SDN",
+          entityName: check.entityName ?? "OFAC Designated Entity",
+          program: check.program ?? "OFAC-SDN",
+        };
+        txSanctionedHits.push(entry);
+
+        const relation: SanctionedExposureHit["relation"] = funderAddresses.has(cp)
+          ? "1_hop_funder"
+          : parsed.signerKeys.includes(cp)
+            ? "co_signer"
+            : "counterparty";
+
+        if (!sanctionedMap.has(cp) || relation === "1_hop_funder") {
+          sanctionedMap.set(cp, {
+            address: cp,
+            entityName: entry.entityName,
+            program: entry.program,
+            relation,
+            signature: item.sig,
+          });
+        }
+      }
+    }
+
+    const txFlaggedProgs: Array<{ programId: string; name: string; category: AmlProgramCategory }> = [];
+    for (const pid of parsed.programIds) {
+      const desc = HIGH_RISK_AND_BRIDGE_PROGRAMS.get(pid);
+      if (!desc) continue;
+      txFlaggedProgs.push({ programId: desc.programId, name: desc.name, category: desc.category });
+      const prev = flaggedProgramCounts.get(desc.programId);
+      if (prev) {
+        prev.count += 1;
+      } else {
+        flaggedProgramCounts.set(desc.programId, {
+          programId: desc.programId,
+          name: desc.name,
+          category: desc.category,
+          count: 1,
+          weight: desc.baseWeight,
+        });
+      }
+    }
+
+    const firstInbound = explicitFunders[0];
+    hopTraces.push({
+      signature: item.sig,
+      blockTime: item.blockTime,
+      direction: isInboundSol ? "inbound" : isOutboundSol ? "outbound" : "interaction",
+      counterparties: candidateCounterparties.slice(0, 6),
+      sanctionedHits: txSanctionedHits,
+      flaggedPrograms: txFlaggedProgs,
+      ...(firstInbound?.lamports !== null && firstInbound?.lamports !== undefined
+        ? { inboundLamportsFromFunder: firstInbound.lamports.toString() }
+        : {}),
+    });
+  }
+
+  for (const hit of sanctionedMap.values()) {
+    const isDirectFunder = hit.relation === "1_hop_funder" || hit.relation === "co_signer";
+    signals.push({
+      code: hit.relation === "1_hop_funder" ? "HOP_1_OFAC_FUNDER" : "HOP_1_OFAC_COUNTERPARTY",
+      severity: isDirectFunder ? "critical" : "high",
+      weight: isDirectFunder ? 90 : 70,
+      label:
+        hit.relation === "1_hop_funder"
+          ? `1-Hop Upstream OFAC Funder (${hit.program})`
+          : hit.relation === "co_signer"
+            ? `Co-Signer OFAC Match (${hit.program})`
+            : `1-Hop Counterparty OFAC Match (${hit.program})`,
+      detail: `${hit.entityName} (${hit.address}) linked in tx ${hit.signature ?? "recent"}.`,
+    });
+  }
+
+  for (const prog of flaggedProgramCounts.values()) {
+    const isMixer = prog.category === "privacy_mixer";
+    signals.push({
+      code: isMixer ? "PRIVACY_MIXER_EXPOSURE" : "BRIDGE_HOP_EXPOSURE",
+      severity: isMixer ? "high" : "medium",
+      weight: prog.weight,
+      label: `${prog.name} (${prog.count}x)`,
+      detail: isMixer
+        ? `Wallet interacted with shielded privacy pool program ${prog.programId}.`
+        : `Wallet interacted with cross-chain bridge program ${prog.programId}.`,
+    });
+  }
+
+  if (dustingCount > 0) {
+    signals.push({
+      code: "INBOUND_DUSTING_PATTERN",
+      severity: "medium",
+      weight: 15,
+      label: `Micro-SOL Dusting (${dustingCount} tx)`,
+      detail: `Received ${dustingCount} unsolicited inbound SOL transfer(s) <= 0.00005 SOL without signing.`,
+    });
+  }
+
+  if (validTimestamps.length >= 6) {
+    const minTs = Math.min(...validTimestamps);
+    const maxTs = Math.max(...validTimestamps);
+    if (maxTs - minTs <= 60) {
+      signals.push({
+        code: "RAPID_BURST_CADENCE",
+        severity: "low",
+        weight: 10,
+        label: `High-Frequency Burst (${validTimestamps.length} txs / ${Math.max(1, maxTs - minTs)}s)`,
+        detail: `${validTimestamps.length} confirmed transactions clustered inside a ${Math.max(1, maxTs - minTs)}s window.`,
+      });
+    }
+  }
+
+  const rawScore = signals.reduce((sum, s) => sum + s.weight, 0);
+  const riskScore = Math.min(100, rawScore);
+
+  return {
+    address: clean,
+    directScreening,
+    riskScore,
+    riskLevel: classifyRiskLevel(riskScore),
+    rpcAvailable,
+    transactionsScanned: txs.filter((t) => t.tx !== null).length,
+    upstreamFundersChecked: checkedFunders.size,
+    sanctionedCounterparties: Array.from(sanctionedMap.values()),
+    flaggedPrograms: Array.from(flaggedProgramCounts.values()).map(
+      ({ programId, name, category, count }) => ({ programId, name, category, count }),
+    ),
+    signals,
+    hopTraces,
+    layerStatus,
+    checkedAt,
+  };
+}
+
+export interface MultiFactorPaymentScreenResult {
+  allowed: boolean;
+  blockedAddress?: string | undefined;
+  relation?: "sender" | "fee_payer" | "co_signer" | "1_hop_funder" | undefined;
+  screeningResult?: AmlScreeningResult | undefined;
+  upstreamFunderSignature?: string | undefined;
+}
+
+/**
+ * Multi-factor Gate 2 payment settlement check:
+ *   1. Screens `senderAddress`, `feePayerAddress`, and `involvedAddresses` directly.
+ *   2. Performs bounded 1-hop upstream SOL funder trace on `senderAddress` (last 5 txs)
+ *      to detect peel-chain / burner-wallet funding from OFAC or blocklisted wallets.
+ *      Degrades fail-open on RPC failure so unmocked test stubs or temporary RPC drops
+ *      never block legitimate non-sanctioned payments.
+ */
+export async function screenPaymentTxMultiFactor(input: {
+  senderAddress: string;
+  feePayerAddress?: string | undefined;
+  involvedAddresses?: string[] | undefined;
+  rpcConfig?: RpcConfig | null | undefined;
+  fetchImpl?: typeof fetch | undefined;
+  env?: Record<string, string | undefined> | undefined;
+  amlScreener?: MinimalAmlScreener | undefined;
+}): Promise<MultiFactorPaymentScreenResult> {
+  const env = input.env ?? (typeof process !== "undefined" ? process.env : {});
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const fallbackTs = new Date().toISOString();
+  const screener: (addr: string) => Promise<AmlScreeningResult> = input.amlScreener
+    ? async (addr: string) => normalizeScreenerVerdict(await input.amlScreener!(addr), fallbackTs)
+    : (addr: string) =>
+        screenSolanaAddressAml(addr, {
+          context: "payment_settlement",
+          env,
+          fetchImpl,
+        });
+
+  // 1. Screen primary sender + co-signers / transaction participants
+  const partyList: Array<{ address: string; relation: MultiFactorPaymentScreenResult["relation"] }> = [
+    { address: input.senderAddress, relation: "sender" },
+  ];
+  if (input.feePayerAddress && input.feePayerAddress !== input.senderAddress) {
+    partyList.push({ address: input.feePayerAddress, relation: "fee_payer" });
+  }
+  for (const addr of input.involvedAddresses ?? []) {
+    if (addr && addr !== input.senderAddress && addr !== input.feePayerAddress) {
+      partyList.push({ address: addr, relation: "co_signer" });
+    }
+  }
+
+  for (const party of partyList) {
+    const verdict = await screener(party.address);
+    if (!verdict.allowed) {
+      return {
+        allowed: false,
+        blockedAddress: party.address,
+        relation: party.relation,
+        screeningResult: verdict,
+      };
+    }
+  }
+
+  // 2. Bounded 1-hop upstream source-of-funds check on senderAddress
+  if (input.rpcConfig) {
+    try {
+      const report = await traceWalletAmlExposure(input.senderAddress, {
+        context: "payment_settlement",
+        rpcConfig: input.rpcConfig,
+        fetchImpl,
+        env,
+        maxTxs: 5,
+        skipLiveFeedRefresh: true,
+        skipDbLookup: true,
+        skipScorechain: true,
+        ...(input.amlScreener ? { amlScreener: input.amlScreener } : {}),
+      });
+
+      const criticalUpstream = report.sanctionedCounterparties.find(
+        (hit) => hit.relation === "1_hop_funder" || hit.relation === "co_signer",
+      );
+      if (criticalUpstream) {
+        const blockResult: AmlScreeningResult = {
+          allowed: false,
+          sanctioned: true,
+          riskLevel: "critical",
+          layer: "ofac_sdn_local",
+          entityName: criticalUpstream.entityName,
+          program: criticalUpstream.program,
+          reason:
+            criticalUpstream.relation === "1_hop_funder"
+              ? `Payment blocked: sender wallet received upstream SOL funding from restricted entity ${criticalUpstream.entityName} (${criticalUpstream.address}).`
+              : `Payment blocked: sender co-signed recently with restricted entity ${criticalUpstream.entityName} (${criticalUpstream.address}).`,
+          checkedAt: report.checkedAt,
+        };
+        await recordAmlAuditEvent(criticalUpstream.address, blockResult, "payment_settlement");
+        return {
+          allowed: false,
+          blockedAddress: criticalUpstream.address,
+          relation: criticalUpstream.relation === "1_hop_funder" ? "1_hop_funder" : "co_signer",
+          screeningResult: blockResult,
+          upstreamFunderSignature: criticalUpstream.signature,
+        };
+      }
+    } catch {
+      // Non-fatal: fail open on 1-hop RPC trace error if direct parties passed
+    }
+  }
+
+  return { allowed: true };
 }

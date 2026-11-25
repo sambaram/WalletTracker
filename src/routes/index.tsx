@@ -16,9 +16,16 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "CADELYT — See Wallets Moving Solana" },
-      { name: "description", content: "Track Solana wallets, investigate on-chain behavior, and get alerts when the wallets you follow make a move." },
+      {
+        name: "description",
+        content:
+          "Track Solana wallets, investigate on-chain behavior, and get alerts when the wallets you follow make a move.",
+      },
       { property: "og:title", content: "CADELYT — See Wallets Moving Solana" },
-      { property: "og:description", content: "Solana wallet tracking, smart money research and transaction alerts." },
+      {
+        property: "og:description",
+        content: "Solana wallet tracking, smart money research and transaction alerts.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -29,21 +36,21 @@ export const Route = createFileRoute("/")({
 const capabilities = [
   {
     num: "01",
-    tag: "PRIORITY_DISPATCH",
-    title: "Sub-340ms Telegram Pipeline",
-    desc: "Direct QuickNode WSS stream fires instant encrypted alerts straight to your Telegram before copy-trade bots flood the mempool. Catch Pump.fun insider moves at block zero.",
+    tag: "REAL_TIME_TRACKING",
+    title: "Real-Time Whale Wallet Tracking",
+    desc: "Direct QuickNode WSS streaming surfaces high-conviction wallet moves as they land. Follow smart money across Solana with sub-340ms delivery and zero watchlist noise.",
   },
   {
     num: "02",
     tag: "NOISE_QUARANTINE",
-    title: "MEV & Noise Quarantining",
+    title: "Zero-Noise MEV Filtering",
     desc: "Multi-pass deterministic filtering purges circular sandwich arbitrage, bot wash pings, and dust liquidations. Alert only on high-conviction clean capital moves ($500+).",
   },
   {
     num: "03",
-    tag: "ADDRESS_FORENSICS",
-    title: "On-Chain Reconnaissance",
-    desc: "Trace wallet fund genealogy back to CEX withdrawal origins, unmask coordinated insider dev clusters, and analyze net win-rates after Jito MEV tips.",
+    tag: "POISONING_DEFENSE",
+    title: "Scammer & Address Poisoning Detection",
+    desc: "Flags unsolicited micro-SOL dust, look-alike counterparties, and observed-only mentions before they reach your alert stream. Every row carries an explicit threat verdict.",
   },
   {
     num: "04",
@@ -53,9 +60,9 @@ const capabilities = [
   },
   {
     num: "05",
-    tag: "SMART_MONEY_RADAR",
-    title: "Insider Accumulation Radar",
-    desc: "Real-time detection of high-conviction pre-launch buys and smart money rotations across Solana with zero retroactive fee distortion.",
+    tag: "AML_SOURCE_OF_FUNDS",
+    title: "1-Hop AML Source-of-Funds Audit",
+    desc: "Screens counterparties against OFAC SDN, privacy mixers, and cross-chain bridge hops. Risk scores and signal-level detail ship with every transaction dossier.",
   },
   {
     num: "06",
@@ -75,14 +82,14 @@ const pillars = [
   {
     step: "PHASE II",
     subtitle: "NOISE PURGE",
-    title: "Deterministic MEV Filter",
+    title: "Zero-Noise MEV Filter",
     desc: "Quarantines circular arbitrage, back-run sandwiches, and dust pings. Separates institutional volume from micro-bot noise.",
   },
   {
     step: "PHASE III",
     subtitle: "FORENSICS",
-    title: "Address Reconnaissance",
-    desc: "Deep instruction extraction: net SPL balance changes, signer attribution, Jito MEV tips, and connected fund origin trees.",
+    title: "AML & Poisoning Forensics",
+    desc: "Deep instruction extraction: net SPL balance changes, signer attribution, Jito MEV tips, OFAC / mixer / bridge exposure, and address-poisoning checks.",
   },
   {
     step: "PHASE IV",
@@ -94,10 +101,10 @@ const pillars = [
 
 const tickerEvents = [
   "⚡ SUB-340MS TELEGRAM DISPATCH · DIRECT WSS PRIORITY STREAM",
-  "⚡ PUMP.FUN INSIDER DETECTED · 14.5M DEZ ACCUMULATED BEFORE RAYDIUM POOL",
-  "⚡ MEV NOISE QUARANTINED · CIRCULAR ARBITRAGE PURGED · CLEAN SIGNAL ONLY",
-  "⚡ ADDRESS RECONNAISSANCE · DEV WALLET CO-FUNDING EXPOSED VIA FORENSICS",
-  "⚡ TRUE NET SPL ACCOUNTING · 42,000 SOL JUPITER DCA · JITO TIP DECONSTRUCTED",
+  "⚡ REAL-TIME WHALE WALLET TRACKING · PUMP.FUN INSIDER FLOW SURFACED",
+  "⚡ ZERO-NOISE MEV FILTERING · CIRCULAR ARBITRAGE PURGED · CLEAN SIGNAL ONLY",
+  "⚡ SCAMMER & ADDRESS-POISONING DETECTION · MICRO-SOL DUST FLAGGED",
+  "⚡ 1-HOP AML SOURCE-OF-FUNDS AUDIT · OFAC / MIXER / BRIDGE EXPOSURE",
   "⚡ SOLANA MAINNET TELEMETRY · 2,840 TPS · ZERO RETROACTIVE NOISE",
 ];
 
@@ -143,7 +150,8 @@ function Home() {
 
           {/* Canonical Slogan in Monumental Dulcedo Editorial Typography */}
           <h1 className="display rise tracking-[-0.055em] font-normal leading-[0.92]">
-            <span className="text-white font-bold">See Wallets</span> <br className="hidden md:block" />
+            <span className="text-white font-bold">See Wallets</span>{" "}
+            <br className="hidden md:block" />
             <span className="editorial-serif italic font-light text-zinc-100">Moving</span>{" "}
             <span className="text-white font-bold">Solana.</span>
           </h1>
@@ -152,7 +160,9 @@ function Home() {
             className="rise mt-10 max-w-2xl text-lg md:text-xl font-normal leading-relaxed text-zinc-100"
             style={{ animationDelay: "140ms" }}
           >
-            Sub-340ms Telegram alert dispatch, automated MEV noise quarantining, and deep address forensics on Solana. Follow smart money and insider accumulation with zero bot spam.
+            Sub-340ms Telegram alert dispatch, real-time whale wallet tracking, zero-noise MEV
+            filtering, scammer &amp; address-poisoning detection, and 1-hop AML source-of-funds
+            audits on Solana. Follow smart money and insider accumulation with zero bot spam.
           </p>
 
           <div
@@ -252,9 +262,7 @@ function Home() {
                   <h3 className="mt-8 text-2xl font-medium tracking-tight text-white group-hover:text-zinc-200 transition-colors">
                     {c.title}
                   </h3>
-                  <p className="mt-4 text-sm font-light leading-relaxed text-zinc-400">
-                    {c.desc}
-                  </p>
+                  <p className="mt-4 text-sm font-light leading-relaxed text-zinc-400">{c.desc}</p>
                 </div>
                 <div className="pt-8">
                   <span className="h-0.5 w-8 bg-zinc-800 group-hover:w-16 group-hover:bg-white transition-all duration-500 block" />
@@ -274,7 +282,8 @@ function Home() {
               The Forensic Pipeline
             </h2>
             <p className="mt-6 max-w-2xl text-lg font-light text-zinc-400">
-              Four sequential isolation gates ensure that every notification represents a genuine forward action.
+              Four sequential isolation gates ensure that every notification represents a genuine
+              forward action.
             </p>
           </Reveal>
 
@@ -325,16 +334,20 @@ function Home() {
               <span className="editorial-serif italic text-zinc-400">Always verified.</span>
             </h2>
           </Reveal>
-          <Reveal delay={120} className="space-y-6 text-base font-light leading-relaxed text-zinc-400">
+          <Reveal
+            delay={120}
+            className="space-y-6 text-base font-light leading-relaxed text-zinc-400"
+          >
             <p>
-              All telemetry feeds directly from verified Solana RPC nodes and sub-millisecond websocket streams. Every transaction is labeled as an observed on-chain fact or a deterministic rule verdict.
+              All telemetry feeds directly from verified Solana RPC nodes and sub-millisecond
+              websocket streams. Every transaction is labeled as an observed on-chain fact or a
+              deterministic rule verdict.
             </p>
             <p>
-              When a transaction lacks explicit program evidence, CADELYT refuses to guess, classifying it as "Unlabeled" rather than fabricating artificial volume.
+              When a transaction lacks explicit program evidence, CADELYT refuses to guess,
+              classifying it as "Unlabeled" rather than fabricating artificial volume.
             </p>
-            <p>
-              Zero compromises on cryptographic integrity. Your keys never leave your device.
-            </p>
+            <p>Zero compromises on cryptographic integrity. Your keys never leave your device.</p>
           </Reveal>
         </div>
       </section>

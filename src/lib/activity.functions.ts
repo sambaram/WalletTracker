@@ -58,6 +58,7 @@ export type ActivityRow = {
   failure_program_id?: string | null;
   failure_instruction_index?: number | null;
   mev_tip?: MevTip | null;
+  aml?: import("./aml-sanctions").AmlTransactionRisk | null;
   intelligence?: ActivityIntelligence | null;
 };
 
@@ -1227,10 +1228,61 @@ export async function executeListWalletActivity(
         failure_instruction_index:
           intelligence?.failure?.instruction_index ?? row.failure_instruction_index ?? null,
         mev_tip: intelligence?.mev_tip ?? row.mev_tip ?? null,
+        aml: intelligence?.aml ?? row.aml ?? null,
         intelligence: intelligence ?? row.intelligence ?? null,
       };
     }),
     truncated,
+  };
+}
+
+export type ActivityNoiseRiskSummary = {
+  total: number;
+  cleanSignalsCount: number;
+  observedOnlyCount: number;
+  dustingCount: number;
+  amlFlaggedCount: number;
+};
+
+/**
+ * Returns true when an activity row represents a substantive action rather than
+ * passive MEV arbitrage observation or micro-SOL address-poisoning dust.
+ */
+export function isCleanTrackingSignal(row: ActivityRow): boolean {
+  const involvement = row.involvement ?? row.intelligence?.involvement;
+  if (involvement === "OBSERVED_ONLY") return false;
+  const aml = row.aml ?? row.intelligence?.aml;
+  if (aml?.signals?.some((s) => s.code === "DUSTING_INBOUND_MICRO_SOL")) {
+    return false;
+  }
+  return true;
+}
+
+/** Computes aggregate noise-filtering & AML threat counts for a list of ActivityRows. */
+export function summarizeActivityNoiseAndRisk(rows: readonly ActivityRow[]): ActivityNoiseRiskSummary {
+  let observedOnlyCount = 0;
+  let dustingCount = 0;
+  let amlFlaggedCount = 0;
+  let cleanSignalsCount = 0;
+
+  for (const row of rows) {
+    const involvement = row.involvement ?? row.intelligence?.involvement;
+    const aml = row.aml ?? row.intelligence?.aml;
+    const isObserved = involvement === "OBSERVED_ONLY";
+    const isDust = Boolean(aml?.signals?.some((s) => s.code === "DUSTING_INBOUND_MICRO_SOL"));
+
+    if (isObserved) observedOnlyCount += 1;
+    if (isDust) dustingCount += 1;
+    if (aml && aml.score >= 15) amlFlaggedCount += 1;
+    if (!isObserved && !isDust) cleanSignalsCount += 1;
+  }
+
+  return {
+    total: rows.length,
+    cleanSignalsCount,
+    observedOnlyCount,
+    dustingCount,
+    amlFlaggedCount,
   };
 }
 

@@ -1,5 +1,18 @@
 import React, { useState } from "react";
-import { Copy, Check, ExternalLink, Play, Pause, Trash2, Activity, Search } from "lucide-react";
+import {
+  Activity,
+  Check,
+  Copy,
+  ExternalLink,
+  Eye,
+  Gem,
+  Pause,
+  Play,
+  Radar,
+  Search,
+  Trash2,
+  Waves,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -7,6 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { explorerAccountUrl, shortAddress } from "@/lib/solana";
 import { checkLocalOfacSanction } from "@/lib/aml-sanctions";
 import { cn } from "@/lib/utils";
+import type { DashboardTab } from "./DashboardSidebar";
 
 export interface TrackedWalletItem {
   id: string;
@@ -18,6 +32,40 @@ export interface TrackedWalletItem {
   created_at?: string;
 }
 
+export type WalletGroup = "whale" | "smart-money" | "counterparty-watch";
+
+export const WALLET_GROUP_OPTIONS = [
+  {
+    key: "whale",
+    label: "Whale",
+    tag: "whale",
+    description: "Large-balance treasury or market mover",
+    icon: Waves,
+  },
+  {
+    key: "smart-money",
+    label: "Smart Money",
+    tag: "smart-money",
+    description: "Consistently early or high-quality flow",
+    icon: Gem,
+  },
+  {
+    key: "counterparty-watch",
+    label: "Counterparty Watch",
+    tag: "counterparty-watch",
+    description: "Track who a target transacts with",
+    icon: Eye,
+  },
+] as const;
+
+export function resolveWalletGroup(tags: string[]): WalletGroup | null {
+  const normalized = new Set(tags.map((tag) => tag.trim().toLowerCase().replaceAll("_", "-")));
+  for (const option of WALLET_GROUP_OPTIONS) {
+    if (normalized.has(option.tag)) return option.key;
+  }
+  return null;
+}
+
 interface TrackedWalletsListProps {
   wallets: TrackedWalletItem[];
   isLoading: boolean;
@@ -25,6 +73,10 @@ interface TrackedWalletsListProps {
   onSelectWallet: (id: string | null) => void;
   onTogglePause: (id: string, currentPaused: boolean) => Promise<void>;
   onRemoveWallet: (id: string) => Promise<void>;
+  /** Optional quick action: open the Intelligence tab for this wallet. */
+  onSecurityScan?: ((id: string) => void) | undefined;
+  /** Optional tab navigation fallback for the Security Scan action. */
+  onNavigateTab?: ((tab: DashboardTab) => void) | undefined;
 }
 
 export function TrackedWalletsList({
@@ -34,6 +86,8 @@ export function TrackedWalletsList({
   onSelectWallet,
   onTogglePause,
   onRemoveWallet,
+  onSecurityScan,
+  onNavigateTab,
 }: TrackedWalletsListProps) {
   const [search, setSearch] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -41,6 +95,25 @@ export function TrackedWalletsList({
   const filteredWallets = wallets.filter((w) =>
     [w.address, w.label ?? "", ...w.tags].join(" ").toLowerCase().includes(search.toLowerCase()),
   );
+
+  const openSecurityScan = (wallet: TrackedWalletItem) => {
+    if (onSecurityScan || onNavigateTab) {
+      onSelectWallet(wallet.id);
+      if (onSecurityScan) {
+        onSecurityScan(wallet.id);
+      } else {
+        onNavigateTab?.("intelligence");
+      }
+      return;
+    }
+    // The dashboard route owns tab state. Until it forwards `onNavigateTab`,
+    // deep-link into the scanner with the wallet pre-selected.
+    if (typeof window !== "undefined") {
+      window.location.assign(
+        `/dashboard?tab=intelligence&scan=${encodeURIComponent(wallet.address)}`,
+      );
+    }
+  };
 
   const copyToClipboard = (address: string, id: string) => {
     navigator.clipboard.writeText(address);
@@ -103,6 +176,11 @@ export function TrackedWalletsList({
               {filteredWallets.map((w) => {
                 const isSelected = selectedWalletId === w.id;
                 const sanctionCheck = checkLocalOfacSanction(w.address);
+                const walletGroup = resolveWalletGroup(w.tags);
+                const groupMeta = walletGroup
+                  ? WALLET_GROUP_OPTIONS.find((option) => option.key === walletGroup)
+                  : null;
+                const GroupIcon = groupMeta?.icon;
                 return (
                   <tr
                     key={w.id}
@@ -130,6 +208,12 @@ export function TrackedWalletsList({
                           >
                             OFAC Sanctioned
                           </Badge>
+                        )}
+                        {groupMeta && GroupIcon && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.04] px-2 py-0 text-[9px] font-sans uppercase tracking-wider text-zinc-300">
+                            <GroupIcon className="h-2.5 w-2.5" />
+                            {groupMeta.label}
+                          </span>
                         )}
                       </div>
                       <div className="flex items-center gap-1.5 mt-1">
@@ -168,7 +252,7 @@ export function TrackedWalletsList({
                           {w.tags.map((tag, i) => (
                             <span
                               key={i}
-                              className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-sans bg-[rgba(255,255,255,0.04)] text-zinc-300 border border-white/[0.08]"
+                              className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-sans bg-[rgba(255,255,255,0.04)] text-zinc-300 border border-white/[0.08]"
                             >
                               {tag}
                             </span>
@@ -205,7 +289,18 @@ export function TrackedWalletsList({
 
                     {/* Actions */}
                     <td className="block md:table-cell md:px-6 md:py-3.5 pt-2.5 md:text-right whitespace-nowrap">
-                      <div className="flex items-center md:justify-end gap-1.5">
+                      <div className="flex flex-wrap md:flex-nowrap items-center md:justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => openSecurityScan(w)}
+                          className="h-7 rounded-full text-xs font-sans text-zinc-300 hover:text-white hover:bg-[rgba(255,255,255,0.06)] px-2.5 cursor-pointer"
+                          title="Scan this wallet for scam / AML exposure on the Intelligence tab"
+                        >
+                          <Radar className="mr-1 h-3 w-3" />
+                          Security Scan
+                        </Button>
+
                         <Button
                           size="sm"
                           variant={isSelected ? "secondary" : "outline"}

@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { WalletActivityPanel } from "./WalletActivityPanel";
 import * as activityFunctions from "@/lib/activity.functions";
+import type { AmlSignal, AmlTransactionRisk } from "@/lib/aml-sanctions";
+import { shortAddress } from "@/lib/solana";
 
 // Capture the live-activity callback so the presentation of incoming rows can be asserted.
 const liveActivity = vi.hoisted(() => ({
@@ -45,6 +47,47 @@ function renderWithClient(ui: React.ReactElement) {
     },
   });
   return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+}
+
+function amlRisk(score: number, signals: AmlSignal[]): AmlTransactionRisk {
+  return {
+    score,
+    level: score >= 85 ? "critical" : score >= 50 ? "high" : score >= 15 ? "medium" : "low",
+    sanctioned_counterparties: [],
+    flagged_programs: [],
+    signals,
+    counterparties_checked: 4,
+  };
+}
+
+function dustSignal(): AmlSignal {
+  return {
+    code: "DUSTING_INBOUND_MICRO_SOL",
+    severity: "medium",
+    weight: 15,
+    label: "Micro-SOL Inbound Dust",
+    detail: "Unsolicited inbound transfer of 1000 lamports without wallet signature.",
+  };
+}
+
+function baseRow(
+  input: Partial<activityFunctions.ActivityRow> &
+    Pick<activityFunctions.ActivityRow, "id" | "signature">,
+): activityFunctions.ActivityRow {
+  return {
+    slot: 600,
+    block_time: "2026-11-25T12:00:00.000Z",
+    status: "success",
+    classification: "swap",
+    fee_lamports: 5000,
+    token_deltas: [],
+    created_at: "2026-11-25T12:00:00.000Z",
+    involvement: "SIGNER_FEE_PAYER",
+    is_fee_payer: true,
+    wallet_fee_lamports: 5000,
+    transaction_fee_lamports: 5000,
+    ...input,
+  };
 }
 
 describe("WalletActivityPanel Component", () => {
@@ -89,7 +132,8 @@ describe("WalletActivityPanel Component", () => {
   it("3. Successfully renders activity rows from fixture data", async () => {
     const fixtureRow: activityFunctions.ActivityRow = {
       id: "row-1",
-      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      signature:
+        "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
       slot: 123456,
       block_time: "2026-10-26T12:00:00.000Z",
       status: "success",
@@ -133,9 +177,7 @@ describe("WalletActivityPanel Component", () => {
 
     renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
 
-    expect(
-      await screen.findByText("Could not load activity for this wallet."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Could not load activity for this wallet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Try again/i })).toBeInTheDocument();
   });
 
@@ -228,7 +270,8 @@ describe("WalletActivityPanel Component", () => {
   it("8. Renders 'Observed Only' badge and 0 SOL fee for observed transactions", async () => {
     const observedRow: activityFunctions.ActivityRow = {
       id: "row-obs-1",
-      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      signature:
+        "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
       slot: 123456,
       block_time: "2026-10-26T12:00:00.000Z",
       status: "success",
@@ -259,7 +302,8 @@ describe("WalletActivityPanel Component", () => {
   it("9. Displays mandated callout banner and fee details when OBSERVED_ONLY row is expanded", async () => {
     const observedRow: activityFunctions.ActivityRow = {
       id: "row-obs-details",
-      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      signature:
+        "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
       slot: 123456,
       block_time: "2026-10-26T12:00:00.000Z",
       status: "success",
@@ -297,7 +341,8 @@ describe("WalletActivityPanel Component", () => {
   it("10. Displays failure reason, instruction index, and program ID when failed row is expanded", async () => {
     const failedRow: activityFunctions.ActivityRow = {
       id: "row-failed-1",
-      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      signature:
+        "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
       slot: 123456,
       block_time: "2026-10-26T12:00:00.000Z",
       status: "failed",
@@ -324,13 +369,16 @@ describe("WalletActivityPanel Component", () => {
     expect(screen.getByText("Failure Details")).toBeInTheDocument();
     expect(screen.getByText("Too much slippage / Slippage exceeded")).toBeInTheDocument();
     expect(screen.getByText(/Instruction index: 2/)).toBeInTheDocument();
-    expect(screen.getByText(/Program ID: 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Program ID: 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P/),
+    ).toBeInTheDocument();
   });
 
   it("11. Displays MEV tip details correctly for attempted reverted vs committed tips", async () => {
     const mevRow: activityFunctions.ActivityRow = {
       id: "row-mev-1",
-      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      signature:
+        "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
       slot: 123456,
       block_time: "2026-10-26T12:00:00.000Z",
       status: "failed",
@@ -366,7 +414,8 @@ describe("WalletActivityPanel Component", () => {
   it("12. A failed transaction with MEV tip never displays a successfully paid tip", async () => {
     const failedMevRow: activityFunctions.ActivityRow = {
       id: "row-failed-mev-never-committed",
-      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      signature:
+        "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
       slot: 123456,
       block_time: "2026-10-26T12:00:00.000Z",
       status: "failed",
@@ -435,7 +484,8 @@ describe("WalletActivityPanel Component", () => {
   it("14. Table header displays 'Wallet Fee' and details show both Tracked Wallet Fee and Transaction Network Fee", async () => {
     const row: activityFunctions.ActivityRow = {
       id: "row-header-check",
-      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      signature:
+        "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
       slot: 123456,
       block_time: "2026-10-26T12:00:00.000Z",
       status: "success",
@@ -470,7 +520,8 @@ describe("WalletActivityPanel Component", () => {
   it("15. Does not attribute third-party network fees to tracked wallet for legacy or observed records", async () => {
     const legacyThirdPartyRow: activityFunctions.ActivityRow = {
       id: "row-legacy-third-party",
-      signature: "22nq7RFzQhTpCk9UpWPE3FnRw1fuM5PWyqCibv9TrkEgf9nQ7skFCd8L9QVhRWBiKjWsV3xS2tnqwWfj8FaLUNzV",
+      signature:
+        "22nq7RFzQhTpCk9UpWPE3FnRw1fuM5PWyqCibv9TrkEgf9nQ7skFCd8L9QVhRWBiKjWsV3xS2tnqwWfj8FaLUNzV",
       slot: 467122382,
       block_time: "2026-10-26T12:00:00.000Z",
       status: "failed",
@@ -697,4 +748,167 @@ describe("WalletActivityPanel Component", () => {
     expect(badge.className).not.toContain("bg-destructive");
     expect(screen.getByText("0 SOL · Not fee payer")).toBeInTheDocument();
   });
+
+  it("20. Removes the Snipe action entirely — only Inspect and Solscan remain", async () => {
+    const row = baseRow({
+      id: "row-no-snipe",
+      signature: "PureActionSignatureEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
+      classification: "swap",
+      token_deltas: [
+        {
+          mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+          amountDelta: "1000000",
+          decimals: 6,
+          uiAmountDelta: 1,
+        },
+      ],
+    });
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [row],
+      truncated: false,
+    });
+
+    const { container } = renderWithClient(
+      <WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} isPro />,
+    );
+
+    expect(await screen.findByRole("button", { name: "Inspect" })).toBeInTheDocument();
+    expect(screen.getByText("Solscan")).toBeInTheDocument();
+    expect(screen.queryByText(/snipe/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /snipe/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /snipe/i })).not.toBeInTheDocument();
+    expect(container.querySelectorAll('a[href*="jup.ag"]')).toHaveLength(0);
+  }, 20_000);
+
+  it("21. Clean Signals hides OBSERVED_ONLY and dust rows and reports hidden noise", async () => {
+    const cleanRow = baseRow({
+      id: "clean-row",
+      signature: "CleanSignalAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      classification: "swap",
+    });
+    const observedRow = baseRow({
+      id: "observed-noise-row",
+      signature: "ObservedNoiseBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      classification: "transfer",
+      involvement: "OBSERVED_ONLY",
+      is_fee_payer: false,
+      wallet_fee_lamports: 0,
+    });
+    const dustRow = baseRow({
+      id: "dust-noise-row",
+      signature: "DustNoiseCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+      classification: "transfer",
+      aml: amlRisk(15, [dustSignal()]),
+    });
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [cleanRow, observedRow, dustRow],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    expect(await screen.findByText("Clean Signals")).toBeInTheDocument();
+    expect(screen.getByTestId("noise-stats")).toHaveTextContent("2 noise rows flagged");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clean Signals" }));
+
+    expect(screen.getByTestId("noise-stats")).toHaveTextContent("2 noise rows hidden");
+    expect(screen.getByText(shortAddress(cleanRow.signature, 8))).toBeInTheDocument();
+    expect(screen.queryByText(shortAddress(observedRow.signature, 8))).toBeNull();
+    expect(screen.queryByText(shortAddress(dustRow.signature, 8))).toBeNull();
+  }, 20_000);
+
+  it("22. Threats & AML surfaces AML-scored and genuinely failed rows only", async () => {
+    const safeRow = baseRow({
+      id: "safe-row",
+      signature: "SafeRowDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+      classification: "swap",
+    });
+    const amlRow = baseRow({
+      id: "aml-row",
+      signature: "AmlRowEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
+      classification: "transfer",
+      aml: amlRisk(15, [dustSignal()]),
+    });
+    const failedRow = baseRow({
+      id: "failed-row",
+      signature: "FailedRowFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      status: "failed",
+      failure_message: "Slippage exceeded",
+    });
+    const observedFailedRow = baseRow({
+      id: "observed-failed-row",
+      signature: "ObservedFailedGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+      status: "failed",
+      involvement: "OBSERVED_ONLY",
+      is_fee_payer: false,
+      wallet_fee_lamports: 0,
+    });
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [safeRow, amlRow, failedRow, observedFailedRow],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    expect(await screen.findByText("Threats & AML")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Threats & AML" }));
+
+    expect(screen.getByTestId("noise-stats")).toHaveTextContent("1 noise row hidden");
+    expect(screen.queryByText(shortAddress(safeRow.signature, 8))).toBeNull();
+    expect(screen.getByText(shortAddress(amlRow.signature, 8))).toBeInTheDocument();
+    expect(screen.getByText(shortAddress(failedRow.signature, 8))).toBeInTheDocument();
+    expect(screen.queryByText(shortAddress(observedFailedRow.signature, 8))).toBeNull();
+  }, 20_000);
+
+  it("23. Renders OFAC, MIXER, BRIDGE and DUST badges from aml.signals", async () => {
+    const row = baseRow({
+      id: "badges-row",
+      signature: "BadgesRowHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH",
+      aml: amlRisk(100, [
+        {
+          code: "OFAC_COUNTERPARTY",
+          severity: "critical",
+          weight: 100,
+          label: "OFAC SDN Match",
+          detail: "Sanctioned counterparty participated in account keys.",
+        },
+        {
+          code: "PRIVACY_MIXER_PROGRAM",
+          severity: "high",
+          weight: 45,
+          label: "Privacy Pool: Elusiv",
+          detail: "Transaction interacted with a shielded privacy pool.",
+        },
+        {
+          code: "CROSS_CHAIN_BRIDGE",
+          severity: "medium",
+          weight: 15,
+          label: "Bridge Hop: Wormhole",
+          detail: "Transaction invoked a cross-chain bridge.",
+        },
+        dustSignal(),
+      ]),
+    });
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [row],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    expect(await screen.findByText("OFAC")).toBeInTheDocument();
+    expect(screen.getByText("MIXER")).toBeInTheDocument();
+    expect(screen.getByText("BRIDGE")).toBeInTheDocument();
+    expect(screen.getByText("DUST")).toBeInTheDocument();
+    expect(screen.getByText("AML 100")).toBeInTheDocument();
+  }, 20_000);
 });

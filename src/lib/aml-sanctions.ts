@@ -157,3 +157,278 @@ export function findSanctionedAddresses(
 
   return hits;
 }
+
+export type AmlRiskLevel = "low" | "medium" | "high" | "critical";
+export type AmlProgramCategory =
+  | "privacy_mixer"
+  | "privacy_protocol"
+  | "cross_chain_bridge";
+
+export type AmlSignalCode =
+  | "OFAC_COUNTERPARTY"
+  | "PRIVACY_MIXER_PROGRAM"
+  | "CROSS_CHAIN_BRIDGE"
+  | "DUSTING_INBOUND_MICRO_SOL";
+
+export interface AmlProgramDescriptor {
+  programId: string;
+  name: string;
+  category: AmlProgramCategory;
+  baseWeight: number;
+}
+
+export interface AmlSignal {
+  code: AmlSignalCode;
+  severity: AmlRiskLevel;
+  weight: number;
+  label: string;
+  detail: string;
+  address?: string | undefined;
+}
+
+export interface AmlTransactionRisk {
+  score: number;
+  level: AmlRiskLevel;
+  sanctioned_counterparties: SanctionedAddressEntry[];
+  flagged_programs: Array<{
+    programId: string;
+    name: string;
+    category: AmlProgramCategory;
+  }>;
+  signals: AmlSignal[];
+  counterparties_checked: number;
+}
+
+/**
+ * Verified Solana mainnet privacy mixers, ZK compression/privacy protocols,
+ * and cross-chain bridges commonly observed in source-of-funds forensics.
+ * Bridges are flagged strictly as informational medium-weight hops, never blocked alone.
+ */
+export const HIGH_RISK_AND_BRIDGE_PROGRAMS: ReadonlyMap<string, AmlProgramDescriptor> = new Map([
+  [
+    "4CgyHKuP6yi1vbmcdsArngEKcETR4nZupqYEMk2hEoQd",
+    {
+      programId: "4CgyHKuP6yi1vbmcdsArngEKcETR4nZupqYEMk2hEoQd",
+      name: "Elusiv Privacy Pool",
+      category: "privacy_mixer",
+      baseWeight: 45,
+    },
+  ],
+  [
+    "SySTEM1eSU2p4BGQfQpimFEWWSC1XDFeun3Nqzz3rT7",
+    {
+      programId: "SySTEM1eSU2p4BGQfQpimFEWWSC1XDFeun3Nqzz3rT7",
+      name: "Light Protocol System",
+      category: "privacy_protocol",
+      baseWeight: 18,
+    },
+  ],
+  [
+    "cTokenmWW8bLPjZEBAUgYy3zKxQZW6VKi7bqNFEVv3m",
+    {
+      programId: "cTokenmWW8bLPjZEBAUgYy3zKxQZW6VKi7bqNFEVv3m",
+      name: "Light Protocol Compressed Token",
+      category: "privacy_protocol",
+      baseWeight: 18,
+    },
+  ],
+  [
+    "worm2ZoG2kUd4vFXhvjh93UUH596ayRfgQ2MgjNMTth",
+    {
+      programId: "worm2ZoG2kUd4vFXhvjh93UUH596ayRfgQ2MgjNMTth",
+      name: "Wormhole Core Bridge",
+      category: "cross_chain_bridge",
+      baseWeight: 15,
+    },
+  ],
+  [
+    "wormDTUJ6AWPNvk59vGQbDvGJmqbDTdgWgAqcLBCgUb",
+    {
+      programId: "wormDTUJ6AWPNvk59vGQbDvGJmqbDTdgWgAqcLBCgUb",
+      name: "Wormhole Token Bridge",
+      category: "cross_chain_bridge",
+      baseWeight: 15,
+    },
+  ],
+  [
+    "DEbrdGj3HsRsAzx6uH4MKyREKxVAfBydijLUF3ygsFfh",
+    {
+      programId: "DEbrdGj3HsRsAzx6uH4MKyREKxVAfBydijLUF3ygsFfh",
+      name: "deBridge Gate",
+      category: "cross_chain_bridge",
+      baseWeight: 15,
+    },
+  ],
+  [
+    "src5qyZHqTqecJV4aY6Cb6zDZLMDzrDKKezs22MPHr4",
+    {
+      programId: "src5qyZHqTqecJV4aY6Cb6zDZLMDzrDKKezs22MPHr4",
+      name: "deBridge DLN Source",
+      category: "cross_chain_bridge",
+      baseWeight: 15,
+    },
+  ],
+  [
+    "dst5MGcFPoBeREFAA5E3tU5ij8m5uVYwkzkSAbsLbNo",
+    {
+      programId: "dst5MGcFPoBeREFAA5E3tU5ij8m5uVYwkzkSAbsLbNo",
+      name: "deBridge DLN Destination",
+      category: "cross_chain_bridge",
+      baseWeight: 15,
+    },
+  ],
+  [
+    "FC4eXxkyrMPTjiYUpp4EAnkmwMbQyZ6NDCh1kfLn6vsf",
+    {
+      programId: "FC4eXxkyrMPTjiYUpp4EAnkmwMbQyZ6NDCh1kfLn6vsf",
+      name: "Mayan Swap Bridge",
+      category: "cross_chain_bridge",
+      baseWeight: 15,
+    },
+  ],
+  [
+    "mayan34VedncxdK2XobtvWFDXQASUTBXhUVzt2kKgny",
+    {
+      programId: "mayan34VedncxdK2XobtvWFDXQASUTBXhUVzt2kKgny",
+      name: "Mayan Swift Bridge",
+      category: "cross_chain_bridge",
+      baseWeight: 15,
+    },
+  ],
+  [
+    "45BazLaS2aKiN5CKcxp4iSbvFJN8fE5aBSX3vhabVsNA",
+    {
+      programId: "45BazLaS2aKiN5CKcxp4iSbvFJN8fE5aBSX3vhabVsNA",
+      name: "Allbridge Core",
+      category: "cross_chain_bridge",
+      baseWeight: 15,
+    },
+  ],
+  [
+    "BBbD1WSjbHKfyE3TSFWF6vx1JV51c8msKSQy4ess6pXp",
+    {
+      programId: "BBbD1WSjbHKfyE3TSFWF6vx1JV51c8msKSQy4ess6pXp",
+      name: "Allbridge Classic",
+      category: "cross_chain_bridge",
+      baseWeight: 15,
+    },
+  ],
+]);
+
+export function classifyRiskLevel(score: number): AmlRiskLevel {
+  if (score >= 85) return "critical";
+  if (score >= 50) return "high";
+  if (score >= 15) return "medium";
+  return "low";
+}
+
+const DUSTING_THRESHOLD_LAMPORTS = 50_000n; // 0.00005 SOL
+
+export function assessTransactionAmlRisk(input: {
+  accountKeys?:
+    | readonly (
+        | string
+        | {
+            pubkey: string;
+            signer?: boolean | undefined;
+            writable?: boolean | undefined;
+          }
+      )[]
+    | null
+    | undefined;
+  programIds?: readonly string[] | undefined;
+  solDeltaLamports?: bigint | string | null | undefined;
+  isSigner?: boolean | undefined;
+  extraSanctions?: ReadonlyMap<string, SanctionedAddressEntry> | null | undefined;
+}): AmlTransactionRisk {
+  const uniqueKeys = new Set<string>();
+  for (const key of input.accountKeys ?? []) {
+    const pubkey = typeof key === "string" ? key : key?.pubkey;
+    if (pubkey && pubkey.trim()) {
+      uniqueKeys.add(pubkey.trim());
+    }
+  }
+  for (const pid of input.programIds ?? []) {
+    if (pid && pid.trim()) {
+      uniqueKeys.add(pid.trim());
+    }
+  }
+
+  const allAddresses = Array.from(uniqueKeys);
+  const sanctionedHits = findSanctionedAddresses(allAddresses, input.extraSanctions);
+  const signals: AmlSignal[] = [];
+
+  for (const hit of sanctionedHits) {
+    signals.push({
+      code: "OFAC_COUNTERPARTY",
+      severity: "critical",
+      weight: 100,
+      label: `OFAC SDN Match (${hit.program})`,
+      detail: `${hit.entityName} (${hit.address}) participated in transaction account keys.`,
+      address: hit.address,
+    });
+  }
+
+  const flaggedProgramsMap = new Map<
+    string,
+    { programId: string; name: string; category: AmlProgramCategory; baseWeight: number }
+  >();
+  for (const addr of allAddresses) {
+    const prog = HIGH_RISK_AND_BRIDGE_PROGRAMS.get(addr);
+    if (prog) {
+      flaggedProgramsMap.set(addr, {
+        programId: prog.programId,
+        name: prog.name,
+        category: prog.category,
+        baseWeight: prog.baseWeight,
+      });
+    }
+  }
+
+  const flagged_programs = Array.from(flaggedProgramsMap.values()).map(
+    ({ programId, name, category }) => ({ programId, name, category }),
+  );
+
+  for (const prog of flaggedProgramsMap.values()) {
+    const isMixer = prog.category === "privacy_mixer";
+    signals.push({
+      code: isMixer ? "PRIVACY_MIXER_PROGRAM" : "CROSS_CHAIN_BRIDGE",
+      severity: isMixer ? "high" : "medium",
+      weight: prog.baseWeight,
+      label: isMixer ? `Privacy Pool: ${prog.name}` : `Bridge Hop: ${prog.name}`,
+      detail: isMixer
+        ? `Transaction interacted with shielded/privacy pool program ${prog.programId}.`
+        : `Transaction invoked cross-chain bridge program ${prog.programId}.`,
+      address: prog.programId,
+    });
+  }
+
+  if (input.isSigner === false && input.solDeltaLamports !== undefined && input.solDeltaLamports !== null) {
+    let delta: bigint | null = null;
+    if (typeof input.solDeltaLamports === "bigint") {
+      delta = input.solDeltaLamports;
+    } else if (/^-?\d+$/.test(input.solDeltaLamports.trim())) {
+      delta = BigInt(input.solDeltaLamports.trim());
+    }
+    if (delta !== null && delta > 0n && delta <= DUSTING_THRESHOLD_LAMPORTS) {
+      signals.push({
+        code: "DUSTING_INBOUND_MICRO_SOL",
+        severity: "medium",
+        weight: 15,
+        label: "Micro-SOL Inbound Dust",
+        detail: `Unsolicited inbound transfer of ${delta.toString()} lamports without wallet signature (possible address poisoning / dusting).`,
+      });
+    }
+  }
+
+  const rawScore = signals.reduce((sum, s) => sum + s.weight, 0);
+  const score = Math.min(100, rawScore);
+  return {
+    score,
+    level: classifyRiskLevel(score),
+    sanctioned_counterparties: sanctionedHits,
+    flagged_programs,
+    signals,
+    counterparties_checked: allAddresses.length,
+  };
+}

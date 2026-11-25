@@ -1,14 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  buildTelegramSnipeKeyboard,
-  isSafeTelegramCallbackData,
-  TELEGRAM_CALLBACK_DATA_MAX_BYTES,
-} from "@/lib/telegram-alert";
+import { buildTelegramAlertKeyboard } from "@/lib/telegram-alert";
 import { parseTelegramActionUpdate } from "@/lib/telegram-link-webhook";
-import {
-  buildTelegramSnipeSwapUrl,
-  isActiveTelegramProSubscription,
-} from "@/lib/telegram-webhook.server";
 import {
   _resetTelegramOutboxRateLimitState,
   processOutboxAlerts,
@@ -16,7 +8,6 @@ import {
   type TelegramOutboxDb,
 } from "@/lib/telegram-outbox.server";
 import { classifyPublicAlert, dispatchPublicChannelAlerts } from "@/lib/telegram-public.server";
-import { CADELYT_TREASURY_WALLET, WSOL_MINT } from "@/lib/jupiter-swap.server";
 
 const MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const SIGNATURE =
@@ -55,87 +46,57 @@ describe("Telegram final sprint", () => {
     _resetTelegramOutboxRateLimitState();
   });
 
-  it("parses /snipe with an arbitrary validated SOL amount", () => {
+  it("rejects legacy execution commands and callback actions", () => {
     const parsed = parseTelegramActionUpdate({
       update_id: 1,
       message: {
-        text: `/snipe ${MINT} 1.5`,
+        text: `/legacy ${MINT} 1.5`,
         chat: { id: 12345, type: "private" },
         from: { id: 12345, is_bot: false },
       },
     });
+    expect(parsed.kind).toBe("ignored");
 
-    expect(parsed).toEqual({
-      kind: "snipe_command",
-      chatId: "12345",
-      tokenMint: MINT,
-      amountSol: 1.5,
-    });
-  });
-
-  it("builds an exact Jupiter deep link with tier-correct fee routing", () => {
-    const freeUrl = new URL(buildTelegramSnipeSwapUrl(MINT, 1.5, false));
-    expect(freeUrl.searchParams.get("amount")).toBe("1.5");
-    expect(freeUrl.searchParams.get("inputMint")).toBe(WSOL_MINT);
-    expect(freeUrl.searchParams.get("outputMint")).toBe(MINT);
-    expect(freeUrl.searchParams.get("ref")).toBe(CADELYT_TREASURY_WALLET);
-
-    const proUrl = new URL(buildTelegramSnipeSwapUrl(MINT, 1.5, true));
-    expect(proUrl.searchParams.get("amount")).toBe("1.5");
-    expect(proUrl.searchParams.has("ref")).toBe(false);
-  });
-
-  it("recognizes only active, unexpired Pro subscriptions", () => {
-    const now = new Date("2026-11-23T12:00:00.000Z");
     expect(
-      isActiveTelegramProSubscription(
-        {
-          status: "active",
-          plan_id: "pro",
-          current_period_end: "2026-12-23T12:00:00.000Z",
+      parseTelegramActionUpdate({
+        update_id: 2,
+        callback_query: {
+          id: "cb-legacy",
+          data: "legacy:action",
+          message: { chat: { id: 12345 } },
         },
-        now,
-      ),
-    ).toBe(true);
-    expect(
-      isActiveTelegramProSubscription(
-        {
-          status: "active",
-          plan_id: "pro",
-          current_period_end: "2026-11-22T12:00:00.000Z",
-        },
-        now,
-      ),
-    ).toBe(false);
-    expect(
-      isActiveTelegramProSubscription(
-        { status: "active", plan_id: "free", current_period_end: null },
-        now,
-      ),
-    ).toBe(false);
+      }),
+    ).toEqual({ kind: "ignored", reason: "callback actions are disabled" });
   });
 
-  it("keeps every generated snipe callback within Telegram's 64-byte limit", () => {
-    const keyboard = buildTelegramSnipeKeyboard({
+  it("uses read-only forensics and chart links with no callbacks", () => {
+    const keyboard = buildTelegramAlertKeyboard({
       tokenMint: MINT,
       signature: SIGNATURE,
+      walletAddress: "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
     });
     expect(keyboard).toBeDefined();
 
     const callbacks = keyboard!.inline_keyboard.flatMap((row) =>
-      row.flatMap((button) => (button.callback_data ? [button.callback_data] : [])),
+      row.flatMap((button) => ("callback_data" in button ? [String(button.callback_data)] : [])),
     );
-    expect(callbacks).toEqual([`snipe:${MINT}:0.5`, `snipe:${MINT}:2.0`]);
-    expect(keyboard!.inline_keyboard[0]?.[2]).toEqual({
-      text: "\u{1F50D} Soi v\u00ed tr\u00ean Cadelyt.com",
-      url: "https://cadelyt.com/wallet-intelligence",
-    });
-    for (const callback of callbacks) {
-      expect(new TextEncoder().encode(callback).byteLength).toBeLessThanOrEqual(
-        TELEGRAM_CALLBACK_DATA_MAX_BYTES,
-      );
-      expect(isSafeTelegramCallbackData(callback)).toBe(true);
-    }
+    expect(callbacks).toEqual([]);
+    expect(keyboard!.inline_keyboard[0]).toEqual([
+      {
+        text: "Inspect Forensics",
+        url: "https://cadelyt.com/wallet-intelligence?wallet=A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
+      },
+      {
+        text: "Solscan Tx",
+        url: `https://solscan.io/tx/${SIGNATURE}`,
+      },
+    ]);
+    expect(keyboard!.inline_keyboard[1]).toEqual([
+      {
+        text: "DexScreener",
+        url: `https://dexscreener.com/solana/${MINT}`,
+      },
+    ]);
   });
 
   it("dispatches a 50-alert batch concurrently while respecting the concurrency bound", async () => {
@@ -277,11 +238,19 @@ describe("Telegram final sprint", () => {
     const [, config, , options] = send.mock.calls[0]!;
     expect(config).toMatchObject({ chatId: "-1001234567890" });
     expect(options?.reply_markup?.inline_keyboard[0]).toEqual([
-      { text: "\u26A1 Snipe 0.5 SOL", callback_data: `snipe:${MINT}:0.5` },
-      { text: "\u26A1 Snipe 2 SOL", callback_data: `snipe:${MINT}:2.0` },
       {
-        text: "\u{1F50D} Soi v\u00ed tr\u00ean Cadelyt.com",
+        text: "Inspect Forensics",
         url: `https://cadelyt.com/wallet-intelligence?wallet=${encodeURIComponent(activity.wallet_address)}`,
+      },
+      {
+        text: "Solscan Tx",
+        url: `https://solscan.io/tx/${SIGNATURE}`,
+      },
+    ]);
+    expect(options?.reply_markup?.inline_keyboard[1]).toEqual([
+      {
+        text: "DexScreener",
+        url: `https://dexscreener.com/solana/${MINT}`,
       },
     ]);
   });

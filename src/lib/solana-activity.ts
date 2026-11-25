@@ -21,6 +21,7 @@ import {
   parseIntegerBigInt,
   rawBigIntToSafeNumber,
 } from "./solana-format";
+import { assessTransactionAmlRisk, type AmlTransactionRisk } from "./aml-sanctions";
 
 export { formatSignedLamportsToSol, formatTokenRawDelta };
 
@@ -103,6 +104,7 @@ export type ActivityIntelligence = {
   wallet: WalletInvolvement;
   mev_tip: MevTip | null;
   failure: FailureIntelligence | null;
+  aml?: AmlTransactionRisk | null;
 };
 
 export type NormalizedActivity = {
@@ -1138,6 +1140,40 @@ function normalizeFee(fee: number | null | undefined): number | null {
   return typeof fee === "number" && Number.isSafeInteger(fee) && fee >= 0 ? fee : null;
 }
 
+function collectTransactionProgramIds(tx: RawTransaction | null): string[] {
+  if (!tx?.transaction?.message) return [];
+  const accountKeys = tx.transaction.message.accountKeys;
+  const programIds = new Set<string>();
+
+  const scanList = (ixs: unknown) => {
+    if (!Array.isArray(ixs)) return;
+    for (const ix of ixs) {
+      if (!ix || typeof ix !== "object") continue;
+      const progId = (ix as { programId?: string }).programId;
+      if (typeof progId === "string" && progId.trim()) {
+        programIds.add(progId.trim());
+      }
+      const progIdx = (ix as { programIdIndex?: number }).programIdIndex;
+      if (typeof progIdx === "number") {
+        const key = getAccountKey(accountKeys, progIdx);
+        if (key) programIds.add(key);
+      }
+    }
+  };
+
+  scanList(tx.transaction.message.instructions);
+  const inner = tx.meta?.innerInstructions;
+  if (Array.isArray(inner)) {
+    for (const group of inner) {
+      if (group && typeof group === "object" && "instructions" in group) {
+        scanList((group as { instructions?: unknown[] }).instructions);
+      }
+    }
+  }
+
+  return Array.from(programIds);
+}
+
 /**
  * Builds a normalized activity row from a signature entry and (optionally)
  * its fetched transaction, attaching rich activity intelligence.
@@ -1190,6 +1226,15 @@ export function normalizeActivity(
     token_metadata_status: tokenComputation.status,
     mev_tip,
     failure,
+    aml:
+      tx === null
+        ? null
+        : assessTransactionAmlRisk({
+            accountKeys,
+            programIds: collectTransactionProgramIds(tx),
+            solDeltaLamports: involvement.sol_delta_lamports ?? null,
+            isSigner: involvement.is_signer,
+          }),
   };
 
   return {

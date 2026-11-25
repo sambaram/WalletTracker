@@ -1,16 +1,83 @@
 import React, { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Check, Copy, ExternalLink, Link2, Loader2, LogOut, Send, Unlink } from "lucide-react";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  EyeOff,
+  Filter,
+  Link2,
+  Loader2,
+  LogOut,
+  Send,
+  ShieldAlert,
+  SlidersHorizontal,
+  Unlink,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import {
   generateTelegramLinkToken,
   getTelegramLinkStatus,
   sendTelegramTestAlert,
   unlinkTelegram,
 } from "@/lib/telegram-settings.functions";
+
+export const SIGNAL_FILTERS_STORAGE_KEY = "cadelyt_signal_filters_v1";
+export const SIGNAL_FILTERS_EVENT = "cadelyt:signal-filters-changed";
+
+export interface SignalFilterSettings {
+  hideObservedOnly: boolean;
+  hideMicroDust: boolean;
+  alertOnScammerOfac: boolean;
+}
+
+export const DEFAULT_SIGNAL_FILTERS: SignalFilterSettings = {
+  hideObservedOnly: true,
+  hideMicroDust: true,
+  alertOnScammerOfac: true,
+};
+
+/** Reads persisted noise/compliance filters. SSR-safe and storage-failure safe. */
+export function readSignalFilters(): SignalFilterSettings {
+  if (typeof window === "undefined") return DEFAULT_SIGNAL_FILTERS;
+  try {
+    const raw = window.localStorage.getItem(SIGNAL_FILTERS_STORAGE_KEY);
+    if (!raw) return DEFAULT_SIGNAL_FILTERS;
+    const parsed = JSON.parse(raw) as Partial<SignalFilterSettings> | null;
+    if (!parsed || typeof parsed !== "object") return DEFAULT_SIGNAL_FILTERS;
+    return {
+      hideObservedOnly:
+        typeof parsed.hideObservedOnly === "boolean"
+          ? parsed.hideObservedOnly
+          : DEFAULT_SIGNAL_FILTERS.hideObservedOnly,
+      hideMicroDust:
+        typeof parsed.hideMicroDust === "boolean"
+          ? parsed.hideMicroDust
+          : DEFAULT_SIGNAL_FILTERS.hideMicroDust,
+      alertOnScammerOfac:
+        typeof parsed.alertOnScammerOfac === "boolean"
+          ? parsed.alertOnScammerOfac
+          : DEFAULT_SIGNAL_FILTERS.alertOnScammerOfac,
+    };
+  } catch {
+    return DEFAULT_SIGNAL_FILTERS;
+  }
+}
+
+/** Persists filters and notifies same-tab consumers (Dashboard Overview). */
+export function writeSignalFilters(next: SignalFilterSettings): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SIGNAL_FILTERS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Storage can be unavailable in private mode; the in-memory state still works.
+  }
+  window.dispatchEvent(new Event(SIGNAL_FILTERS_EVENT));
+}
 
 interface DashboardSettingsViewProps {
   userId?: string | null | undefined;
@@ -45,6 +112,16 @@ export function DashboardSettingsView({
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSendingTest, setIsSendingTest] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const [signalFilters, setSignalFilters] = useState<SignalFilterSettings>(() =>
+    readSignalFilters(),
+  );
+
+  const updateSignalFilter = (key: keyof SignalFilterSettings, value: boolean) => {
+    const next = { ...signalFilters, [key]: value };
+    setSignalFilters(next);
+    writeSignalFilters(next);
+    toast.success("Signal filters updated");
+  };
 
   const getStatus = useServerFn(getTelegramLinkStatus);
   const generateLink = useServerFn(generateTelegramLinkToken);
@@ -173,7 +250,9 @@ export function DashboardSettingsView({
               <span className="text-zinc-400 block text-[10px] uppercase tracking-wider font-mono">
                 Internal User ID
               </span>
-              <span className="text-zinc-200 text-xs break-all mt-1 block font-mono">{userId || "—"}</span>
+              <span className="text-zinc-200 text-xs break-all mt-1 block font-mono">
+                {userId || "—"}
+              </span>
             </div>
             {userId && (
               <Button
@@ -380,8 +459,95 @@ export function DashboardSettingsView({
         )}
       </div>
 
+      {/* Signal Noise & Compliance Filters */}
+      <div className="cadelyt-linear-panel cadelyt-enter cadelyt-delay-2 rounded-[20px] p-5 sm:p-6">
+        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold tracking-tight text-white">
+              <SlidersHorizontal className="h-4 w-4 text-white" />
+              Signal Noise &amp; Compliance
+            </h2>
+            <p className="text-xs leading-relaxed text-zinc-400">
+              Control which on-chain events reach your telemetry and how scammer exposure is
+              surfaced across tracked wallets.
+            </p>
+          </div>
+          <Badge
+            variant="outline"
+            className="rounded-full border-white/[0.12] bg-white/[0.04] px-2.5 text-[10px] text-zinc-300"
+          >
+            Saved locally
+          </Badge>
+        </div>
+
+        <div className="space-y-2.5">
+          {(
+            [
+              {
+                key: "hideObservedOnly",
+                label: "Hide Observed-Only MEV Noise",
+                description:
+                  "Suppress third-party arbitrage, liquidations, and multi-hop DEX routing where the tracked wallet was only mentioned and paid 0 SOL in fees.",
+                icon: EyeOff,
+              },
+              {
+                key: "hideMicroDust",
+                label: "Hide Micro-SOL Dust",
+                description:
+                  "Drop unsolicited inbound transfers at or below 0.00005 SOL used for address-poisoning and dusting campaigns.",
+                icon: Filter,
+              },
+              {
+                key: "alertOnScammerOfac",
+                label: "Scammer / OFAC Alerts",
+                description:
+                  "Keep Layer 1 OFAC SDN, live Treasury, Scorechain, and 1-hop funder matches visible in watchlist badges and telemetry.",
+                icon: ShieldAlert,
+              },
+            ] as const
+          ).map((row) => {
+            const Icon = row.icon;
+            return (
+              <div
+                key={row.key}
+                className="cadelyt-linear-row flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5"
+              >
+                <div className="flex min-w-0 items-start gap-3">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.1] bg-white/[0.04]">
+                    <Icon className="h-3.5 w-3.5 text-zinc-200" />
+                  </div>
+                  <div className="min-w-0">
+                    <label
+                      htmlFor={`signal-filter-${row.key}`}
+                      className="text-xs font-medium text-white"
+                    >
+                      {row.label}
+                    </label>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                      {row.description}
+                    </p>
+                  </div>
+                </div>
+                <Switch
+                  id={`signal-filter-${row.key}`}
+                  aria-label={row.label}
+                  checked={signalFilters[row.key]}
+                  onCheckedChange={(checked) => updateSignalFilter(row.key, checked)}
+                  className="shrink-0 data-[state=checked]:bg-white data-[state=unchecked]:bg-white/15"
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <p className="mt-4 text-[11px] leading-relaxed text-zinc-500">
+          Preferences are stored in this browser. The Overview aggregates apply the observed-only
+          and dust filters immediately and update as soon as a switch changes.
+        </p>
+      </div>
+
       {/* Infrastructure & RPC Connection Status */}
-      <div className="cadelyt-prism cadelyt-enter cadelyt-delay-2 rounded-[20px] p-5 sm:p-6">
+      <div className="cadelyt-prism cadelyt-enter cadelyt-delay-3 rounded-[20px] p-5 sm:p-6">
         <h2 className="text-sm font-semibold tracking-tight text-white mb-1">
           RPC Telemetry &amp; Node Health
         </h2>
@@ -430,7 +596,7 @@ export function DashboardSettingsView({
       </div>
 
       {/* Session Termination */}
-      <div className="cadelyt-enter cadelyt-delay-3 rounded-[20px] border border-rose-500/25 bg-gradient-to-br from-rose-950/30 via-[#15080f]/80 to-[#0a060c]/85 backdrop-blur-2xl shadow-[0_18px_44px_-18px_rgba(244,63,94,0.28),inset_0_1px_0_rgba(255,255,255,0.1)] p-5 sm:p-6">
+      <div className="cadelyt-enter cadelyt-delay-4 rounded-[20px] border border-rose-500/25 bg-gradient-to-br from-rose-950/30 via-[#15080f]/80 to-[#0a060c]/85 backdrop-blur-2xl shadow-[0_18px_44px_-18px_rgba(244,63,94,0.28),inset_0_1px_0_rgba(255,255,255,0.1)] p-5 sm:p-6">
         <h2 className="text-sm font-semibold tracking-tight text-white mb-1">Terminate Session</h2>
         <p className="text-xs text-zinc-400 mb-4 leading-relaxed">
           Safely invalidate your current authentication token and exit the CADELYT terminal.

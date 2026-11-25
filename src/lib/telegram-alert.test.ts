@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   formatTelegramAlert,
-  buildTelegramSnipeKeyboard,
+  buildTelegramAlertKeyboard,
   isValidTransactionSignature,
+  shouldSkipTelegramAlert,
   type FormattableActivity,
 } from "./telegram-alert";
 
@@ -252,12 +253,13 @@ describe("formatTelegramAlert", () => {
   });
 });
 
-describe("buildTelegramSnipeKeyboard", () => {
-  it("generates the required Snipe and Cadelyt wallet-inspection buttons", () => {
+describe("buildTelegramAlertKeyboard", () => {
+  it("generates read-only tracking and forensics buttons", () => {
     const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
-    const kb = buildTelegramSnipeKeyboard({
+    const kb = buildTelegramAlertKeyboard({
       tokenMint: mint,
       signature: VALID_SIG,
+      walletAddress: "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9",
     });
 
     expect(kb).toBeDefined();
@@ -265,47 +267,152 @@ describe("buildTelegramSnipeKeyboard", () => {
 
     const row1 = kb!.inline_keyboard[0]!;
     expect(row1).toEqual([
-      { text: "\u26A1 Snipe 0.5 SOL", callback_data: `snipe:${mint}:0.5` },
-      { text: "\u26A1 Snipe 2 SOL", callback_data: `snipe:${mint}:2.0` },
       {
-        text: "\u{1F50D} Soi v\u00ed tr\u00ean Cadelyt.com",
-        url: "https://cadelyt.com/wallet-intelligence",
+        text: "Inspect Forensics",
+        url: "https://cadelyt.com/wallet-intelligence?wallet=4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9",
       },
+      { text: "Solscan Tx", url: `https://solscan.io/tx/${VALID_SIG}` },
     ]);
-    expect(row1[0]).toEqual({ text: "⚡ Snipe 0.5 SOL", callback_data: `snipe:${mint}:0.5` });
-    expect(row1[1]).toEqual({ text: "⚡ Snipe 2 SOL", callback_data: `snipe:${mint}:2.0` });
-    expect(row1[2]).toEqual({
-      text: "🔍 Soi ví trên Cadelyt.com",
-      url: "https://cadelyt.com/wallet-intelligence",
-    });
     const row2 = kb!.inline_keyboard[1]!;
     expect(row2[0]).toEqual({
-      text: "📊 DexScreener",
+      text: "DexScreener",
       url: `https://dexscreener.com/solana/${mint}`,
     });
-    expect(row2[1]).toEqual({ text: "🔍 Solscan", url: `https://solscan.io/tx/${VALID_SIG}` });
+    expect(JSON.stringify(kb)).not.toContain("callback_data");
+    expect(JSON.stringify(kb)).not.toContain("jup.ag");
   });
 
-  it("returns only Solscan explorer link when token is native WSOL or absent", () => {
-    const kb = buildTelegramSnipeKeyboard({
+  it("returns inspect and Solscan buttons for native WSOL or an absent mint", () => {
+    const kb = buildTelegramAlertKeyboard({
       tokenMint: "So11111111111111111111111111111111111111112",
       signature: VALID_SIG,
     });
 
     expect(kb).toBeDefined();
     expect(kb?.inline_keyboard.length).toBe(1);
-    expect(kb!.inline_keyboard[0]![0]).toEqual({
-      text: "🔍 View on Solscan",
-      url: `https://solscan.io/tx/${VALID_SIG}`,
-    });
+    expect(kb!.inline_keyboard[0]).toEqual([
+      {
+        text: "Inspect Forensics",
+        url: "https://cadelyt.com/wallet-intelligence",
+      },
+      {
+        text: "Solscan Tx",
+        url: `https://solscan.io/tx/${VALID_SIG}`,
+      },
+    ]);
   });
 
-  it("returns undefined when neither valid mint nor valid signature is present", () => {
-    const kb = buildTelegramSnipeKeyboard({
+  it("keeps the forensics dashboard reachable without a valid signature", () => {
+    const kb = buildTelegramAlertKeyboard({
       tokenMint: null,
       signature: "invalid",
     });
 
-    expect(kb).toBeUndefined();
+    expect(kb?.inline_keyboard[0]).toEqual([
+      {
+        text: "Inspect Forensics",
+        url: "https://cadelyt.com/wallet-intelligence",
+      },
+    ]);
+  });
+});
+
+describe("shouldSkipTelegramAlert", () => {
+  const base: FormattableActivity = {
+    signature: VALID_SIG,
+    status: "success",
+    classification: "transfer",
+  };
+
+  it("suppresses passive observed-only transactions", () => {
+    expect(
+      shouldSkipTelegramAlert({
+        ...base,
+        involvement: "OBSERVED_ONLY",
+        is_signer: false,
+        wallet_fee_lamports: 0,
+      }),
+    ).toEqual({ skip: true, reason: "observed_only" });
+  });
+
+  it("suppresses unsigned micro-SOL dusting inbound", () => {
+    expect(
+      shouldSkipTelegramAlert({
+        ...base,
+        is_signer: false,
+        intelligence: {
+          aml: {
+            level: "medium",
+            signals: [{ code: "DUSTING_INBOUND_MICRO_SOL" }],
+          },
+        },
+      }),
+    ).toEqual({ skip: true, reason: "dusting_inbound_no_signer" });
+  });
+
+  it("allows signed activity and AML security warnings", () => {
+    expect(
+      shouldSkipTelegramAlert({
+        ...base,
+        involvement: "SIGNER_FEE_PAYER",
+        is_signer: true,
+        is_fee_payer: true,
+        wallet_fee_lamports: 5000,
+      }),
+    ).toEqual({ skip: false });
+
+    expect(
+      shouldSkipTelegramAlert({
+        ...base,
+        involvement: "OBSERVED_ONLY",
+        is_signer: false,
+        wallet_fee_lamports: 0,
+        intelligence: {
+          aml: {
+            level: "critical",
+            sanctioned_counterparties: [
+              { address: "42RLPACwZPx3vYYmxSueqsogfynBDqXK298EDsNoyoHi" },
+            ],
+            signals: [{ code: "OFAC_COUNTERPARTY" }],
+          },
+        },
+      }),
+    ).toEqual({ skip: false });
+  });
+});
+
+describe("formatTelegramAlert AML warnings", () => {
+  it("surfaces sanctions, mixer, bridge, and dusting flags", () => {
+    const out = formatTelegramAlert({
+      signature: VALID_SIG,
+      status: "success",
+      classification: "transfer",
+      intelligence: {
+        aml: {
+          score: 70,
+          level: "high",
+          sanctioned_counterparties: [
+            {
+              address: "42RLPACwZPx3vYYmxSueqsogfynBDqXK298EDsNoyoHi",
+              entityName: "OFAC match",
+            },
+          ],
+          flagged_programs: [{ name: "Privacy Pool", category: "privacy_mixer" }],
+          signals: [
+            { code: "PRIVACY_MIXER_PROGRAM", label: "Privacy Pool" },
+            { code: "CROSS_CHAIN_BRIDGE", label: "Bridge Hop" },
+            { code: "DUSTING_INBOUND_MICRO_SOL", label: "Micro-SOL Dust" },
+          ],
+        },
+      },
+    });
+
+    expect(out).toContain("[SCAM / AML WARNING]");
+    expect(out).toContain("AML Risk: HIGH (70/100)");
+    expect(out).toContain("AML Signal: PRIVACY_MIXER_PROGRAM - Privacy Pool");
+    expect(out).toContain("AML Signal: CROSS_CHAIN_BRIDGE - Bridge Hop");
+    expect(out).toContain("AML Signal: DUSTING_INBOUND_MICRO_SOL - Micro-SOL Dust");
+    expect(out).toContain("Sanctioned Counterparty: OFAC match");
+    expect(out).toContain("Flagged Program: Privacy Pool / privacy_mixer");
   });
 });

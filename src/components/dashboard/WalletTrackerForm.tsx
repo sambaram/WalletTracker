@@ -5,9 +5,15 @@ import { isValidSolanaAddress } from "@/lib/solana";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import { WALLET_GROUP_OPTIONS, type WalletGroup } from "@/components/dashboard/TrackedWalletsList";
 
 interface WalletTrackerFormProps {
-  onAddWallet: (data: { address: string; label: string; tags: string[] }) => Promise<{ ok: boolean; error?: string }>;
+  onAddWallet: (data: {
+    address: string;
+    label: string;
+    tags: string[];
+  }) => Promise<{ ok: boolean; error?: string }>;
   walletCount: number;
   walletLimit: number;
   isPro?: boolean | undefined;
@@ -25,6 +31,7 @@ export function WalletTrackerForm({
   const [address, setAddress] = useState("");
   const [label, setLabel] = useState("");
   const [tags, setTags] = useState("");
+  const [group, setGroup] = useState<WalletGroup | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const trimmedAddress = address.trim();
@@ -43,7 +50,9 @@ export function WalletTrackerForm({
       return;
     }
     if (isAtCapacity) {
-      toast.error(`Wallet limit reached (${walletCount}/${effectiveLimit}). Upgrade to Pro to track up to 25 wallets.`);
+      toast.error(
+        `Wallet limit reached (${walletCount}/${effectiveLimit}). Upgrade to Pro to track up to 25 wallets.`,
+      );
       return;
     }
 
@@ -53,6 +62,16 @@ export function WalletTrackerForm({
         .split(",")
         .map((t) => t.trim())
         .filter(Boolean);
+
+      const selectedGroup = group
+        ? WALLET_GROUP_OPTIONS.find((option) => option.key === group)
+        : null;
+      if (
+        selectedGroup &&
+        !parsedTags.some((tag) => tag.toLowerCase().replaceAll("_", "-") === selectedGroup.tag)
+      ) {
+        parsedTags.push(selectedGroup.tag);
+      }
 
       const res = await onAddWallet({
         address: trimmedAddress,
@@ -65,6 +84,7 @@ export function WalletTrackerForm({
         setAddress("");
         setLabel("");
         setTags("");
+        setGroup(null);
       } else {
         toast.error(res.error || "Failed to add wallet");
       }
@@ -107,9 +127,7 @@ export function WalletTrackerForm({
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/20 bg-zinc-900 p-4 text-xs text-zinc-200">
             <div className="flex items-center gap-2.5">
               <ShieldAlert className="h-4 w-4 shrink-0 text-white" />
-              <span>
-                You have reached your {effectiveLimit}-wallet limit on the current tier.
-              </span>
+              <span>You have reached your {effectiveLimit}-wallet limit on the current tier.</span>
             </div>
             {onUpgradeClick && (
               <Button
@@ -161,7 +179,9 @@ export function WalletTrackerForm({
               />
               {!hasInput && !isAtCapacity && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-zinc-400">
-                  <span className="text-zinc-500 font-sans text-[10px] uppercase tracking-wider">Try sample:</span>
+                  <span className="text-zinc-500 font-sans text-[10px] uppercase tracking-wider">
+                    Try sample:
+                  </span>
                   <button
                     type="button"
                     onClick={() => {
@@ -200,6 +220,56 @@ export function WalletTrackerForm({
                 disabled={submitting || isAtCapacity}
                 className="text-xs h-11 rounded-2xl bg-black/60 border-white/[0.08] text-white placeholder-zinc-600 focus:border-white/30 focus:ring-1 focus:ring-white/20 transition-all px-4"
               />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-300 font-medium">
+                Wallet Group (Optional)
+              </label>
+              <span className="text-[10px] font-sans text-zinc-500">Adds a classification tag</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {WALLET_GROUP_OPTIONS.map((option) => {
+                const Icon = option.icon;
+                const isActive = group === option.key;
+                return (
+                  <button
+                    key={option.key}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => setGroup(isActive ? null : option.key)}
+                    disabled={submitting || isAtCapacity}
+                    className={cn(
+                      "rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
+                      isActive
+                        ? "border-white/[0.3] bg-white/[0.10] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                        : "border-white/[0.08] bg-white/[0.02] hover:border-white/[0.18] hover:bg-white/[0.05]",
+                    )}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Icon
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0",
+                          isActive ? "text-white" : "text-zinc-400",
+                        )}
+                      />
+                      <span
+                        className={cn(
+                          "text-xs font-medium",
+                          isActive ? "text-white" : "text-zinc-200",
+                        )}
+                      >
+                        {option.label}
+                      </span>
+                    </span>
+                    <span className="mt-1 block text-[10px] leading-snug text-zinc-400">
+                      {option.description}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

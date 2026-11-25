@@ -13,7 +13,8 @@
 
 import {
   formatTelegramAlert,
-  buildTelegramSnipeKeyboard,
+  buildTelegramAlertKeyboard,
+  shouldSkipTelegramAlert,
   type FormattableActivity,
 } from "./telegram-alert";
 import { unpackTokenDeltasAndIntelligence } from "./activity.functions";
@@ -371,6 +372,7 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
             wallet_fee_lamports:
               intelligence?.wallet_fee_lamports ?? (intelligence?.is_fee_payer ? feeLamports : 0),
             network_fee_lamports: intelligence?.transaction_fee_lamports ?? feeLamports,
+            intelligence: intelligence ? { aml: intelligence.aml ?? null } : null,
             mev_tip: intelligence?.mev_tip ?? null,
             token_mint: targetMint,
             swap_direction: swapDirection,
@@ -467,7 +469,16 @@ export async function processOutboxAlerts(
   cooldownSeconds?: number;
   publicAlertsSent?: number;
 }> {
-  const { userId, walletId, walletAddress, walletLabel, newActivities = [] } = params;
+  const {
+    userId,
+    walletId,
+    walletAddress,
+    walletLabel,
+    newActivities: requestedActivities = [],
+  } = params;
+  const newActivities = requestedActivities.filter(
+    (activity) => !shouldSkipTelegramAlert(activity).skip,
+  );
   const { db } = services;
 
   let publicAlertsSent = 0;
@@ -644,6 +655,13 @@ export async function processOutboxAlerts(
       return;
     }
 
+    if (shouldSkipTelegramAlert(act).skip) {
+      // Noise is terminal, not retryable. Mark it delivered so old/reconciled
+      // records cannot keep re-entering the push queue.
+      await db.markAlertDelivered(item.activity_id, claimVersion);
+      return;
+    }
+
     const message = formatTelegramAlert({
       signature: act.signature,
       status: act.status,
@@ -662,6 +680,7 @@ export async function processOutboxAlerts(
       token_mint: act.token_mint ?? null,
       token_symbol: act.token_symbol ?? null,
       swap_direction: act.swap_direction ?? null,
+      intelligence: act.intelligence ?? null,
     });
 
     if (!message) {
@@ -674,7 +693,7 @@ export async function processOutboxAlerts(
       return;
     }
 
-    const replyMarkup = buildTelegramSnipeKeyboard({
+    const replyMarkup = buildTelegramAlertKeyboard({
       tokenMint: act.token_mint,
       signature: act.signature,
       walletAddress,

@@ -46,7 +46,14 @@ vi.mock("@tanstack/react-start", async (importOriginal) => {
 });
 
 // Import the server functions under test (production code remains 100% untouched)
-import { addWallet, updateWallet, removeWallet } from "./wallets.functions";
+import {
+  addWallet,
+  normalizeWalletTags,
+  removeWallet,
+  suggestWalletGroup,
+  updateWallet,
+  WALLET_GROUP_SUGGESTIONS,
+} from "./wallets.functions";
 
 describe("wallets.functions unit tests", () => {
   const USER_ID = "11111111-2222-3333-4444-555555555555";
@@ -55,7 +62,11 @@ describe("wallets.functions unit tests", () => {
   const INVALID_SOLANA_ADDRESS = "0xInvalidSolanaAddressNotBase58";
 
   function createMockSupabase(overrides: {
-    insertResult?: { data: { id: string } | null; error: { message: string; code?: string } | null };
+    existingRow?: { id: string } | null;
+    insertResult?: {
+      data: { id: string } | null;
+      error: { message: string; code?: string } | null;
+    };
     updateResult?: { error: { message: string; code?: string } | null };
     deleteResult?: { error: { message: string; code?: string } | null };
     onInsert?: (row: unknown) => void;
@@ -68,6 +79,16 @@ describe("wallets.functions unit tests", () => {
           throw new Error(`Unexpected table ${table}`);
         }
         return {
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                maybeSingle: vi.fn(async () => ({
+                  data: overrides.existingRow ?? null,
+                  error: null,
+                })),
+              })),
+            })),
+          })),
           insert: vi.fn((row: unknown) => {
             overrides.onInsert?.(row);
             return {
@@ -153,10 +174,87 @@ describe("wallets.functions unit tests", () => {
         user_id: USER_ID,
         address: VALID_SOLANA_ADDRESS,
         label: "Whale alpha",
-        tags: ["smart", "dex"],
+        tags: ["smart", "dex", "whale"],
         notes: "Tracks high volume swaps",
       });
       expect(typeof insertedRow.checkpoint_at).toBe("string");
+    });
+
+    it("normalizes selected wallet groups into a canonical tag and suggested label", async () => {
+      let insertedRow: any = null;
+      const mockSupabase = createMockSupabase({
+        insertResult: { data: { id: "grouped-wallet" }, error: null },
+        onInsert: (row) => {
+          insertedRow = row;
+        },
+      });
+
+      const res = await (addWallet as any)({
+        data: {
+          address: VALID_SOLANA_ADDRESS,
+          tags: ["Whale", "whale", "DeFi Research"],
+          group: "Smart Money",
+        },
+        context: { userId: USER_ID, supabase: mockSupabase },
+      });
+
+      expect(res).toEqual({ ok: true, id: "grouped-wallet" });
+      expect(insertedRow).toMatchObject({
+        label: "Smart Money",
+        tags: ["whale", "defi-research", "smart-money"],
+      });
+    });
+
+    it("returns the existing watchlist id before insert when the address already exists", async () => {
+      const onInsert = vi.fn();
+      const mockSupabase = createMockSupabase({
+        existingRow: { id: "existing-wallet-id" },
+        onInsert,
+      });
+
+      const res = await (addWallet as any)({
+        data: { address: VALID_SOLANA_ADDRESS },
+        context: { userId: USER_ID, supabase: mockSupabase },
+      });
+
+      expect(res).toEqual({ ok: true, id: "existing-wallet-id" });
+      expect(onInsert).not.toHaveBeenCalled();
+    });
+
+    it("resolves the existing id after a duplicate-key race for authenticated users", async () => {
+      const mockSupabase = createMockSupabase({
+        existingRow: { id: "raced-wallet-id" },
+        insertResult: {
+          data: null,
+          error: { code: "23505", message: "duplicate key value violates unique constraint" },
+        },
+      });
+      // The preflight duplicate read must not find the row; the post-race lookup must.
+      let selectCalls = 0;
+      const originalFrom = mockSupabase.from;
+      mockSupabase.from = vi.fn((table: string) => {
+        const result = originalFrom(table);
+        const originalSelect = result.select;
+        result.select = vi.fn(() => {
+          selectCalls++;
+          const chain = originalSelect();
+          if (selectCalls === 1) {
+            chain.eq().eq().maybeSingle = vi.fn(async () => ({
+              data: null,
+              error: null,
+            }));
+          }
+          return chain;
+        });
+        return result;
+      }) as typeof mockSupabase.from;
+
+      const res = await (addWallet as any)({
+        data: { address: VALID_SOLANA_ADDRESS },
+        context: { userId: USER_ID, supabase: mockSupabase },
+      });
+
+      expect(res).toEqual({ ok: true, id: "raced-wallet-id" });
     });
 
     it("maps duplicate-wallet database error 23505 to user-facing error message", async () => {
@@ -331,6 +429,23 @@ describe("wallets.functions unit tests", () => {
         ok: false,
         error: "Could not remove wallet.",
       });
+    });
+  });
+
+  describe("wallet tag and group helpers", () => {
+    it("deduplicates tags case-insensitively and normalizes whitespace", () => {
+      expect(
+        normalizeWalletTags([" Smart  Money ", "smart_money", "Research", "research"]),
+      ).toEqual(["smart-money", "research"]);
+    });
+
+    it("suggests one of the supported watchlist groups from labels and tags", () => {
+      expect(suggestWalletGroup({ label: "Cá voi alpha" })).toBe("Whale");
+      expect(suggestWalletGroup({ tags: ["cá voi"] })).toBe("Whale");
+      expect(suggestWalletGroup({ tags: ["smart_money"] })).toBe("Smart Money");
+      expect(suggestWalletGroup({ label: "Research desk" })).toBe("Research");
+      expect(suggestWalletGroup({ label: "Personal wallet" })).toBeNull();
+      expect(WALLET_GROUP_SUGGESTIONS).toEqual(["Whale", "Smart Money", "Research"]);
     });
   });
 });

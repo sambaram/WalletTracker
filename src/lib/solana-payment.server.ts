@@ -120,6 +120,8 @@ export interface VerificationResult {
   retryable: boolean;
   amountPaidLamports?: bigint | undefined;
   senderAddress?: string | undefined;
+  feePayerAddress?: string | undefined;
+  involvedAddresses?: string[] | undefined;
   recipientAddress?: string | undefined;
   slot?: number | undefined;
   blockTime?: number | undefined;
@@ -642,10 +644,32 @@ export async function verifySolanaPayment(
     });
   }
 
+  const rawAccountKeys = tx.transaction?.message?.accountKeys ?? [];
+  const feePayerAddress = accountKeys?.[0];
+  const involvedSet = new Set<string>();
+  const WELL_KNOWN_SYSTEM_KEYS = new Set([
+    "11111111111111111111111111111111",
+    "ComputeBudget111111111111111111111111111111",
+    "SysvarRent111111111111111111111111111111111",
+    "SysvarC1ock11111111111111111111111111111111",
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    invoice.recipientAddress,
+  ]);
+  for (const k of rawAccountKeys) {
+    const pubkey = typeof k === "string" ? k : k?.pubkey;
+    if (pubkey && !WELL_KNOWN_SYSTEM_KEYS.has(pubkey) && isValidSolanaAddress(pubkey)) {
+      involvedSet.add(pubkey);
+      if (involvedSet.size >= 32) break;
+    }
+  }
+
   return result("verified", cleanSig, {
     ...base,
     amountPaidLamports: paid,
     senderAddress: transfer.source,
+    ...(feePayerAddress ? { feePayerAddress } : {}),
+    involvedAddresses: Array.from(involvedSet),
     recipientAddress: invoice.recipientAddress,
   });
 }

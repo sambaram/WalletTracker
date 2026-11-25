@@ -1,14 +1,14 @@
 import { useState } from "react";
 import {
   ArrowUpRight,
-  Crosshair,
   Flame,
   Gem,
   Radio,
+  Shield,
+  ShieldCheck,
   Sparkles,
   TrendingUp,
   Waves,
-  Zap,
 } from "lucide-react";
 import { TransactionForensicsDrawer } from "@/components/dashboard/TransactionForensicsDrawer";
 import type { ActivityRow } from "@/lib/activity.functions";
@@ -16,7 +16,7 @@ import { shortAddress } from "@/lib/solana";
 import { cn } from "@/lib/utils";
 
 export type WhaleRadarItem = {
-  id: "pnut-sniper" | "sol-accumulator" | "smart-money";
+  id: "pnut-accumulator" | "sol-accumulator" | "smart-money";
   rank: string;
   title: string;
   eyebrow: string;
@@ -72,15 +72,15 @@ function sampleActivity(input: {
 
 export const WHALE_RADAR_ITEMS: WhaleRadarItem[] = [
   {
-    id: "pnut-sniper",
+    id: "pnut-accumulator",
     rank: "WHALE 01",
-    title: "Top Sniper $PNUT",
+    title: "$PNUT Accumulator",
     eyebrow: "PNUT · HIGH-CONVICTION",
     address: "7n84gquK7kMcvAJdSmo4M3PqTFu8nJnvrP7AwFwAeu86",
     stat: "+$420k",
     statLabel: "PROFIT",
     detail: "Caught the first accumulation leg before the crowd.",
-    accessibleLabel: "Whale 1: Top Sniper $PNUT (Profit +$420k)",
+    accessibleLabel: "Whale 1: PNUT Accumulator (Profit +$420k)",
     accent: "emerald",
     activity: sampleActivity({
       id: "radar-pnut-latest",
@@ -200,7 +200,8 @@ export function WhaleRadar({ variant = "landing", isPro = false }: WhaleRadarPro
           </h2>
           <p className="mt-2 max-w-2xl text-xs leading-relaxed text-zinc-400 sm:text-sm">
             Open any wallet&apos;s latest transaction in one click. No address lookup, no pasting —
-            the Snipe route is ready inside every dossier.
+            zero-noise MEV filtering, scammer &amp; address-poisoning detection, and 1-hop AML
+            source-of-funds audits are built into every dossier.
           </p>
         </div>
         <div className="inline-flex shrink-0 items-center gap-2 text-[10px] font-medium uppercase tracking-[0.16em] text-zinc-500">
@@ -289,8 +290,8 @@ export function WhaleRadar({ variant = "landing", isPro = false }: WhaleRadarPro
                     accent.text,
                   )}
                 >
-                  <Crosshair className="h-3 w-3" />
-                  Snipe ready
+                  <ShieldCheck className="h-3 w-3" />
+                  Threat screened
                 </span>
               </div>
             </button>
@@ -301,15 +302,19 @@ export function WhaleRadar({ variant = "landing", isPro = false }: WhaleRadarPro
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] text-zinc-500">
         <span className="inline-flex items-center gap-1.5">
           <TrendingUp className="h-3 w-3 text-zinc-400" />
-          Latest transaction opens instantly
+          Real-time whale wallet tracking
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <Zap className="h-3 w-3 text-zinc-400" />
-          One-click Jupiter route
+          <Shield className="h-3 w-3 text-zinc-400" />
+          Zero-noise MEV filtering
         </span>
         <span className="inline-flex items-center gap-1.5">
           <Sparkles className="h-3 w-3 text-zinc-400" />
-          Curated radar preview · verify live chain state before trading
+          1-hop AML source-of-funds audit
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <ShieldCheck className="h-3 w-3 text-zinc-400" />
+          Scammer &amp; address-poisoning detection · verify live chain state before trading
         </span>
       </div>
 

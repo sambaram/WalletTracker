@@ -1,14 +1,12 @@
 /**
- * Window 2 — adversarial input suite.
+ * Window 2 — security audit & read-only market explorer suite.
  *
- * Covers every user-facing entry point that accepts attacker-controlled input:
- *  1. Telegram `/snipe <mint> <amount>` and inline-keyboard callback data.
- *  2. The forensics drawer's "Custom Snipe Amount" field.
- *  3. Wallet-address search surfaces (HeroWalletSearch + WalletTrackerForm).
- *
- * Goal: every malformed value must fail closed (no executable path, no link
- * change, no server call, no stack trace), and the outbound Jupiter link must
- * never carry an attacker value.
+ * The sniping surface is intentionally gone. This suite locks that in:
+ *  1. The forensics drawer renders no swap/snipe control and no Jupiter link.
+ *  2. Token market explorers are read-only links plus a copy-mint action.
+ *  3. The Security, Counterparty & AML Forensics Audit renders the risk score,
+ *     blocked OFAC counterparties, mixer/bridge hops and every signal.
+ *  4. Wallet-address search surfaces still degrade gracefully for hostile input.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,8 +16,7 @@ import { TransactionForensicsDrawer } from "@/components/dashboard/TransactionFo
 import { WalletTrackerForm } from "@/components/dashboard/WalletTrackerForm";
 import { HeroWalletSearch } from "@/components/site/HeroWalletSearch";
 import type { ActivityRow } from "@/lib/activity.functions";
-import { parseTelegramActionUpdate } from "@/lib/telegram-link-webhook";
-import { CADELYT_TREASURY_WALLET } from "@/lib/jupiter-swap.server";
+import type { AmlSignal, AmlTransactionRisk } from "@/lib/aml-sanctions";
 
 const toastMock = vi.hoisted(() => ({
   error: vi.fn(),
@@ -33,184 +30,69 @@ const MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const WALLET = "ASxBrscA8wwRGayKU5WKvQfFBndkNThqhHoJcmpQLaqr";
 const SIGNATURE = `5${"a".repeat(63)}`;
 
-function messageUpdate(text: string) {
-  return {
-    update_id: 1,
-    message: {
-      text,
-      chat: { id: 4242, type: "private" },
-      from: { id: 4242, is_bot: false },
-    },
-  };
-}
+const OFAC_ADDRESS = "42RLPACwZPx3vYYmxSueqsogfynBDqXK298EDsNoyoHi";
+const MIXER_PROGRAM = "4CgyHKuP6yi1vbmcdsArngEKcETR4nZupqYEMk2hEoQd";
+const BRIDGE_PROGRAM = "worm2ZoG2kUd4vFXhvjh93UUH596ayRfgQ2MgjNMTth";
 
-function callbackUpdate(data: string) {
-  return {
-    update_id: 2,
-    callback_query: {
-      id: "cb-1",
-      data,
-      message: { chat: { id: 4242 } },
+function amlSignals(): AmlSignal[] {
+  return [
+    {
+      code: "OFAC_COUNTERPARTY",
+      severity: "critical",
+      weight: 100,
+      label: "OFAC SDN Match (ILLICIT-DRUGS-EO14059)",
+      detail: `SOKOLOVSKI, Rolan (${OFAC_ADDRESS}) participated in transaction account keys.`,
+      address: OFAC_ADDRESS,
     },
-  };
-}
-
-describe("Window 2 — Telegram /snipe command input stress", () => {
-  const malformedAmounts = [
-    "0",
-    "-5",
-    "-100",
-    "1000000",
-    "999999999",
-    "1000.0001",
-    "0.0000000001",
-    "1.5000000001",
-    "NaN",
-    "Infinity",
-    "-Infinity",
-    "1e3",
-    "1e309",
-    ".5",
-    "5.",
-    "1.5.5",
-    "0x10",
-    "١٢",
-    "1.5🥇",
-    "1.5; DROP TABLE users;--",
-    '" OR 1=1--',
-    "9".repeat(400),
-    "\u0000",
+    {
+      code: "PRIVACY_MIXER_PROGRAM",
+      severity: "high",
+      weight: 45,
+      label: "Privacy Pool: Elusiv Privacy Pool",
+      detail: `Transaction interacted with shielded/privacy pool program ${MIXER_PROGRAM}.`,
+      address: MIXER_PROGRAM,
+    },
+    {
+      code: "CROSS_CHAIN_BRIDGE",
+      severity: "medium",
+      weight: 15,
+      label: "Bridge Hop: Wormhole Core Bridge",
+      detail: `Transaction invoked cross-chain bridge program ${BRIDGE_PROGRAM}.`,
+      address: BRIDGE_PROGRAM,
+    },
   ];
+}
 
-  it("fails closed on every malformed /snipe amount", () => {
-    for (const amount of malformedAmounts) {
-      const parsed = parseTelegramActionUpdate(messageUpdate(`/snipe ${MINT} ${amount}`));
-      expect(parsed.kind).toBe("ignored");
-    }
-  });
+function amlFixture(): AmlTransactionRisk {
+  return {
+    score: 100,
+    level: "critical",
+    sanctioned_counterparties: [
+      {
+        address: OFAC_ADDRESS,
+        list: "OFAC_SDN",
+        entityName: "SOKOLOVSKI, Rolan",
+        program: "ILLICIT-DRUGS-EO14059",
+        uid: "56360",
+      },
+    ],
+    flagged_programs: [
+      { programId: MIXER_PROGRAM, name: "Elusiv Privacy Pool", category: "privacy_mixer" },
+      { programId: BRIDGE_PROGRAM, name: "Wormhole Core Bridge", category: "cross_chain_bridge" },
+    ],
+    signals: amlSignals(),
+    counterparties_checked: 7,
+  };
+}
 
-  it("accepts only bounded, finite, positive amounts", () => {
-    const cases: Array<[string, number]> = [
-      ["1.5", 1.5],
-      ["0.5", 0.5],
-      ["0.01", 0.01],
-      ["1000", 1000],
-      // 1 lamport: the smallest representable SOL amount. It stays a preview
-      // link only; the webhook never builds or signs a transaction.
-      ["0.000000001", 1e-9],
-      // Trailing zeros beyond lamport scale are numerically exact.
-      ["1.5000000000", 1.5],
-    ];
-
-    for (const [amount, expected] of cases) {
-      const parsed = parseTelegramActionUpdate(messageUpdate(`/snipe ${MINT} ${amount}`));
-      expect(parsed).toMatchObject({
-        kind: "snipe_command",
-        tokenMint: MINT,
-        amountSol: expected,
-      });
-    }
-  });
-
-  it("tolerates whitespace padding but not embedded junk", () => {
-    expect(parseTelegramActionUpdate(messageUpdate(`  /snipe   ${MINT}   1.5   `))).toMatchObject({
-      kind: "snipe_command",
-      tokenMint: MINT,
-      amountSol: 1.5,
-    });
-
-    for (const text of [
-      `/snipe ${MINT} 1.5 SOL`,
-      `/snipe ${MINT} 1.5x`,
-      `/snipe ${MINT} 1.5,`,
-      `/snipe ${MINT} 1,5`,
-    ]) {
-      expect(parseTelegramActionUpdate(messageUpdate(text)).kind).toBe("ignored");
-    }
-  });
-
-  it("rejects mint strings that could inject markup or query parameters", () => {
-    const maliciousMints = [
-      "<script>alert(1)</script>",
-      `${MINT}&ref=ATTACKER`,
-      `${MINT}?ref=ATTACKER`,
-      `${MINT}#frag`,
-      "short",
-      "0OIl0OIl0OIl0OIl0OIl0OIl0OIl0OIl",
-    ];
-
-    for (const mint of maliciousMints) {
-      const parsed = parseTelegramActionUpdate(messageUpdate(`/snipe ${mint} 1`));
-      expect(parsed.kind).toBe("ignored");
-    }
-  });
-
-  it("gives a fake but shape-valid Base58 mint nothing beyond a preview link", () => {
-    // Base58 shape (32–44 chars) is the only check possible without an RPC
-    // mint-existence lookup. A syntactically valid nonexistent mint must not
-    // unlock anything: this flow only builds a preview URL, never a transaction.
-    const fakeMint = "1".repeat(32);
-    expect(parseTelegramActionUpdate(messageUpdate(`/snipe ${fakeMint} 1`))).toMatchObject({
-      kind: "snipe_command",
-      tokenMint: fakeMint,
-      amountSol: 1,
-    });
-
-    for (const badShape of ["1".repeat(31), "1".repeat(45), "0".repeat(32), "I".repeat(32)]) {
-      expect(parseTelegramActionUpdate(messageUpdate(`/snipe ${badShape} 1`)).kind).toBe("ignored");
-    }
-  });
+beforeEach(() => {
+  toastMock.error.mockClear();
+  toastMock.success.mockClear();
+  toastMock.message.mockClear();
+  toastMock.info.mockClear();
 });
 
-describe("Window 2 — Telegram inline-keyboard callback stress", () => {
-  it("parses only well-formed decimal callback amounts", () => {
-    for (const [amount, expected] of [
-      ["0.5", 0.5],
-      ["2.0", 2.0],
-      ["1", 1],
-    ] as const) {
-      expect(parseTelegramActionUpdate(callbackUpdate(`snipe:${MINT}:${amount}`))).toMatchObject({
-        kind: "callback_snipe",
-        tokenMint: MINT,
-        amountSol: expected,
-      });
-    }
-
-    expect(parseTelegramActionUpdate(callbackUpdate(`snipe:${MINT}:custom`))).toMatchObject({
-      kind: "callback_snipe_custom",
-      tokenMint: MINT,
-    });
-  });
-
-  it("fails closed on malformed callback amounts", () => {
-    for (const amount of [
-      "",
-      "0",
-      "-5",
-      "-100",
-      "999999999",
-      "0.0000000001",
-      "NaN",
-      "Infinity",
-      "abc",
-      "1e999",
-      "1.5.5",
-      "0x10",
-    ]) {
-      const parsed = parseTelegramActionUpdate(callbackUpdate(`snipe:${MINT}:${amount}`));
-      expect(parsed.kind).toBe("ignored");
-    }
-  });
-
-  it("rejects callback data whose mint is not base58", () => {
-    for (const mint of ["<script>", `${MINT}&ref=EVIL`, "short", ""]) {
-      const parsed = parseTelegramActionUpdate(callbackUpdate(`snipe:${mint}:1`));
-      expect(parsed.kind).toBe("ignored");
-    }
-  });
-});
-
-function rowFixture(): ActivityRow {
+function rowFixture(overrides: Partial<ActivityRow> = {}): ActivityRow {
   return {
     id: "row-1",
     signature: SIGNATURE,
@@ -237,17 +119,52 @@ function rowFixture(): ActivityRow {
     token_metadata_status: "complete",
     wallet_fee_lamports: 5000,
     transaction_fee_lamports: 5000,
+    ...overrides,
   };
 }
 
-function renderDrawer(isPro = false) {
+function sampleIntelligence(aml: AmlTransactionRisk): NonNullable<ActivityRow["intelligence"]> {
+  return {
+    is_signer: true,
+    is_fee_payer: true,
+    is_writable: true,
+    sol_delta_lamports: "-5000000",
+    has_sol_balance_change: true,
+    has_token_balance_change: true,
+    wallet_fee_lamports: 5000,
+    transaction_fee_lamports: 5000,
+    involvement: "SIGNER_FEE_PAYER",
+    wallet: {
+      is_signer: true,
+      is_fee_payer: true,
+      is_writable: true,
+      sol_delta_lamports: "-5000000",
+      has_sol_balance_change: true,
+      has_token_balance_change: true,
+      wallet_fee_lamports: 5000,
+      transaction_fee_lamports: 5000,
+      involvement: "SIGNER_FEE_PAYER",
+    },
+    mev_tip: null,
+    failure: null,
+    aml,
+  };
+}
+
+function renderDrawer({
+  row = rowFixture(),
+  isPro = false,
+}: {
+  row?: ActivityRow;
+  isPro?: boolean;
+} = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
       <TransactionForensicsDrawer
-        row={rowFixture()}
+        row={row}
         isOpen
         onClose={() => {}}
         walletAddress={WALLET}
@@ -257,101 +174,100 @@ function renderDrawer(isPro = false) {
   );
 }
 
-function jupiterHrefs(): string[] {
-  return screen
-    .getAllByRole("link")
-    .map((link) => link.getAttribute("href") ?? "")
-    .filter((href) => href.startsWith("https://jup.ag/"));
-}
+describe("Window 2 — Snipe removal", () => {
+  it("renders no Snipe control, custom amount input, or Jupiter link", () => {
+    const { container } = renderDrawer({ isPro: true });
 
-function snipeButton() {
-  return screen.getByRole("button", { name: /^Snipe/ });
-}
+    expect(screen.queryByText(/snipe/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /snipe/i })).toBeNull();
+    expect(screen.queryByLabelText(/custom snipe amount/i)).toBeNull();
+    expect(screen.queryByText(/jupiter/i)).toBeNull();
+    expect(screen.queryByText("0.5 SOL")).toBeNull();
+    expect(screen.queryByText("2.0 SOL")).toBeNull();
+    expect(container.querySelectorAll('a[href*="jup.ag"]')).toHaveLength(0);
+  });
 
-describe("Window 2 — Drawer custom snipe amount stress", () => {
-  it("keeps the Jupiter link immutable for every malformed custom amount", () => {
-    renderDrawer(false);
-    const input = screen.getByLabelText("Custom Snipe Amount in SOL");
-    const baseline = jupiterHrefs();
+  it("renders read-only token market and contract explorers", () => {
+    renderDrawer();
 
-    expect(baseline).toHaveLength(2);
-    for (const href of baseline) {
-      const url = new URL(href);
-      expect([...url.searchParams.keys()]).toEqual(["ref"]);
-      expect(url.searchParams.get("ref")).toBe(CADELYT_TREASURY_WALLET);
+    expect(screen.getByText("Token Market & Contract Explorers")).toBeInTheDocument();
+
+    const dexScreener = screen.getByRole("link", { name: /DexScreener/i });
+    const photon = screen.getByRole("link", { name: /Photon/i });
+    const solscanMint = screen.getByRole("link", { name: /Solscan Mint/i });
+
+    expect(dexScreener).toHaveAttribute("href", `https://dexscreener.com/solana/${MINT}`);
+    expect(photon).toHaveAttribute("href", `https://photon-sol.tinyastro.io/en/lp/${MINT}`);
+    expect(solscanMint).toHaveAttribute("href", `https://solscan.io/account/${MINT}`);
+
+    for (const link of [dexScreener, photon, solscanMint]) {
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
     }
 
-    const junkValues = [
-      "-5",
-      "-100",
-      "0",
-      "0.0000000001",
-      "1000000",
-      "999999999",
-      "1000.0001",
-      "NaN",
-      "Infinity",
-      "abc",
-      "1.5; DROP TABLE users;--",
-      "١٢",
-      "1.5🥇",
-      "<script>alert(1)</script>",
-      "",
-    ];
+    expect(
+      screen.getByText(/never builds, signs, or routes a swap from this drawer/i),
+    ).toBeInTheDocument();
+  });
 
-    for (const value of junkValues) {
-      fireEvent.change(input, { target: { value } });
-      expect(input).toHaveAttribute("aria-invalid", "true");
-      expect(jupiterHrefs()).toEqual(baseline);
-      expect(snipeButton()).toBeDisabled();
-      expect(snipeButton()).toHaveTextContent("Snipe Custom");
-    }
-  }, 20_000);
+  it("copies the token mint without creating any execution path", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
 
-  it("enables execution only inside the finite 0.01–1000 SOL window", () => {
-    renderDrawer(false);
-    const input = screen.getByLabelText("Custom Snipe Amount in SOL");
+    renderDrawer();
+    fireEvent.click(screen.getByRole("button", { name: "Copy Token Mint" }));
 
-    const cases: Array<[string, boolean]> = [
-      ["1.5", true],
-      ["0.01", true],
-      ["1000", true],
-      ["0.009", false],
-      ["0.0000000001", false],
-      ["0.000000001", false],
-      ["999999999", false],
-      ["1000.0001", false],
-      ["-100", false],
-      ["0", false],
-      ["-5", false],
-    ];
+    expect(writeText).toHaveBeenCalledWith(MINT);
+    expect(toastMock.success).toHaveBeenCalledWith("Copied Token Mint to clipboard");
+    expect(screen.queryByRole("button", { name: /snipe/i })).toBeNull();
+  });
+});
 
-    for (const [value, valid] of cases) {
-      fireEvent.change(input, { target: { value } });
-      expect(input).toHaveAttribute("aria-invalid", valid ? "false" : "true");
-      expect(snipeButton()).toHaveTextContent(valid ? `Snipe ${value} SOL` : "Snipe Custom");
-      if (valid) {
-        expect(snipeButton()).toBeEnabled();
-      } else {
-        expect(snipeButton()).toBeDisabled();
-      }
-    }
-  }, 20_000);
+describe("Window 2 — Security, Counterparty & AML Forensics Audit", () => {
+  it("renders risk score, OFAC counterparties, mixer/bridge hops, and every signal", () => {
+    renderDrawer({ row: rowFixture({ aml: amlFixture() }) });
 
-  it("emits no treasury ref for Pro and still ignores the amount field", () => {
-    renderDrawer(true);
-    const input = screen.getByLabelText("Custom Snipe Amount in SOL");
-    fireEvent.change(input, { target: { value: "7.5" } });
+    expect(screen.getByText(/Security, Counterparty & AML Forensics Audit/)).toBeInTheDocument();
+    expect(screen.getByTestId("aml-risk-score")).toHaveTextContent("100/100");
+    expect(screen.getByText(/critical risk/i)).toBeInTheDocument();
+    expect(screen.getByText("7 counterparties screened")).toBeInTheDocument();
 
-    const hrefs = jupiterHrefs();
-    expect(hrefs).toHaveLength(2);
-    for (const href of hrefs) {
-      const url = new URL(href);
-      expect(url.searchParams.has("ref")).toBe(false);
-      expect(url.searchParams.has("amount")).toBe(false);
-      expect(url.toString()).not.toContain("7.5");
-    }
-  }, 20_000);
+    // Blocked OFAC counterparty
+    expect(screen.getByText("SOKOLOVSKI, Rolan")).toBeInTheDocument();
+    expect(screen.getAllByText(/ILLICIT-DRUGS-EO14059/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(OFAC_ADDRESS)).toBeInTheDocument();
+
+    // Privacy pool and bridge hops
+    expect(screen.getByText("Elusiv Privacy Pool")).toBeInTheDocument();
+    expect(screen.getByText("Wormhole Core Bridge")).toBeInTheDocument();
+    expect(screen.getByText(MIXER_PROGRAM)).toBeInTheDocument();
+    expect(screen.getByText(BRIDGE_PROGRAM)).toBeInTheDocument();
+
+    // Signal-level detail
+    expect(screen.getByText(/OFAC SDN Match/)).toBeInTheDocument();
+    expect(screen.getByText(/Privacy Pool: Elusiv Privacy Pool/)).toBeInTheDocument();
+    expect(screen.getByText(/Bridge Hop: Wormhole Core Bridge/)).toBeInTheDocument();
+    expect(screen.getByText(/participated in transaction account keys/i)).toBeInTheDocument();
+  });
+
+  it("reads the AML envelope from row.intelligence when row.aml is absent", () => {
+    renderDrawer({
+      row: rowFixture({ aml: null, intelligence: sampleIntelligence(amlFixture()) }),
+    });
+
+    expect(screen.getByTestId("aml-risk-score")).toHaveTextContent("100/100");
+    expect(screen.getByText("SOKOLOVSKI, Rolan")).toBeInTheDocument();
+  });
+
+  it("renders a neutral audit notice when no AML envelope exists", () => {
+    renderDrawer();
+
+    expect(screen.getByText(/No AML risk envelope is attached/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("aml-risk-score")).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -382,11 +298,6 @@ const STACK_TRACE_PATTERN =
   /TypeError|ReferenceError|SyntaxError|is not a function|\bat .+:\d+:\d+/;
 
 describe("Window 2 — wallet address search fuzz", () => {
-  beforeEach(() => {
-    toastMock.error.mockClear();
-    toastMock.success.mockClear();
-  });
-
   it("hero search degrades gracefully for every hostile address", () => {
     const onStartTracking = vi.fn();
     const { container } = render(<HeroWalletSearch onStartTracking={onStartTracking} />);
@@ -464,7 +375,7 @@ describe("Window 2 — wallet address search fuzz", () => {
     });
   });
 
-  it("hero search opens the forensics drawer for a valid address", async () => {
+  it("hero search opens the forensics drawer for a valid address without any snipe control", async () => {
     const onStartTracking = vi.fn();
     const { container } = render(<HeroWalletSearch onStartTracking={onStartTracking} />);
     fireEvent.change(screen.getByPlaceholderText(/Paste public address/i), {
@@ -476,5 +387,7 @@ describe("Window 2 — wallet address search fuzz", () => {
     expect(container.textContent ?? "").not.toMatch(STACK_TRACE_PATTERN);
     expect(onStartTracking).not.toHaveBeenCalled();
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /snipe/i })).toBeNull();
+    expect(screen.queryByText(/snipe/i)).toBeNull();
   });
 });

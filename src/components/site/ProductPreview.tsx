@@ -13,11 +13,56 @@ interface TelemetryRow {
 }
 
 const telemetries: TelemetryRow[] = [
-  { name: "Alpha Accumulator", addr: "7xKX…gAsU", dex: "Jupiter v6", action: "SWAP SOL → JUP", delta: "+184,200 JUP", isPositive: true, time: "42s ago", slot: 302194840 },
-  { name: "Pump.fun Insider", addr: "3mNp…Lw2d", dex: "Raydium CPMM", action: "SWAP SOL → DEZ", delta: "+14.5M DEZ", isPositive: true, time: "2m ago", slot: 302194512 },
-  { name: "100x Smart Money", addr: "JUP6…TaV4", dex: "Orca Whirlpool", action: "LP INJECTION", delta: "+450.0 SOL", isPositive: true, time: "6m ago", slot: 302193890 },
-  { name: "Block 0 Sniper", addr: "675k…Mp8", dex: "Pump Bonding", action: "BUY 82M TOKENS", delta: "-18.2 SOL", isPositive: false, time: "14m ago", slot: 302192100 },
-  { name: "Treasury Rotation", addr: "Gq8v…tR4e", dex: "Direct System", action: "COLD TRANSFER", delta: "-2,400 SOL", isPositive: false, time: "28m ago", slot: 302189400 },
+  {
+    name: "Alpha Accumulator",
+    addr: "7xKX…gAsU",
+    dex: "Jupiter v6",
+    action: "SWAP SOL → JUP",
+    delta: "+184,200 JUP",
+    isPositive: true,
+    time: "42s ago",
+    slot: 302194840,
+  },
+  {
+    name: "Pump.fun Insider",
+    addr: "3mNp…Lw2d",
+    dex: "Raydium CPMM",
+    action: "SWAP SOL → DEZ",
+    delta: "+14.5M DEZ",
+    isPositive: true,
+    time: "2m ago",
+    slot: 302194512,
+  },
+  {
+    name: "100x Smart Money",
+    addr: "JUP6…TaV4",
+    dex: "Orca Whirlpool",
+    action: "LP INJECTION",
+    delta: "+450.0 SOL",
+    isPositive: true,
+    time: "6m ago",
+    slot: 302193890,
+  },
+  {
+    name: "Block 0 Accumulator",
+    addr: "675k…Mp8",
+    dex: "Pump Bonding",
+    action: "BUY 82M TOKENS",
+    delta: "-18.2 SOL",
+    isPositive: false,
+    time: "14m ago",
+    slot: 302192100,
+  },
+  {
+    name: "Treasury Rotation",
+    addr: "Gq8v…tR4e",
+    dex: "Direct System",
+    action: "COLD TRANSFER",
+    delta: "-2,400 SOL",
+    isPositive: false,
+    time: "28m ago",
+    slot: 302189400,
+  },
 ];
 
 export function ProductPreview() {
@@ -82,7 +127,10 @@ export function ProductPreview() {
             </thead>
             <tbody className="divide-y divide-white/[0.03]">
               {telemetries.map((r) => (
-                <tr key={r.addr} className="group transition-colors duration-300 hover:bg-white/[0.03]">
+                <tr
+                  key={r.addr}
+                  className="group transition-colors duration-300 hover:bg-white/[0.03]"
+                >
                   <td className="px-6 py-4.5">
                     <div className="font-medium text-white group-hover:text-zinc-200 flex items-center gap-2">
                       <span>{r.name}</span>
@@ -130,10 +178,12 @@ export function ProductPreview() {
                 </div>
                 <div className="text-white font-semibold">⚡ Whale Buy Detected</div>
                 <div className="text-zinc-300 text-xs leading-relaxed">
-                  Wallet <span className="text-white font-medium">7xKX…gAsU</span> bought <span className="text-white font-medium">184,200 JUP</span> for <span className="text-white font-medium">25.4 SOL</span> on Jupiter v6.
+                  Wallet <span className="text-white font-medium">7xKX…gAsU</span> bought{" "}
+                  <span className="text-white font-medium">184,200 JUP</span> for{" "}
+                  <span className="text-white font-medium">25.4 SOL</span> on Jupiter v6.
                 </div>
                 <div className="pt-1.5 flex items-center justify-between text-[11px] text-zinc-500 border-t border-white/[0.04]">
-                  <span>Conf: HIGH (100%)</span>
+                  <span>AML: CLEAN · Conf HIGH (100%)</span>
                   <span>MEV Tip: 0.005 SOL</span>
                 </div>
               </div>
@@ -143,13 +193,15 @@ export function ProductPreview() {
                   <span>Bot Dispatch #1903</span>
                   <span>1m ago</span>
                 </div>
-                <div className="text-white font-semibold">⚡ Block 0 Insider Accumulation</div>
+                <div className="text-white font-semibold">⚡ Insider Accumulation Detected</div>
                 <div className="text-zinc-300 text-xs leading-relaxed">
-                  Wallet <span className="text-white font-medium">3mNp…Lw2d</span> minted <span className="text-white font-medium">14.5M DEZ</span> before public pool launch.
+                  Wallet <span className="text-white font-medium">3mNp…Lw2d</span> minted{" "}
+                  <span className="text-white font-medium">14.5M DEZ</span> before public pool
+                  launch.
                 </div>
                 <div className="pt-1.5 flex items-center justify-between text-[11px] text-zinc-500 border-t border-white/[0.04]">
+                  <span>Poison screen: PASS</span>
                   <span>Isolated: Slot Checkpoint</span>
-                  <span>0 Retroactive SOL</span>
                 </div>
               </div>
             </div>
@@ -158,9 +210,9 @@ export function ProductPreview() {
           <div className="pt-6 border-t border-white/[0.06] mt-6 flex items-center justify-between text-xs text-zinc-400 font-sans">
             <span className="flex items-center gap-1.5">
               <Shield className="w-3.5 h-3.5 text-white" />
-              Cryptographic Verifiability
+              Zero-Noise MEV Filtering
             </span>
-            <span className="text-white font-medium">0% Noise</span>
+            <span className="text-white font-medium">Address poisoning: 0</span>
           </div>
         </div>
       </div>

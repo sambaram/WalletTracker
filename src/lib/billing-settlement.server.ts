@@ -29,7 +29,7 @@ import {
   type VerificationResult,
 } from "./solana-payment.server";
 import type { RpcConfig } from "./solana-rpc.server";
-import { screenSolanaAddressAml } from "./aml-screening.server";
+import { screenPaymentTxMultiFactor } from "./aml-screening.server";
 
 /** SQLSTATEs raised deliberately by `billing_apply_invoice_payment`. */
 export const BILLING_SQLSTATE = {
@@ -209,13 +209,17 @@ export async function settleVerifiedPayment(
     return { status: "rejected", verification };
   }
 
-  // AML / Sanctions screening on the actual on-chain payment source address (`transfer.source`)
+  // Multi-factor AML screening: sender, fee payer, co-signers, + 1-hop upstream SOL funder trace
   if (verification.senderAddress) {
-    const screener =
-      params.amlScreener ??
-      ((addr: string) => screenSolanaAddressAml(addr, { context: "payment_settlement" }));
-    const amlVerdict = await screener(verification.senderAddress);
-    if (!amlVerdict.allowed) {
+    const amlMulti = await screenPaymentTxMultiFactor({
+      senderAddress: verification.senderAddress,
+      feePayerAddress: verification.feePayerAddress,
+      involvedAddresses: verification.involvedAddresses,
+      rpcConfig: params.config,
+      fetchImpl: params.fetchImpl,
+      ...(params.amlScreener ? { amlScreener: params.amlScreener } : {}),
+    });
+    if (!amlMulti.allowed) {
       return {
         status: "rejected",
         verification: {
@@ -223,8 +227,8 @@ export async function settleVerifiedPayment(
           status: "sanctioned_payer",
           retryable: false,
           message:
-            amlVerdict.reason ??
-            "Payment blocked: sender wallet is restricted under OFAC/AML sanctions compliance.",
+            amlMulti.screeningResult?.reason ??
+            "Payment blocked: sender or upstream funding source is restricted under OFAC/AML sanctions compliance.",
         },
       };
     }

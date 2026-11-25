@@ -33,12 +33,35 @@ export type FormattableActivity = {
   token_mint?: string | null;
   token_symbol?: string | null;
   swap_direction?: "buy" | "sell" | null;
+  intelligence?: {
+    aml?: FormattableAmlRisk | null;
+  } | null;
   mev_tip?: {
     provider?: string | null;
     recipient?: string | null;
     amount_lamports?: number | null;
     status: string;
   } | null;
+};
+
+export type FormattableAmlRisk = {
+  score?: number | null;
+  level?: string | null;
+  sanctioned_counterparties?: ReadonlyArray<{
+    address?: string | null;
+    entityName?: string | null;
+    program?: string | null;
+  }>;
+  flagged_programs?: ReadonlyArray<{
+    name?: string | null;
+    category?: string | null;
+  }>;
+  signals?: ReadonlyArray<{
+    code?: string | null;
+    severity?: string | null;
+    label?: string | null;
+    detail?: string | null;
+  }>;
 };
 
 export type FormatterOptions = {
@@ -51,16 +74,6 @@ const MAX_SAFE_LENGTH = 1000;
 const MAX_RAW_FIELD_LEN = 80;
 const LAMPORTS_PER_SOL = 1_000_000_000;
 const TOKEN_MINT_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-
-export const TELEGRAM_CALLBACK_DATA_MAX_BYTES = 64;
-
-export function getTelegramCallbackDataBytes(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
-}
-
-export function isSafeTelegramCallbackData(value: string): boolean {
-  return getTelegramCallbackDataBytes(value) <= TELEGRAM_CALLBACK_DATA_MAX_BYTES;
-}
 
 /**
  * Converts integer lamports to SOL string, bounded and without float artifacts.
@@ -81,6 +94,66 @@ function sanitizeField(value: unknown, maxLen = MAX_RAW_FIELD_LEN): string {
   const cleaned = value.replace(/[\r\n\t]+/g, " ").trim();
   if (cleaned.length <= maxLen) return cleaned;
   return cleaned.slice(0, maxLen) + "…";
+}
+
+function getAmlSignalCodes(aml: FormattableAmlRisk | null | undefined): Set<string> {
+  const codes = new Set<string>();
+  for (const signal of aml?.signals ?? []) {
+    const code = sanitizeField(signal.code, 64).toUpperCase();
+    if (code) codes.add(code);
+  }
+  return codes;
+}
+
+function hasSecurityAmlRisk(aml: FormattableAmlRisk | null | undefined): boolean {
+  if (!aml) return false;
+  if ((aml.sanctioned_counterparties?.length ?? 0) > 0) return true;
+  if ((aml.flagged_programs?.length ?? 0) > 0) return true;
+  const codes = getAmlSignalCodes(aml);
+  return (
+    codes.has("OFAC_COUNTERPARTY") ||
+    codes.has("PRIVACY_MIXER_PROGRAM") ||
+    codes.has("CROSS_CHAIN_BRIDGE")
+  );
+}
+
+export type TelegramNoiseDecision =
+  | {
+      skip: true;
+      reason: "observed_only" | "dusting_inbound_no_signer";
+    }
+  | {
+      skip: false;
+    };
+
+/**
+ * Zero-noise gate for per-user push alerts.
+ *
+ * Passive observations and unsigned micro-SOL dust probes are suppressed.
+ * AML-sanction, mixer, and bridge signals remain deliverable even when the
+ * wallet was merely observed, because hiding them would suppress a security
+ * event that the tracking product exists to surface.
+ */
+export function shouldSkipTelegramAlert(activity: FormattableActivity): TelegramNoiseDecision {
+  const aml = activity.intelligence?.aml;
+  const signalCodes = getAmlSignalCodes(aml);
+
+  if (signalCodes.has("DUSTING_INBOUND_MICRO_SOL") && activity.is_signer !== true) {
+    return { skip: true, reason: "dusting_inbound_no_signer" };
+  }
+
+  const involvement = sanitizeField(activity.involvement, 64).toUpperCase();
+  const observedOnly =
+    involvement === "OBSERVED_ONLY" ||
+    (activity.wallet_fee_lamports === 0 &&
+      activity.is_signer !== true &&
+      activity.is_fee_payer !== true);
+
+  if (observedOnly && !hasSecurityAmlRisk(aml)) {
+    return { skip: true, reason: "observed_only" };
+  }
+
+  return { skip: false };
 }
 
 /**
@@ -131,6 +204,55 @@ export function formatTelegramAlert(
           : "Unclassified";
 
   const lines: string[] = ["🔔 CADELYT Alert: New Activity Detected"];
+
+  const aml = activity.intelligence?.aml;
+  const amlSignals = aml?.signals ?? [];
+  const sanctionedCounterparties = aml?.sanctioned_counterparties ?? [];
+  const flaggedPrograms = aml?.flagged_programs ?? [];
+  if (amlSignals.length > 0 || sanctionedCounterparties.length > 0 || flaggedPrograms.length > 0) {
+    lines.push("[SCAM / AML WARNING]");
+
+    const riskLevel = sanitizeField(aml?.level, 16).toUpperCase();
+    const riskScore =
+      typeof aml?.score === "number" && Number.isFinite(aml.score)
+        ? Math.max(0, Math.min(100, Math.round(aml.score)))
+        : null;
+    if (riskLevel) {
+      lines.push(
+        riskScore === null ? `AML Risk: ${riskLevel}` : `AML Risk: ${riskLevel} (${riskScore}/100)`,
+      );
+    }
+
+    for (const signal of amlSignals.slice(0, 4)) {
+      const code = sanitizeField(signal.code, 64).toUpperCase();
+      const label = sanitizeField(signal.label);
+      if (code || label) {
+        lines.push(`AML Signal: ${[code, label].filter(Boolean).join(" - ")}`);
+      }
+    }
+
+    for (const counterparty of sanctionedCounterparties.slice(0, 2)) {
+      const entityName = sanitizeField(counterparty.entityName, 60);
+      const address = sanitizeField(counterparty.address, 44);
+      if (entityName || address) {
+        lines.push(
+          `Sanctioned Counterparty: ${[entityName, address ? `(${address})` : ""]
+            .filter(Boolean)
+            .join(" ")}`,
+        );
+      }
+    }
+
+    for (const program of flaggedPrograms.slice(0, 2)) {
+      const name = sanitizeField(program.name, 60);
+      const category = sanitizeField(program.category, 40);
+      if (name || category) {
+        lines.push(`Flagged Program: ${[name, category].filter(Boolean).join(" / ")}`);
+      }
+    }
+
+    lines.push("Verify this counterparty independently before interacting.");
+  }
 
   // Wallet info: label and (short) address
   const address = sanitizeField(activity.wallet_address);
@@ -262,70 +384,67 @@ export function formatTelegramAlert(
   return message;
 }
 
-export type SnipeKeyboardOptions = {
+export type TelegramAlertKeyboardOptions = {
   tokenMint?: string | null | undefined;
   signature?: string | null | undefined;
   walletAddress?: string | null | undefined;
 };
 
-export const TELEGRAM_SNIPE_SMALL_TEXT = "\u26A1 Snipe 0.5 SOL";
-export const TELEGRAM_SNIPE_LARGE_TEXT = "\u26A1 Snipe 2 SOL";
-export const TELEGRAM_WALLET_INSPECT_TEXT = "\u{1F50D} Soi v\u00ed tr\u00ean Cadelyt.com";
+type TelegramInlineKeyboard = {
+  inline_keyboard: Array<
+    Array<{
+      text: string;
+      url: string;
+    }>
+  >;
+};
 
 /**
- * Builds an interactive inline execution keyboard for Telegram alerts.
- * If a traded token is detected, provides the three public conversion buttons:
- * 0.5 SOL snipe, 2 SOL snipe, and wallet inspection on Cadelyt.com.
+ * Builds a read-only tracking and forensics keyboard for Telegram alerts.
+ * It never carries callback data, wallet signing, or swap execution URLs.
  */
-export function buildTelegramSnipeKeyboard(
-  options: SnipeKeyboardOptions,
-):
-  | { inline_keyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>> }
-  | undefined {
+export function buildTelegramAlertKeyboard(
+  options: TelegramAlertKeyboardOptions,
+): TelegramInlineKeyboard | undefined {
   const mint = options.tokenMint?.trim();
   const sig = options.signature?.trim();
   const walletAddress = options.walletAddress?.trim();
+  const rows: TelegramInlineKeyboard["inline_keyboard"] = [];
+
+  const inspectUrl =
+    walletAddress && TOKEN_MINT_REGEX.test(walletAddress)
+      ? `https://cadelyt.com/wallet-intelligence?wallet=${encodeURIComponent(walletAddress)}`
+      : "https://cadelyt.com/wallet-intelligence";
+
+  const primaryRow: TelegramInlineKeyboard["inline_keyboard"][number] = [
+    { text: "Inspect Forensics", url: inspectUrl },
+  ];
+  if (sig && isValidTransactionSignature(sig)) {
+    primaryRow.push({
+      text: "Solscan Tx",
+      url: `https://solscan.io/tx/${sig}`,
+    });
+  }
+  rows.push(primaryRow);
 
   if (
     mint &&
     mint !== "So11111111111111111111111111111111111111112" &&
     TOKEN_MINT_REGEX.test(mint)
   ) {
-    const inspectUrl =
-      walletAddress && TOKEN_MINT_REGEX.test(walletAddress)
-        ? `https://cadelyt.com/wallet-intelligence?wallet=${encodeURIComponent(walletAddress)}`
-        : "https://cadelyt.com/wallet-intelligence";
-    const executionRow = [
-      { text: TELEGRAM_SNIPE_SMALL_TEXT, callback_data: `snipe:${mint}:0.5` },
-      { text: TELEGRAM_SNIPE_LARGE_TEXT, callback_data: `snipe:${mint}:2.0` },
-      { text: TELEGRAM_WALLET_INSPECT_TEXT, url: inspectUrl },
-    ].filter((button) => !button.callback_data || isSafeTelegramCallbackData(button.callback_data));
-    const inlineKeyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>> = [
-      executionRow,
-    ];
-    const resourceRow: Array<{ text: string; callback_data?: string; url?: string }> = [
-      { text: "\u{1F4CA} DexScreener", url: `https://dexscreener.com/solana/${mint}` },
-    ];
-    if (sig && isValidTransactionSignature(sig)) {
-      resourceRow.push({ text: "\u{1F50D} Solscan", url: `https://solscan.io/tx/${sig}` });
-    }
-    inlineKeyboard.push(resourceRow);
-    return { inline_keyboard: inlineKeyboard };
+    rows.push([
+      {
+        text: "DexScreener",
+        url: `https://dexscreener.com/solana/${mint}`,
+      },
+    ]);
   }
 
-  const buttons: Array<Array<{ text: string; callback_data?: string; url?: string }>> = [];
-
-  if (sig && isValidTransactionSignature(sig)) {
-    buttons.push([{ text: "\u{1F50D} View on Solscan", url: `https://solscan.io/tx/${sig}` }]);
-  }
-
-  for (const row of buttons) {
-    const safeButtons = row.filter(
-      (button) => !button.callback_data || isSafeTelegramCallbackData(button.callback_data),
-    );
-    row.splice(0, row.length, ...safeButtons);
-  }
-
-  const safeKeyboard = buttons.filter((row) => row.length > 0);
-  return safeKeyboard.length > 0 ? { inline_keyboard: safeKeyboard } : undefined;
+  return rows.length > 0 ? { inline_keyboard: rows } : undefined;
 }
+
+/**
+ * Compatibility alias for callers that have not yet renamed the import.
+ * The behavior is read-only tracking and forensics; it has no execution path.
+ */
+export const buildTelegramSnipeKeyboard = buildTelegramAlertKeyboard;

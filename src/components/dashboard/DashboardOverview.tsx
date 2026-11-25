@@ -1,20 +1,38 @@
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useQueries } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import {
   Activity,
+  AlertTriangle,
+  ArrowLeftRight,
   ArrowRight,
-  ArrowUpRight,
-  Cpu,
-  CreditCard,
-  PauseCircle,
+  CheckCircle2,
   Plus,
-  Share2,
-  Zap,
+  Radar,
+  ScanSearch,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { listWalletActivity, type ActivityRow } from "@/lib/activity.functions";
+import { checkLocalOfacSanction } from "@/lib/aml-sanctions";
 import { shortAddress } from "@/lib/solana";
 import { WhaleRadar } from "@/components/site/WhaleRadar";
+import { cn } from "@/lib/utils";
 import type { DashboardTab } from "./DashboardSidebar";
-import type { TrackedWalletItem } from "./TrackedWalletsList";
+import {
+  resolveWalletGroup,
+  WALLET_GROUP_OPTIONS,
+  type TrackedWalletItem,
+} from "./TrackedWalletsList";
+import {
+  readSignalFilters,
+  SIGNAL_FILTERS_EVENT,
+  type SignalFilterSettings,
+} from "./DashboardSettingsView";
 
 interface DashboardOverviewProps {
   wallets: TrackedWalletItem[];
@@ -23,6 +41,9 @@ interface DashboardOverviewProps {
   onNavigateTab: (tab: DashboardTab) => void;
   onSelectWallet: (id: string) => void;
 }
+
+const STAT_WALLET_CAP = 5;
+const CLEAN_INVOLVEMENTS = new Set(["SIGNER_FEE_PAYER", "SIGNER_NON_PAYER", "WRITABLE_TARGET"]);
 
 export function DashboardOverview({
   wallets,
@@ -34,6 +55,105 @@ export function DashboardOverview({
   const effectiveLimit = isPro ? 25 : walletLimit;
   const activeCount = wallets.filter((w) => !w.is_paused).length;
 
+  const [filters, setFilters] = useState<SignalFilterSettings>(() => readSignalFilters());
+
+  useEffect(() => {
+    const sync = () => setFilters(readSignalFilters());
+    window.addEventListener(SIGNAL_FILTERS_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(SIGNAL_FILTERS_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+
+  const list = useServerFn(listWalletActivity);
+  // Aggregate activity that has already been synced at least once. Reading a
+  // never-synced wallet would auto-trigger an RPC backfill for every target on
+  // dashboard open, so those wait for the Live Activity tab.
+  const statWallets = useMemo(
+    () => wallets.filter((wallet) => Boolean(wallet.last_synced_at)).slice(0, STAT_WALLET_CAP),
+    [wallets],
+  );
+  const hasStatTargets = statWallets.length > 0;
+
+  const activityQueries = useQueries({
+    queries: statWallets.map((wallet) => ({
+      queryKey: ["activity", wallet.id, wallet.address] as const,
+      queryFn: async () => {
+        const res = await list({ data: { walletId: wallet.id, address: wallet.address } });
+        if (!res.ok) throw new Error(res.error);
+        return res;
+      },
+      retry: false,
+      staleTime: 30_000,
+    })),
+  });
+
+  const rows: ActivityRow[] = useMemo(
+    () =>
+      activityQueries.flatMap((query) =>
+        query.data?.ok ? query.data.rows : ([] as ActivityRow[]),
+      ),
+    [activityQueries],
+  );
+
+  const isLoadingStats = activityQueries.some((query) => query.isLoading);
+  const hasLoadedStats = activityQueries.some((query) => query.data?.ok);
+
+  const sanctionedWallets = useMemo(
+    () => wallets.filter((wallet) => checkLocalOfacSanction(wallet.address).sanctioned),
+    [wallets],
+  );
+
+  const stats = useMemo(() => {
+    const noiseRows = rows.filter((row) => row.involvement === "OBSERVED_ONLY");
+    const cleanRows = rows.filter(
+      (row) => row.involvement !== undefined && CLEAN_INVOLVEMENTS.has(row.involvement),
+    );
+
+    const visibleRows = filters.hideObservedOnly
+      ? rows.filter((row) => row.involvement !== "OBSERVED_ONLY")
+      : rows;
+
+    const swaps = visibleRows.filter((row) => row.classification === "swap").length;
+    const transfers = visibleRows.filter((row) => row.classification === "transfer").length;
+
+    const dustSignals = rows.reduce((count, row) => {
+      const signals = row.aml?.signals ?? [];
+      return count + signals.filter((signal) => signal.code === "DUSTING_INBOUND_MICRO_SOL").length;
+    }, 0);
+
+    const amlFlaggedRows = visibleRows.filter((row) => {
+      const aml = row.aml;
+      if (!aml) return false;
+      const signals = aml.signals ?? [];
+      const onlyDust =
+        signals.length > 0 &&
+        signals.every((signal) => signal.code === "DUSTING_INBOUND_MICRO_SOL");
+      if (filters.hideMicroDust && onlyDust) return false;
+      return aml.score >= 15 || signals.length > 0 || aml.sanctioned_counterparties.length > 0;
+    });
+
+    const signalDenominator = cleanRows.length + noiseRows.length;
+    const cleanRate =
+      signalDenominator > 0 ? Math.round((cleanRows.length / signalDenominator) * 100) : null;
+
+    return {
+      total: rows.length,
+      cleanRows: cleanRows.length,
+      noiseRows: noiseRows.length,
+      cleanRate,
+      swaps,
+      transfers,
+      amlFlaggedRows: amlFlaggedRows.length,
+      dustSignals,
+    };
+  }, [rows, filters.hideObservedOnly, filters.hideMicroDust]);
+
+  const riskAlertCount = stats.amlFlaggedRows + sanctionedWallets.length;
+  const statsReady = hasLoadedStats && !isLoadingStats;
+
   return (
     <div className="space-y-8 max-w-4xl">
       {/* Calm Editorial Hero */}
@@ -43,12 +163,13 @@ export function DashboardOverview({
             CADELYT TERMINAL // SURVEILLANCE
           </span>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white mt-2 font-display">
-            <span>On-Chain</span>{" "}
+            <span>Wallet Tracking</span>{" "}
             <span className="editorial-serif italic font-light text-zinc-200">Intelligence</span>{" "}
-            <span>&amp; Telemetry.</span>
+            <span>&amp; Compliance.</span>
           </h1>
           <p className="text-zinc-200 text-xs sm:text-sm mt-2 max-w-lg font-normal leading-relaxed">
-            Real-time Solana ledger inspection, sub-340ms Telegram alert pipeline, and automated MEV noise quarantine.
+            Live Solana ledger inspection, 1-hop scammer / AML screening, and zero-noise Telegram
+            telemetry for every tracked target.
           </p>
         </div>
 
@@ -73,65 +194,149 @@ export function DashboardOverview({
 
       <WhaleRadar variant="dashboard" isPro={isPro} />
 
-      {/* Frosted Key Metrics Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 py-2 border-b border-white/[0.08] pb-8">
+      {/* Real Wallet-Tracking Metrics */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-xl p-5 shadow-[0_8px_30px_rgba(0,0,0,0.5)] hover:border-white/[0.18] transition-all">
-          <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
-            Monitored Targets
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
+              Clean Signals
+            </div>
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
           </div>
           <div className="text-2xl font-bold font-sans mt-2 tabular text-white">
-            {wallets.length} <span className="text-xs text-zinc-400 font-light">/ {effectiveLimit}</span>
+            {stats.cleanRate === null ? "—" : `${stats.cleanRate}%`}
           </div>
-          <div className="text-[11px] text-zinc-400 font-sans mt-1">
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+            <div
+              className="h-full rounded-full bg-emerald-400/80 transition-all duration-500"
+              style={{ width: `${stats.cleanRate ?? 0}%` }}
+            />
+          </div>
+          <div className="text-[11px] text-zinc-400 font-sans mt-2">
+            {isLoadingStats && !hasLoadedStats
+              ? "Loading stored activity…"
+              : !hasStatTargets
+                ? "No synced targets yet"
+                : `${stats.cleanRows} clean · ${stats.noiseRows} filtered noise`}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-xl p-5 shadow-[0_8px_30px_rgba(0,0,0,0.5)] hover:border-white/[0.18] transition-all">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
+              Swap / Transfer
+            </div>
+            <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-400" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2 font-sans tabular">
+            <span className="text-2xl font-bold text-white">{stats.swaps}</span>
+            <span className="text-xs text-zinc-500">swap</span>
+            <span className="text-zinc-600">/</span>
+            <span className="text-2xl font-bold text-white">{stats.transfers}</span>
+            <span className="text-xs text-zinc-500">transfer</span>
+          </div>
+          <div className="text-[11px] text-zinc-400 font-sans mt-2">
+            {filters.hideObservedOnly
+              ? "Observed-only MEV noise excluded"
+              : "All loaded activity included"}
+          </div>
+        </div>
+
+        <div
+          className={cn(
+            "rounded-2xl border backdrop-blur-xl p-5 shadow-[0_8px_30px_rgba(0,0,0,0.5)] transition-all",
+            riskAlertCount > 0
+              ? "border-rose-400/25 bg-rose-950/20 hover:border-rose-400/40"
+              : "border-white/[0.08] bg-black/60 hover:border-white/[0.18]",
+          )}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
+              AML / Dust Alerts
+            </div>
+            {riskAlertCount > 0 ? (
+              <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+            )}
+          </div>
+          <div className="text-2xl font-bold font-sans mt-2 tabular text-white">
+            {riskAlertCount}
+          </div>
+          <div className="text-[11px] text-zinc-400 font-sans mt-2">
+            {sanctionedWallets.length} OFAC target
+            {sanctionedWallets.length === 1 ? "" : "s"} · {stats.dustSignals} dusting ·{" "}
+            {stats.amlFlaggedRows} AML row{stats.amlFlaggedRows === 1 ? "" : "s"}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-xl p-5 shadow-[0_8px_30px_rgba(0,0,0,0.5)] hover:border-white/[0.18] transition-all">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
+              Watchlist
+            </div>
+            <Wallet className="h-3.5 w-3.5 text-zinc-300" />
+          </div>
+          <div className="text-2xl font-bold font-sans mt-2 tabular text-white">
+            {wallets.length}{" "}
+            <span className="text-xs text-zinc-400 font-light">/ {effectiveLimit}</span>
+          </div>
+          <div className="text-[11px] text-zinc-400 font-sans mt-2">
             {activeCount} active · {wallets.length - activeCount} paused
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-xl p-5 shadow-[0_8px_30px_rgba(0,0,0,0.5)] hover:border-white/[0.18] transition-all">
-          <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
-            Telemetry Feed
-          </div>
-          <div className="text-2xl font-bold font-sans mt-2 flex items-center gap-2 text-white">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
-            <span>Active</span>
-          </div>
-          <div className="text-[11px] text-zinc-400 font-sans mt-1">
-            WebSocket logsSubscribe
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-xl p-5 shadow-[0_8px_30px_rgba(0,0,0,0.5)] hover:border-white/[0.18] transition-all">
-          <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
-            Dispatch Latency
-          </div>
-          <div className="text-2xl font-bold font-sans mt-2 tabular text-white">
-            &lt; 340<span className="text-xs text-zinc-400 font-sans">ms</span>
-          </div>
-          <div className="text-[11px] text-zinc-400 font-sans mt-1">
-            Zero mempool front-run
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-xl p-5 shadow-[0_8px_30px_rgba(0,0,0,0.5)] hover:border-white/[0.18] transition-all">
-          <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
-            License Tier
-          </div>
-          <div className="text-2xl font-bold font-sans mt-2 text-white">
-            {isPro ? "Pro Pilot" : "Free"}
-          </div>
-          <div className="text-[11px] text-zinc-400 font-sans mt-1">
-            {isPro ? "Full quota unlocked" : "Standard capacity"}
           </div>
         </div>
       </div>
 
-      {/* Clean Monitored Wallets Section */}
+      {/* Quick Actions */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigateTab("intelligence")}
+          className="group flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-black/60 px-5 py-4 text-left backdrop-blur-xl transition-all hover:border-white/[0.22] hover:bg-white/[0.04] cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.12] bg-white/[0.04]">
+              <ScanSearch className="h-4 w-4 text-white" />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-white font-sans">
+                Scammer &amp; AML Scanner
+              </div>
+              <div className="text-[11px] text-zinc-400 font-sans mt-0.5">
+                Screen any address · 1-hop funder tracing
+              </div>
+            </div>
+          </div>
+          <ArrowRight className="h-4 w-4 text-zinc-500 group-hover:text-white group-hover:translate-x-0.5 transition-all" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab("settings")}
+          className="group flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-black/60 px-5 py-4 text-left backdrop-blur-xl transition-all hover:border-white/[0.22] hover:bg-white/[0.04] cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.12] bg-white/[0.04]">
+              <SlidersHorizontal className="h-4 w-4 text-white" />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-white font-sans">
+                Noise &amp; Compliance Filters
+              </div>
+              <div className="text-[11px] text-zinc-400 font-sans mt-0.5">
+                Observed-only MEV · micro-SOL dust · OFAC alerts
+              </div>
+            </div>
+          </div>
+          <ArrowRight className="h-4 w-4 text-zinc-500 group-hover:text-white group-hover:translate-x-0.5 transition-all" />
+        </button>
+      </div>
+
+      {/* Watchlist Targets */}
       <div className="space-y-4">
         <div className="flex items-center justify-between pb-2">
           <div>
-            <h2 className="text-base font-bold font-sans text-white">
-              Watchlist Targets
-            </h2>
+            <h2 className="text-base font-bold font-sans text-white">Watchlist Targets</h2>
             <p className="text-xs text-zinc-300 mt-0.5 drop-shadow-sm">
               Wallets currently streaming transactions into your telemetry feed.
             </p>
@@ -157,33 +362,84 @@ export function DashboardOverview({
           </div>
         ) : (
           <div className="border border-white/[0.08] rounded-2xl bg-black/60 backdrop-blur-xl divide-y divide-white/[0.06] shadow-[0_10px_35px_rgba(0,0,0,0.5)] overflow-hidden">
-            {wallets.slice(0, 5).map((w) => (
-              <div
-                key={w.id}
-                onClick={() => onSelectWallet(w.id)}
-                className="p-4 flex items-center justify-between hover:bg-white/[0.04] transition-colors cursor-pointer group"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-white flex items-center gap-2">
-                    <span className="drop-shadow-sm group-hover:text-zinc-100">{w.label || "Target Wallet"}</span>
-                    {w.is_paused && (
-                      <span className="text-[9px] font-sans uppercase tracking-wider text-zinc-300 border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 rounded-full backdrop-blur-md">
-                        Paused
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[11px] font-mono text-zinc-400 mt-1">
-                    {shortAddress(w.address, 6)}
-                  </div>
-                </div>
+            {wallets.slice(0, 5).map((wallet) => {
+              const sanction = checkLocalOfacSanction(wallet.address);
+              const group = resolveWalletGroup(wallet.tags);
+              const groupMeta = group
+                ? WALLET_GROUP_OPTIONS.find((option) => option.key === group)
+                : null;
 
-                <div className="flex items-center gap-2 text-xs font-sans text-zinc-400 group-hover:text-white transition-colors">
-                  <span>Open Stream</span>
-                  <ArrowRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
+              return (
+                <div
+                  key={wallet.id}
+                  onClick={() => onSelectWallet(wallet.id)}
+                  className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-white/[0.04] transition-colors cursor-pointer group"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-white flex flex-wrap items-center gap-2">
+                      <span className="drop-shadow-sm group-hover:text-zinc-100">
+                        {wallet.label || "Target Wallet"}
+                      </span>
+                      {sanction.sanctioned && (
+                        <Badge className="rounded-full bg-red-500/15 text-red-300 border border-red-500/35 text-[9px] font-sans uppercase py-0 px-2 h-4">
+                          OFAC Sanctioned
+                        </Badge>
+                      )}
+                      {groupMeta && (
+                        <span className="text-[9px] font-sans uppercase tracking-wider text-zinc-300 border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 rounded-full">
+                          {groupMeta.label}
+                        </span>
+                      )}
+                      {wallet.is_paused && (
+                        <span className="text-[9px] font-sans uppercase tracking-wider text-zinc-300 border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 rounded-full backdrop-blur-md">
+                          Paused
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] font-mono text-zinc-400 mt-1">
+                      {shortAddress(wallet.address, 6)}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onSelectWallet(wallet.id);
+                        onNavigateTab("intelligence");
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-[10px] font-sans text-zinc-200 hover:bg-white/[0.10] hover:border-white/[0.22] hover:text-white transition-all cursor-pointer"
+                      title="Open Scammer & AML scanner for this wallet"
+                    >
+                      <Radar className="h-3 w-3" />
+                      Security Scan
+                    </button>
+                    <span className="flex items-center gap-2 text-xs font-sans text-zinc-400 group-hover:text-white transition-colors">
+                      <span>Open Stream</span>
+                      <ArrowRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
+        )}
+
+        {statsReady && stats.total > 0 && (
+          <p className="flex items-center gap-2 text-[11px] font-sans text-zinc-500 px-1">
+            <Activity className="h-3 w-3" />
+            Aggregated from {Math.min(statWallets.length, wallets.length)} watched wallet
+            {statWallets.length === 1 ? "" : "s"} · {stats.total} stored transaction
+            {stats.total === 1 ? "" : "s"}.
+          </p>
+        )}
+
+        {!isLoadingStats && !hasLoadedStats && wallets.length > 0 && (
+          <p className="flex items-center gap-2 text-[11px] font-sans text-amber-300/80 px-1">
+            <AlertTriangle className="h-3 w-3" />
+            Stored activity is not available yet. Open Live Activity to run the first sync.
+          </p>
         )}
       </div>
     </div>

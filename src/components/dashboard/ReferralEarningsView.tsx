@@ -1,28 +1,64 @@
 import React, { useState } from "react";
-import { Copy, Check, Share2, Sparkles, Zap, ShieldCheck, TrendingUp, Users, ArrowUpRight } from "lucide-react";
+import {
+  Copy,
+  Check,
+  Filter,
+  ScanSearch,
+  Send,
+  Share2,
+  ShieldCheck,
+  Signal,
+  Users,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CADELYT_TREASURY_WALLET, REFERRER_FEE_SHARE_PERCENT } from "@/lib/jupiter-swap.server";
 
 interface ReferralEarningsViewProps {
   userWalletAddress?: string | null | undefined;
   userId?: string | null | undefined;
 }
 
-export function ReferralEarningsView({
-  userWalletAddress,
-  userId,
-}: ReferralEarningsViewProps) {
+const PRO_TRACKER_BENEFITS = [
+  {
+    icon: Signal,
+    title: "Dedicated QuickNode Pro Stream",
+    description:
+      "An isolated high-throughput RPC and WSS logsSubscribe lane for every tracked wallet, with no shared free-tier queueing.",
+    tag: "Infrastructure",
+  },
+  {
+    icon: ScanSearch,
+    title: "1-Hop Scammer / AML Scanner",
+    description:
+      "OFAC SDN seed, live US Treasury feed, Scorechain Layer 2, and upstream funder / co-signer tracing on any Solana address.",
+    tag: "Compliance",
+  },
+  {
+    icon: Filter,
+    title: "Zero-Noise Filters",
+    description:
+      "Observed-only MEV routing and micro-SOL dusting are removed before alerts are dispatched, keeping telemetry signal-first.",
+    tag: "Signal Quality",
+  },
+  {
+    icon: Send,
+    title: "Priority Telegram Telemetry",
+    description:
+      "Wallet-tracking alerts are queued ahead of standard traffic with the same sub-340ms delivery pipeline.",
+    tag: "Delivery",
+  },
+] as const;
+
+export function ReferralEarningsView({ userWalletAddress, userId }: ReferralEarningsViewProps) {
   const [copiedTg, setCopiedTg] = useState(false);
   const [copiedWeb, setCopiedWeb] = useState(false);
-  const [simulatedVolume, setSimulatedVolume] = useState<number>(500);
 
   // Fallback identifier for link generation
   const refCode = userWalletAddress || userId || "trader";
   const tgBotLink = `https://t.me/cadelyt_bot?start=ref_${refCode}`;
-  const webLink = typeof window !== "undefined" 
-    ? `${window.location.origin}/dashboard?ref=${refCode}`
-    : `https://cadelyt.com/dashboard?ref=${refCode}`;
+  const webLink =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/dashboard?ref=${refCode}`
+      : `https://cadelyt.com/dashboard?ref=${refCode}`;
 
   const copyTg = () => {
     navigator.clipboard.writeText(tgBotLink);
@@ -36,29 +72,25 @@ export function ReferralEarningsView({
     setTimeout(() => setCopiedWeb(false), 2000);
   };
 
-  // Calculator computations: 1% total fee, 35% referrer share
-  const solPriceUsd = 220; // Estimated current benchmark
-  const botFeeSol = simulatedVolume * 0.01;
-  const referrerRewardSol = botFeeSol * (REFERRER_FEE_SHARE_PERCENT / 100);
-  const referrerRewardUsd = referrerRewardSol * solPriceUsd;
-
   return (
     <div className="space-y-10 max-w-5xl">
-      {/* Editorial Minimalist Header */}
+      {/* Editorial Header */}
       <div className="border-b border-white/[0.08] pb-8">
         <div className="flex items-center gap-2 mb-3">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
           <span className="text-[10px] font-sans uppercase tracking-[0.2em] font-bold text-emerald-400">
-            REVENUE SHARING // 35% LIFETIME
+            TRACKER NETWORK // PRO ACCESS
           </span>
         </div>
         <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white font-display">
           <span>Referral &amp;</span>{" "}
-          <span className="editorial-serif italic font-light text-zinc-200">Revenue</span>{" "}
-          <span>Distribution.</span>
+          <span className="editorial-serif italic font-light text-zinc-200">Pro Tracker</span>{" "}
+          <span>Access.</span>
         </h1>
         <p className="text-zinc-200 text-sm mt-3 max-w-2xl leading-relaxed font-normal">
-          Distribute your unique surveillance link to fellow capital allocators and trading communities. Receive 35% of all 1% platform swap fees settled instantly on-chain in SOL.
+          Share your surveillance link with fellow capital allocators and wallet-tracking
+          communities. This program is built around tracking intelligence — not trade execution or
+          swap-fee rebates.
         </p>
       </div>
 
@@ -72,16 +104,17 @@ export function ReferralEarningsView({
               Telegram Bot Direct Link
             </span>
             <span className="text-[10px] font-mono text-zinc-400 border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 rounded-full uppercase tracking-wider">
-              1-Click Snipe
+              Priority Alerts
             </span>
           </div>
           <p className="text-zinc-400 text-xs">
-            Opens CADELYT Bot in Telegram with pre-configured 1-click execution.
+            Opens the CADELYT Bot in Telegram with wallet-tracking alerts ready to configure.
           </p>
           <div className="flex items-center gap-2 pt-1">
             <input
               readOnly
               value={tgBotLink}
+              aria-label="Telegram referral link"
               className="flex-1 bg-white/[0.03] border border-white/[0.12] rounded-xl px-3 py-2 text-xs font-mono text-zinc-200 focus:outline-none backdrop-blur-md"
             />
             <Button
@@ -106,12 +139,14 @@ export function ReferralEarningsView({
             </span>
           </div>
           <p className="text-zinc-400 text-xs">
-            Directs referees to CADELYT web platform for real-time wallet tracking.
+            Directs referees to the CADELYT web terminal for real-time wallet tracking and AML
+            screening.
           </p>
           <div className="flex items-center gap-2 pt-1">
             <input
               readOnly
               value={webLink}
+              aria-label="Web referral link"
               className="flex-1 bg-white/[0.03] border border-white/[0.12] rounded-xl px-3 py-2 text-xs font-mono text-zinc-200 focus:outline-none backdrop-blur-md"
             />
             <Button
@@ -125,91 +160,52 @@ export function ReferralEarningsView({
         </div>
       </div>
 
-      {/* Interactive Yield Calculator */}
-      <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-2xl p-6 sm:p-8 space-y-8 shadow-[0_10px_35px_rgba(0,0,0,0.5)]">
+      {/* Pro Tracker Benefits */}
+      <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-2xl p-6 sm:p-8 space-y-6 shadow-[0_10px_35px_rgba(0,0,0,0.5)]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/[0.08] pb-5">
           <div>
             <h2 className="text-base font-bold text-white tracking-tight flex items-center gap-2 font-display">
-              <TrendingUp className="h-4 w-4 text-emerald-400" />
-              Volume &amp; Royalty Simulator
+              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+              What Referred Trackers Unlock
             </h2>
             <p className="text-zinc-300 text-xs mt-1">
-              Estimate monthly passive attribution based on simulated referee trading volume.
+              The Pro tracking stack is built for surveillance quality, compliance coverage, and
+              alert latency.
             </p>
           </div>
           <span className="text-[11px] font-mono text-zinc-300 border border-white/[0.12] bg-white/[0.04] rounded-full px-3 py-1 self-start sm:self-auto backdrop-blur-md">
-            1% Swap Fee · 35% Allocation
+            PRO // WALLET TRACKING
           </span>
         </div>
 
-        {/* Range Slider */}
-        <div className="space-y-4">
-          <div className="flex justify-between items-baseline">
-            <span className="text-xs text-zinc-300 font-medium">Monthly Referee Trade Volume</span>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-2xl font-bold text-white font-sans tabular">
-                {simulatedVolume.toLocaleString()}
-              </span>
-              <span className="text-xs text-zinc-400 font-mono">SOL</span>
-            </div>
-          </div>
-
-          <input
-            type="range"
-            min="0"
-            max="5000"
-            step="50"
-            value={simulatedVolume}
-            onChange={(e) => setSimulatedVolume(Number(e.target.value))}
-            className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-white"
-          />
-
-          <div className="flex justify-between text-[11px] font-mono text-zinc-400">
-            <span>0 SOL</span>
-            <span>1,250 SOL</span>
-            <span>2,500 SOL</span>
-            <span>3,750 SOL</span>
-            <span>5,000 SOL</span>
-          </div>
-        </div>
-
-        {/* Output Metrics */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-          <div className="p-5 rounded-2xl border border-white/[0.08] bg-black/50 backdrop-blur-xl">
-            <div className="text-zinc-400 text-[11px] font-sans uppercase tracking-wider mb-2 font-medium">
-              Total 1% Platform Fees
-            </div>
-            <div className="text-xl font-normal text-zinc-200 font-sans tabular">
-              {botFeeSol.toFixed(2)} SOL
-            </div>
-            <div className="text-zinc-400 text-xs font-mono mt-1">
-              ≈ ${(botFeeSol * solPriceUsd).toLocaleString()} USD
-            </div>
-          </div>
-
-          <div className="p-5 rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.06] backdrop-blur-xl shadow-[0_4px_20px_rgba(16,185,129,0.1)]">
-            <div className="text-emerald-300 text-[11px] font-sans uppercase tracking-wider mb-2 font-medium">
-              Your 35% Allocation
-            </div>
-            <div className="text-2xl font-bold text-white font-sans tabular">
-              +{referrerRewardSol.toFixed(2)} SOL
-            </div>
-            <div className="text-emerald-200/90 text-xs font-mono mt-1">
-              ≈ +${Math.round(referrerRewardUsd).toLocaleString()} USD / month
-            </div>
-          </div>
-
-          <div className="p-5 rounded-2xl border border-white/[0.08] bg-black/50 backdrop-blur-xl">
-            <div className="text-zinc-400 text-[11px] font-sans uppercase tracking-wider mb-2 font-medium">
-              Treasury / Buyback
-            </div>
-            <div className="text-xl font-normal text-zinc-300 font-sans tabular">
-              {(botFeeSol - referrerRewardSol).toFixed(2)} SOL
-            </div>
-            <div className="text-zinc-400 text-xs font-sans mt-1">
-              Infrastructure &amp; Node Operations
-            </div>
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {PRO_TRACKER_BENEFITS.map((benefit) => {
+            const Icon = benefit.icon;
+            return (
+              <div
+                key={benefit.title}
+                className="rounded-2xl border border-white/[0.08] bg-black/50 p-5 space-y-3 shadow-[0_4px_20px_rgba(0,0,0,0.4)] hover:border-white/[0.18] transition-all"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.12] bg-white/[0.04]">
+                      <Icon className="h-4 w-4 text-white" />
+                    </div>
+                    <span className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-400">
+                      {benefit.tag}
+                    </span>
+                  </div>
+                  <span className="text-[9px] font-sans uppercase tracking-widest text-white border border-white/[0.15] bg-white/[0.08] px-2 py-0.5 rounded-md font-semibold">
+                    PRO
+                  </span>
+                </div>
+                <h3 className="text-sm font-semibold text-white font-sans">{benefit.title}</h3>
+                <p className="text-zinc-300 text-xs leading-relaxed font-normal">
+                  {benefit.description}
+                </p>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -217,21 +213,27 @@ export function ReferralEarningsView({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
         <div className="p-5 rounded-2xl border border-white/[0.08] bg-black/50 backdrop-blur-xl space-y-2 shadow-[0_4px_20px_rgba(0,0,0,0.4)]">
           <div className="text-[10px] uppercase tracking-widest text-emerald-400 font-mono font-medium">
-            01 // INSTANT ROYALTY
+            01 // SHARE SIGNAL
           </div>
-          <h3 className="text-white font-medium text-sm font-sans drop-shadow-sm">Native SOL Settlement</h3>
+          <h3 className="text-white font-medium text-sm font-sans drop-shadow-sm">
+            Wallet-Tracking Referral
+          </h3>
           <p className="text-zinc-300 text-xs leading-relaxed font-normal">
-            Every Jupiter swap completed through a CADELYT alert immediately attributes 35% of the 1% fee directly to your balance.
+            Send your link to allocators, researchers, and teams who need source-of-funds and
+            counterparty intelligence on Solana wallets.
           </p>
         </div>
 
         <div className="p-5 rounded-2xl border border-white/[0.08] bg-black/50 backdrop-blur-xl space-y-2 shadow-[0_4px_20px_rgba(0,0,0,0.4)]">
           <div className="text-[10px] uppercase tracking-widest text-cyan-400 font-mono font-medium">
-            02 // MEV ISOLATION
+            02 // PRO TRACKER
           </div>
-          <h3 className="text-white font-medium text-sm font-sans drop-shadow-sm">Jito Anti-Sandwich Protection</h3>
+          <h3 className="text-white font-medium text-sm font-sans drop-shadow-sm">
+            Surveillance Stack
+          </h3>
           <p className="text-zinc-300 text-xs leading-relaxed font-normal">
-            Trades are bundled with MEV protection and prioritized tips, preventing front-run losses for your referees.
+            Referred trackers get access to the dedicated Pro stream, AML scanner, zero-noise
+            filters, and priority Telegram delivery when they activate Pro.
           </p>
         </div>
 
@@ -239,12 +241,20 @@ export function ReferralEarningsView({
           <div className="text-[10px] uppercase tracking-widest text-purple-400 font-mono font-medium">
             03 // REPUTATION
           </div>
-          <h3 className="text-white font-medium text-sm font-sans drop-shadow-sm">On-Chain Multiplier</h3>
+          <h3 className="text-white font-medium text-sm font-sans drop-shadow-sm">
+            Priority Node Quota
+          </h3>
           <p className="text-zinc-300 text-xs leading-relaxed font-normal">
-            All verified referee volume attributes to your surveillance standing and priority node quota.
+            Every active referral strengthens your surveillance standing and priority access to
+            dedicated node capacity and Telegram telemetry.
           </p>
         </div>
       </div>
+
+      <p className="text-[11px] text-zinc-500 leading-relaxed max-w-3xl">
+        CADELYT is a monitoring and compliance terminal. Referral links never enable trade execution
+        or swap-fee revenue sharing.
+      </p>
     </div>
   );
 }

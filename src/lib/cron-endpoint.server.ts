@@ -14,6 +14,21 @@ import {
   DEFAULT_CRON_WALLET_BATCH_LIMIT,
   MAX_CRON_WALLET_BATCH_LIMIT,
 } from "./cron-worker.server";
+import {
+  MAX_ALERT_ATTEMPTS,
+  type AlertActivityItem,
+  type AlertDeliveryRecord,
+  type TelegramOutboxDb,
+} from "./telegram-outbox.server";
+import {
+  classifyTrackingNoiseLevel,
+  DEFAULT_TRACKING_ALERT_PREFERENCES,
+  shouldDeliverTrackingActivity,
+  type ScamActivityLike,
+  type TrackingAlertPreferences,
+  type TrackingNoiseLevel,
+} from "./scam-detector";
+import { executeLoadTelegramAlertPreferences } from "./telegram-settings.functions";
 
 /**
  * Target scheduling cadence for the wallet sync run, in minutes.
@@ -70,6 +85,193 @@ export const CRON_SYNC_HEARTBEAT_INTERVAL_MS = 30_000;
  * Value is arbitrary but must stay stable across deployments.
  */
 export const CRON_SYNC_ADVISORY_LOCK_KEY = 847291039;
+
+export type CronNoiseFilterStats = {
+  delivered: number;
+  suppressed: number;
+  byLevel: Record<TrackingNoiseLevel, number>;
+};
+
+function emptyNoiseCounts(): Record<TrackingNoiseLevel, number> {
+  return {
+    HIGH_SIGNAL: 0,
+    BRIDGE_OR_PRIVACY: 0,
+    NOISE_OBSERVED: 0,
+    NOISE_DUST: 0,
+    THREAT_SCAMMER: 0,
+  };
+}
+
+/**
+ * Pure cron pre-filter. Security threats and bridge/privacy context are always
+ * surfaced before the generic observed/dust suppression rules.
+ */
+export function applyCronAlertNoisePrefilter<T extends ScamActivityLike>(
+  activities: readonly T[],
+  preferences: TrackingAlertPreferences = DEFAULT_TRACKING_ALERT_PREFERENCES,
+  context: {
+    trackedAddress?: string | null;
+    knownMints?: readonly string[];
+  } = {},
+): {
+  deliver: T[];
+  suppressed: Array<{ activity: T; level: TrackingNoiseLevel }>;
+  counts: Record<TrackingNoiseLevel, number>;
+} {
+  const deliver: T[] = [];
+  const suppressed: Array<{ activity: T; level: TrackingNoiseLevel }> = [];
+  const counts = emptyNoiseCounts();
+
+  for (const activity of activities) {
+    const level = classifyTrackingNoiseLevel(activity, {
+      trackedAddress: context.trackedAddress ?? null,
+      sampleActivities: activities,
+      ...(context.knownMints ? { knownMints: context.knownMints } : {}),
+    });
+    counts[level] += 1;
+    if (shouldDeliverTrackingActivity(activity, level, preferences)) {
+      deliver.push(activity);
+    } else {
+      suppressed.push({ activity, level });
+    }
+  }
+  return { deliver, suppressed, counts };
+}
+
+export type CronNoiseFilteredOutboxDb = TelegramOutboxDb & {
+  getNoiseStats: () => CronNoiseFilterStats;
+};
+
+/**
+ * Wraps the persistent outbox so generic observed/dust rows are suppressed
+ * before Telegram delivery. If activity metadata is unavailable, records fail
+ * open and remain deliverable.
+ */
+export function createCronNoiseFilteredOutboxDb(
+  base: TelegramOutboxDb,
+  options: {
+    loadPreferences: (userId: string) => Promise<TrackingAlertPreferences>;
+  },
+): CronNoiseFilteredOutboxDb {
+  const byLevel = emptyNoiseCounts();
+  let delivered = 0;
+  let suppressed = 0;
+
+  async function partitionRecords(
+    records: readonly AlertDeliveryRecord[],
+  ): Promise<{ allowed: AlertDeliveryRecord[]; blocked: AlertDeliveryRecord[] }> {
+    if (records.length === 0) return { allowed: [], blocked: [] };
+    if (typeof base.getActivityDetailsForAlerts !== "function") {
+      return { allowed: [...records], blocked: [] };
+    }
+
+    const ids = Array.from(new Set(records.map((record) => record.activity_id)));
+    const { activities, error } = await base.getActivityDetailsForAlerts(ids);
+    if (error) return { allowed: [...records], blocked: [] };
+
+    const byId = new Map<string, AlertActivityItem>();
+    for (const activity of activities) byId.set(activity.id, activity);
+
+    const allowed: AlertDeliveryRecord[] = [];
+    const blocked: AlertDeliveryRecord[] = [];
+    const preferenceCache = new Map<string, TrackingAlertPreferences>();
+
+    for (const record of records) {
+      const activity = byId.get(record.activity_id);
+      if (!activity) {
+        allowed.push(record);
+        continue;
+      }
+
+      let preferences = preferenceCache.get(record.user_id);
+      if (!preferences) {
+        try {
+          preferences = await options.loadPreferences(record.user_id);
+        } catch {
+          preferences = { ...DEFAULT_TRACKING_ALERT_PREFERENCES };
+        }
+        preferenceCache.set(record.user_id, preferences);
+      }
+
+      const sample = Array.from(byId.values());
+      const level = classifyTrackingNoiseLevel(activity, {
+        trackedAddress: activity.wallet_address ?? null,
+        sampleActivities: sample,
+      });
+      byLevel[level] += 1;
+
+      if (shouldDeliverTrackingActivity(activity, level, preferences)) {
+        allowed.push(record);
+      } else {
+        blocked.push(record);
+      }
+    }
+
+    return { allowed, blocked };
+  }
+
+  const wrapped: TelegramOutboxDb = {
+    async getUserLinkedChat(userId) {
+      return base.getUserLinkedChat(userId);
+    },
+
+    async enqueuePendingAlerts(records) {
+      const { allowed, blocked } = await partitionRecords(records);
+      suppressed += blocked.length;
+      const result = await base.enqueuePendingAlerts(allowed);
+      delivered += result.count;
+      return result;
+    },
+
+    async claimPendingAlerts(userId, walletId, limit, leaseSeconds) {
+      const claim = await base.claimPendingAlerts(userId, walletId, limit, leaseSeconds);
+      if (claim.error || claim.records.length === 0) return claim;
+
+      const { allowed, blocked } = await partitionRecords(claim.records);
+      suppressed += blocked.length;
+      delivered += allowed.length;
+
+      for (const record of blocked) {
+        try {
+          await base.markAlertFailed(
+            record.activity_id,
+            record.claim_version ?? 0,
+            "noise_prefiltered",
+            MAX_ALERT_ATTEMPTS,
+          );
+        } catch {
+          // If the audit write fails, omitting the record still prevents a noisy send.
+        }
+      }
+      return { records: allowed, error: null };
+    },
+
+    async releaseClaimedAlert(activityId, claimVersion) {
+      return base.releaseClaimedAlert(activityId, claimVersion);
+    },
+
+    async markAlertDelivered(activityId, claimVersion) {
+      return base.markAlertDelivered(activityId, claimVersion);
+    },
+
+    async markAlertFailed(activityId, claimVersion, errorReason, attempts) {
+      return base.markAlertFailed(activityId, claimVersion, errorReason, attempts);
+    },
+
+    ...(base.reconcileOrphanActivities
+      ? { reconcileOrphanActivities: base.reconcileOrphanActivities.bind(base) }
+      : {}),
+    ...(base.getActivityDetailsForAlerts
+      ? { getActivityDetailsForAlerts: base.getActivityDetailsForAlerts.bind(base) }
+      : {}),
+  };
+
+  return Object.assign(wrapped, {
+    getNoiseStats(): CronNoiseFilterStats {
+      return { delivered, suppressed, byLevel: { ...byLevel } };
+    },
+  });
+}
 
 /**
  * Outcome of attempting to acquire the single-flight lease.
@@ -286,7 +488,13 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
 
   // 5. Initialize outbox database provider
   const { createSupabaseOutboxDb } = await import("./telegram-outbox.server");
-  const outboxDb = createSupabaseOutboxDb(supabaseAdmin);
+  const baseOutboxDb = createSupabaseOutboxDb(supabaseAdmin);
+  const outboxDb = createCronNoiseFilteredOutboxDb(baseOutboxDb, {
+    loadPreferences: async (userId) => {
+      const result = await executeLoadTelegramAlertPreferences(userId, supabaseAdmin);
+      return result.preferences;
+    },
+  });
 
   // Capture RPC counters before the run so the emitted snapshot describes only
   // THIS run's traffic (process-local counters accumulate otherwise).
@@ -361,9 +569,7 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
   }
 
   try {
-    void import("./aml-screening.server")
-      .then((m) => m.refreshOfacSdnSolanaFeed())
-      .catch(() => {});
+    void import("./aml-screening.server").then((m) => m.refreshOfacSdnSolanaFeed()).catch(() => {});
 
     const summary = await executeScheduledMonitoringRun(
       { limit, abortSignal: activeLease.abortSignal },
@@ -380,6 +586,12 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
     console.info(
       `[cron-sync] Scheduled run completed in ${durationMs}ms: attempted=${summary.walletsAttempted}, succeeded=${summary.walletsSucceeded}, failed=${summary.walletsFailed}, curated=${summary.curatedWalletsSucceeded}/${summary.curatedWalletsAttempted}, inserted=${summary.totalInserted}, duplicates=${summary.totalDuplicates}, alertsEnqueued=${summary.alertsEnqueued}, alertsSent=${summary.alertsSent}`,
     );
+    const noiseFiltered = outboxDb.getNoiseStats();
+    if (noiseFiltered.suppressed > 0) {
+      console.info(
+        `[cron-sync] noise_prefilter suppressed=${noiseFiltered.suppressed} levels=${JSON.stringify(noiseFiltered.byLevel)}`,
+      );
+    }
 
     // SURFACE PARTIAL/FAILED RUNS: a run that processed zero wallets, or that
     // failed wallets, must not be reported as a plain success. Monitoring is the
@@ -422,6 +634,7 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
         degraded: degraded || rpcDegraded,
         summary,
         rpc,
+        noiseFiltered,
         durationMs,
         timestamp: new Date().toISOString(),
       }),

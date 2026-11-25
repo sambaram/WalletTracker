@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   OFAC_SDN_SOLANA_SEED,
+  assessTransactionAmlRisk,
   checkLocalOfacSanction,
   findSanctionedAddresses,
   parseOfacSdnCsvForSolana,
@@ -10,7 +11,10 @@ import {
   refreshOfacSdnSolanaFeed,
   screenAddressLayer1Sync,
   screenSolanaAddressAml,
+  traceWalletAmlExposure,
 } from "./aml-screening.server";
+import { executeScreenWalletAml } from "./aml.functions";
+import { normalizeActivity } from "./solana-activity";
 import { getWalletAuthChallenge, _resetChallengeStore } from "./wallet/auth.server";
 import { settleVerifiedPayment } from "./billing-settlement.server";
 import { CADELYT_BILLING_ADDRESS } from "./solana-payment.server";
@@ -241,5 +245,325 @@ describe("AML & Sanctions Screening Suite", () => {
     expect(outcome.verification.status).toBe("sanctioned_payer");
     expect(outcome.verification.senderAddress).toBe(SANCTIONED_OFAC_SOL_1);
     expect(applyInvoicePayment).not.toHaveBeenCalled();
+  });
+
+  it("assesses transaction counterparty OFAC, privacy pool, bridge hops, and dusting deterministically", () => {
+    const ofacTx = assessTransactionAmlRisk({
+      accountKeys: [CLEAN_WALLET, SANCTIONED_OFAC_SOL_1],
+      programIds: ["11111111111111111111111111111111"],
+    });
+    expect(ofacTx.score).toBe(100);
+    expect(ofacTx.level).toBe("critical");
+    expect(ofacTx.sanctioned_counterparties).toHaveLength(1);
+    expect(ofacTx.signals[0]?.code).toBe("OFAC_COUNTERPARTY");
+
+    const mixerBridgeTx = assessTransactionAmlRisk({
+      accountKeys: [CLEAN_WALLET],
+      programIds: [
+        "4CgyHKuP6yi1vbmcdsArngEKcETR4nZupqYEMk2hEoQd", // Elusiv Privacy Pool
+        "wormDTUJ6AWPNvk59vGQbDvGJmqbDTdgWgAqcLBCgUb", // Wormhole Token Bridge
+      ],
+      solDeltaLamports: 1000n,
+      isSigner: false,
+    });
+    expect(mixerBridgeTx.level).toBe("high");
+    expect(mixerBridgeTx.score).toBe(75); // 45 Elusiv + 15 Wormhole + 15 Dusting
+    expect(mixerBridgeTx.signals.map((s) => s.code)).toEqual([
+      "PRIVACY_MIXER_PROGRAM",
+      "CROSS_CHAIN_BRIDGE",
+      "DUSTING_INBOUND_MICRO_SOL",
+    ]);
+
+    const cleanTx = assessTransactionAmlRisk({
+      accountKeys: [CLEAN_WALLET],
+      programIds: ["JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"],
+      solDeltaLamports: -50_000_000n,
+      isSigner: true,
+    });
+    expect(cleanTx.score).toBe(0);
+    expect(cleanTx.level).toBe("low");
+    expect(cleanTx.signals).toHaveLength(0);
+  });
+
+  it("attaches intelligence.aml in normalizeActivity when tx exists and leaves null when tx is missing", () => {
+    const missing = normalizeActivity({ signature: "5".repeat(88) }, null, CLEAN_WALLET);
+    expect(missing?.intelligence.aml).toBeNull();
+
+    const dusted = normalizeActivity(
+      { signature: "6".repeat(88), slot: 100, blockTime: 1_700_000_000, err: null },
+      {
+        slot: 100,
+        blockTime: 1_700_000_000,
+        meta: {
+          err: null,
+          fee: 5000,
+          preBalances: [1_000_000_000, 100_000],
+          postBalances: [999_990_000, 105_000],
+        },
+        transaction: {
+          message: {
+            accountKeys: [
+              { pubkey: "Vote111111111111111111111111111111111111111", signer: true, writable: true },
+              { pubkey: CLEAN_WALLET, signer: false, writable: true },
+            ],
+            instructions: [],
+          },
+        },
+      },
+      CLEAN_WALLET,
+    );
+    expect(dusted?.intelligence.aml?.score).toBe(15);
+    expect(dusted?.intelligence.aml?.signals[0]?.code).toBe("DUSTING_INBOUND_MICRO_SOL");
+  });
+
+  it("traces 1-hop upstream OFAC funding and bridge/dust exposure in traceWalletAmlExposure", async () => {
+    const hopSig1 = "A".repeat(88);
+    const hopSig2 = "B".repeat(88);
+    const nowTs = Math.floor(Date.now() / 1000);
+
+    const mockRpcFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (body.method === "getSignaturesForAddress") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: [
+              { signature: hopSig1, slot: 310000001, blockTime: nowTs - 10, err: null },
+              { signature: hopSig2, slot: 310000002, blockTime: nowTs - 5, err: null },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (body.method === "getTransaction") {
+        const sig = body.params?.[0];
+        if (sig === hopSig1) {
+          // SANCTIONED_OFAC_SOL_1 funded CLEAN_WALLET with 1 SOL
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                slot: 310000001,
+                blockTime: nowTs - 10,
+                meta: { err: null, fee: 5000, preBalances: [2_000_000_000, 0], postBalances: [999_995_000, 1_000_000_000] },
+                transaction: {
+                  message: {
+                    accountKeys: [SANCTIONED_OFAC_SOL_1, CLEAN_WALLET],
+                    instructions: [
+                      {
+                        program: "system",
+                        parsed: {
+                          type: "transfer",
+                          info: { source: SANCTIONED_OFAC_SOL_1, destination: CLEAN_WALLET, lamports: 1_000_000_000 },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        // hopSig2 interacts with deBridge DLN Source
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              slot: 310000002,
+              blockTime: nowTs - 5,
+              meta: { err: null, fee: 5000, preBalances: [1_000_000_000], postBalances: [999_995_000] },
+              transaction: {
+                message: {
+                  accountKeys: [CLEAN_WALLET, "src5qyZHqTqecJV4aY6Cb6zDZLMDzrDKKezs22MPHr4"],
+                  instructions: [{ programId: "src5qyZHqTqecJV4aY6Cb6zDZLMDzrDKKezs22MPHr4" }],
+                },
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const report = await traceWalletAmlExposure(CLEAN_WALLET, {
+      rpcConfig: { url: "https://rpc.example.com", host: "rpc.example.com", timeoutMs: 5000, tier: "pro", isDedicated: true },
+      fetchImpl: mockRpcFetch,
+      skipScorechain: true,
+      skipDbLookup: true,
+      skipLiveFeedRefresh: true,
+    });
+
+    expect(report.directScreening.allowed).toBe(true);
+    expect(report.rpcAvailable).toBe(true);
+    expect(report.transactionsScanned).toBe(2);
+    expect(report.riskScore).toBe(100);
+    expect(report.riskLevel).toBe("critical");
+    expect(report.sanctionedCounterparties[0]).toMatchObject({
+      address: SANCTIONED_OFAC_SOL_1,
+      relation: "1_hop_funder",
+    });
+    expect(report.flaggedPrograms.some((p) => p.name === "deBridge DLN Source")).toBe(true);
+  });
+
+  it("blocks burner/peel-chain settlement when clean payer received 1-hop SOL funding from OFAC wallet", async () => {
+    const paySig = "C".repeat(88);
+    const fundingSig = "D".repeat(88);
+    const applyInvoicePayment = vi.fn();
+
+    const mockRpcFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (body.method === "getGenesisHash") {
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" }),
+          { status: 200 },
+        );
+      }
+      if (body.method === "getSignaturesForAddress") {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: [{ signature: fundingSig, slot: 299999999, blockTime: Math.floor(Date.now() / 1000) - 60, err: null }],
+          }),
+          { status: 200 },
+        );
+      }
+      if (body.method === "getTransaction") {
+        const sig = body.params?.[0];
+        if (sig === paySig) {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                slot: 300000000,
+                blockTime: Math.floor(Date.now() / 1000),
+                meta: { err: null, fee: 5000, preBalances: [1_000_000_000, 0], postBalances: [949_995_000, 50_000_000] },
+                transaction: {
+                  message: {
+                    accountKeys: [CLEAN_WALLET, CADELYT_BILLING_ADDRESS],
+                    instructions: [
+                      {
+                        program: "system",
+                        parsed: {
+                          type: "transfer",
+                          info: { source: CLEAN_WALLET, destination: CADELYT_BILLING_ADDRESS, lamports: 50_000_000 },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              slot: 299999999,
+              blockTime: Math.floor(Date.now() / 1000) - 60,
+              meta: { err: null, fee: 5000, preBalances: [2_000_000_000, 0], postBalances: [999_995_000, 1_000_000_000] },
+              transaction: {
+                message: {
+                  accountKeys: [SANCTIONED_OFAC_SOL_2, CLEAN_WALLET],
+                  instructions: [
+                    {
+                      program: "system",
+                      parsed: {
+                        type: "transfer",
+                        info: { source: SANCTIONED_OFAC_SOL_2, destination: CLEAN_WALLET, lamports: 1_000_000_000 },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const outcome = await settleVerifiedPayment(
+      {
+        config: { url: "https://rpc.example.com", host: "rpc.example.com", timeoutMs: 5000, tier: "pro", isDedicated: true },
+        invoice: {
+          id: "inv-aml-hop1",
+          userId: "clean-user-uuid",
+          planId: "pro",
+          amountLamports: 50_000_000n,
+          recipientAddress: CADELYT_BILLING_ADDRESS,
+          status: "pending",
+          expiresAt: new Date(Date.now() + 3600_000),
+          createdAt: new Date(Date.now() - 60_000),
+        },
+        userId: "clean-user-uuid",
+        signature: paySig,
+        fetchImpl: mockRpcFetch,
+      },
+      {
+        applyInvoicePayment,
+        isSignatureReused: async () => false,
+        invoiceAlreadySettled: async () => false,
+      },
+    );
+
+    expect(outcome.status).toBe("rejected");
+    expect(outcome.verification.status).toBe("sanctioned_payer");
+    expect(outcome.verification.message).toMatch(/upstream SOL funding/i);
+    expect(applyInvoicePayment).not.toHaveBeenCalled();
+  });
+
+  it("validates addresses and delegates AML exposure scan cleanly in executeScreenWalletAml", async () => {
+    const bad = await executeScreenWalletAml({ address: "not-a-wallet" });
+    expect(bad).toEqual({
+      ok: false,
+      code: "invalid_address",
+      message: "Please provide a valid base58 Solana wallet address.",
+    });
+
+    const ok = await executeScreenWalletAml({
+      address: CLEAN_WALLET,
+      tracer: async (addr) => ({
+        address: addr,
+        directScreening: {
+          allowed: true,
+          sanctioned: false,
+          riskLevel: "low",
+          layer: "clean",
+          checkedAt: new Date().toISOString(),
+        },
+        riskScore: 0,
+        riskLevel: "low",
+        rpcAvailable: true,
+        transactionsScanned: 0,
+        upstreamFundersChecked: 0,
+        sanctionedCounterparties: [],
+        flaggedPrograms: [],
+        signals: [],
+        hopTraces: [],
+        layerStatus: {
+          seedCount: 4,
+          liveCount: 0,
+          liveLoadedAt: null,
+          scorechainConfigured: false,
+        },
+        checkedAt: new Date().toISOString(),
+      }),
+    });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.report.address).toBe(CLEAN_WALLET);
+      expect(ok.report.riskLevel).toBe("low");
+    }
   });
 });

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import React, { useState } from "react";
-import { ChevronDown, ChevronRight, ExternalLink, RefreshCw, Search, Terminal, Zap } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, RefreshCw, Search, Terminal } from "lucide-react";
 import { toast } from "sonner";
 import {
   CHECKPOINT_SAVE_FAILED_MESSAGE,
@@ -27,6 +27,79 @@ import { cn } from "@/lib/utils";
 import { TransactionForensicsDrawer, mapTipPresentation } from "@/components/dashboard/TransactionForensicsDrawer";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
+
+type NoiseFilter = "all" | "clean" | "swap" | "transfer" | "threats";
+
+const NOISE_FILTER_OPTIONS: ReadonlyArray<{ id: NoiseFilter; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "clean", label: "Clean Signals" },
+  { id: "swap", label: "Swaps" },
+  { id: "transfer", label: "Transfers" },
+  { id: "threats", label: "Threats & AML" },
+];
+
+function resolveRowAml(row: ActivityRow) {
+  return row.aml ?? row.intelligence?.aml ?? null;
+}
+
+function hasDustSignal(row: ActivityRow) {
+  return Boolean(
+    resolveRowAml(row)?.signals?.some((signal) => signal.code === "DUSTING_INBOUND_MICRO_SOL"),
+  );
+}
+
+/** Noise rows: externally observed mentions and unsolicited micro-SOL dust. */
+function isNoiseRow(row: ActivityRow) {
+  return row.involvement === "OBSERVED_ONLY" || hasDustSignal(row);
+}
+
+/** A genuine execution failure by the tracked wallet, not an externally observed revert. */
+function isAbnormalFailure(row: ActivityRow) {
+  return row.status === "failed" && row.involvement !== "OBSERVED_ONLY";
+}
+
+function isThreatRow(row: ActivityRow) {
+  return (resolveRowAml(row)?.score ?? 0) >= 15 || isAbnormalFailure(row);
+}
+
+const AML_SIGNAL_BADGES: Record<string, { label: string; className: string }> = {
+  OFAC_COUNTERPARTY: {
+    label: "OFAC",
+    className: "bg-red-500/15 text-red-300 border-red-500/35",
+  },
+  PRIVACY_MIXER_PROGRAM: {
+    label: "MIXER",
+    className: "bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/35",
+  },
+  CROSS_CHAIN_BRIDGE: {
+    label: "BRIDGE",
+    className: "bg-sky-500/15 text-sky-300 border-sky-500/35",
+  },
+  DUSTING_INBOUND_MICRO_SOL: {
+    label: "DUST",
+    className: "bg-amber-500/15 text-amber-300 border-amber-500/35",
+  },
+};
+
+function rowAmlBadges(row: ActivityRow) {
+  const aml = resolveRowAml(row);
+  if (!aml?.signals?.length) return [];
+
+  const seen = new Set<string>();
+  const badges: Array<{ code: string; label: string; className: string; title: string }> = [];
+  for (const signal of aml.signals) {
+    const presentation = AML_SIGNAL_BADGES[signal.code];
+    if (!presentation || seen.has(signal.code)) continue;
+    seen.add(signal.code);
+    badges.push({
+      code: signal.code,
+      label: presentation.label,
+      className: presentation.className,
+      title: `${signal.label}: ${signal.detail}`,
+    });
+  }
+  return badges;
+}
 
 function statusLabel(status: string, involvement?: string | null) {
   if (status === "success") return { text: "Success", variant: "secondary" as const };
@@ -121,7 +194,7 @@ export function WalletActivityPanel({
   const [newlyReceivedIds, setNewlyReceivedIds] = useState<Set<string>>(new Set());
   const [forensicRow, setForensicRow] = useState<ActivityRow | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"all" | "transfer" | "swap" | "other">("all");
+  const [noiseFilter, setNoiseFilter] = useState<NoiseFilter>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "success" | "failed">("all");
 
   const handleNewActivity = React.useCallback(
@@ -238,8 +311,9 @@ export function WalletActivityPanel({
 
   const allRows: ActivityRow[] = activity.data?.ok ? activity.data.rows : [];
 
-  // Filter rows
-  const filteredRows = allRows.filter((row) => {
+  // Base filters (search + status) run before the noise/threat filter so the
+  // hidden-noise statistic reflects rows the noise filter actually removed.
+  const rowsBeforeNoiseFilter = allRows.filter((row) => {
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const matchSig = row.signature.toLowerCase().includes(q);
@@ -247,10 +321,30 @@ export function WalletActivityPanel({
       const matchToken = row.token_deltas.some((d) => d.mint.toLowerCase().includes(q));
       if (!matchSig && !matchType && !matchToken) return false;
     }
-    if (typeFilter !== "all" && row.classification !== typeFilter) return false;
     if (statusFilter !== "all" && row.status !== statusFilter) return false;
     return true;
   });
+
+  const filteredRows = rowsBeforeNoiseFilter.filter((row) => {
+    switch (noiseFilter) {
+      case "clean":
+        return !isNoiseRow(row);
+      case "swap":
+        return row.classification === "swap";
+      case "transfer":
+        return row.classification === "transfer";
+      case "threats":
+        return isThreatRow(row);
+      default:
+        return true;
+    }
+  });
+
+  const noiseRowCount = allRows.filter(isNoiseRow).length;
+  const hiddenNoiseCount =
+    noiseFilter === "clean" || noiseFilter === "threats"
+      ? rowsBeforeNoiseFilter.filter(isNoiseRow).length - filteredRows.filter(isNoiseRow).length
+      : 0;
 
   return (
     <section className="cadelyt-linear-panel cadelyt-enter rounded-[20px] overflow-hidden max-w-full mt-6">
@@ -349,54 +443,6 @@ export function WalletActivityPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Type filter segmented capsule */}
-            <div className="flex flex-wrap items-center bg-[rgba(255,255,255,0.04)] rounded-full border border-white/[0.09] p-0.5 text-[11px] font-sans">
-              <button
-                onClick={() => setTypeFilter("all")}
-                className={cn(
-                  "px-2.5 py-0.5 rounded-full transition-all cursor-pointer",
-                  typeFilter === "all"
-                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
-                    : "text-zinc-400 hover:text-zinc-100 border border-transparent",
-                )}
-              >
-                All
-              </button>
-              <button
-                onClick={() => setTypeFilter("swap")}
-                className={cn(
-                  "px-2.5 py-0.5 rounded-full transition-all cursor-pointer",
-                  typeFilter === "swap"
-                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
-                    : "text-zinc-400 hover:text-zinc-100 border border-transparent",
-                )}
-              >
-                Swaps
-              </button>
-              <button
-                onClick={() => setTypeFilter("transfer")}
-                className={cn(
-                  "px-2.5 py-0.5 rounded-full transition-all cursor-pointer",
-                  typeFilter === "transfer"
-                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
-                    : "text-zinc-400 hover:text-zinc-100 border border-transparent",
-                )}
-              >
-                Transfers
-              </button>
-              <button
-                onClick={() => setTypeFilter("other")}
-                className={cn(
-                  "px-2.5 py-0.5 rounded-full transition-all cursor-pointer",
-                  typeFilter === "other"
-                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
-                    : "text-zinc-400 hover:text-zinc-100 border border-transparent",
-                )}
-              >
-                Other
-              </button>
-            </div>
-
             {/* Status filter segmented capsule */}
             <div className="flex flex-wrap items-center bg-[rgba(255,255,255,0.04)] rounded-full border border-white/[0.09] p-0.5 text-[11px] font-sans">
               <button
@@ -434,6 +480,47 @@ export function WalletActivityPanel({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Noise & Threat Filter Bar (directly above the transaction table) */}
+      {!activity.isLoading && !activity.isError && allRows.length > 0 && (
+        <div className="border-b border-white/[0.07] px-5 sm:px-6 py-2.5 bg-[rgba(255,255,255,0.02)] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-500">
+              Noise &amp; Threat Filter
+            </span>
+            <div
+              role="group"
+              aria-label="Noise and threat filters"
+              className="flex flex-wrap items-center bg-[rgba(255,255,255,0.04)] rounded-full border border-white/[0.09] p-0.5 text-[11px] font-sans"
+            >
+              {NOISE_FILTER_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={noiseFilter === option.id}
+                  onClick={() => setNoiseFilter(option.id)}
+                  className={cn(
+                    "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
+                    noiseFilter === option.id
+                      ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
+                      : "text-zinc-400 hover:text-zinc-100 border border-transparent",
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <span
+            data-testid="noise-stats"
+            className="text-[10px] font-sans uppercase tracking-wider text-zinc-500 tabular-nums"
+          >
+            {noiseFilter === "clean" || noiseFilter === "threats"
+              ? `${hiddenNoiseCount} noise row${hiddenNoiseCount === 1 ? "" : "s"} hidden`
+              : `${noiseRowCount} noise row${noiseRowCount === 1 ? "" : "s"} flagged`}
+          </span>
         </div>
       )}
 
@@ -576,7 +663,7 @@ export function WalletActivityPanel({
                               <ChevronRight className="h-3.5 w-3.5 mx-auto text-zinc-500 hover:text-zinc-200" />
                             ))}
                         </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap">
+                        <td className="px-4 py-3.5">
                           <div className="flex items-center gap-2 whitespace-nowrap">
                             <span className="font-sans text-xs font-medium text-white">
                               {shortAddress(row.signature, 8)}
@@ -588,6 +675,30 @@ export function WalletActivityPanel({
                               </span>
                             )}
                           </div>
+                          {(() => {
+                            const aml = resolveRowAml(row);
+                            const badges = rowAmlBadges(row);
+                            if (!aml || badges.length === 0) return null;
+                            return (
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                {badges.map((badge) => (
+                                  <span
+                                    key={badge.code}
+                                    title={badge.title}
+                                    className={cn(
+                                      "inline-flex items-center rounded-full border px-1.5 py-0 text-[9px] font-sans font-semibold uppercase tracking-wider",
+                                      badge.className,
+                                    )}
+                                  >
+                                    {badge.label}
+                                  </span>
+                                ))}
+                                <span className="text-[9px] font-sans text-zinc-500 tabular-nums">
+                                  AML {aml.score}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="tabular px-3 py-3.5 font-sans text-xs text-zinc-400">
                           {formatTime(row.block_time)}
@@ -639,36 +750,6 @@ export function WalletActivityPanel({
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div className="inline-flex items-center justify-end gap-2.5">
-                            {row.token_deltas?.find(
-                              (t) => t.mint && t.mint !== "So11111111111111111111111111111111111111112",
-                            )?.mint && (
-                              <a
-                                href={
-                                  isPro
-                                    ? `https://jup.ag/swap/SOL-${
-                                        row.token_deltas.find(
-                                          (t) => t.mint && t.mint !== "So11111111111111111111111111111111111111112",
-                                        )?.mint
-                                      }`
-                                    : `https://jup.ag/swap/SOL-${
-                                        row.token_deltas.find(
-                                          (t) => t.mint && t.mint !== "So11111111111111111111111111111111111111112",
-                                        )?.mint
-                                      }?ref=5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz`
-                                }
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-[10px] font-sans font-semibold text-emerald-300 uppercase tracking-wider transition-all cursor-pointer shadow-[0_0_10px_rgba(16,185,129,0.2)]"
-                                title={isPro ? "PRO VIP // 0% Platform Fee Enabled" : "1-Click Quick Snipe (1% Fee // Pro: 0% Fee)"}
-                              >
-                                <Zap className="h-3 w-3 fill-emerald-400 text-emerald-400" />
-                                <span>Snipe</span>
-                                {isPro && (
-                                  <span className="text-[9px] bg-emerald-400/20 text-emerald-300 px-1 rounded font-mono">0%</span>
-                                )}
-                              </a>
-                            )}
                             <button
                               onClick={() => setForensicRow(row)}
                               className="rounded-full px-2.5 py-1 bg-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.16)] border border-white/[0.22] text-[10px] font-sans text-zinc-100 hover:text-white uppercase tracking-wider transition-all cursor-pointer"

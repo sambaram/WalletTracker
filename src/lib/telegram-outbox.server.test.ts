@@ -717,10 +717,7 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
         userId: "u-1",
         walletId: "w-1",
         walletAddress: "addr-1",
-        newActivities: [
-          makeActivity("act-429-1"),
-          makeActivity("act-429-2"),
-        ],
+        newActivities: [makeActivity("act-429-1"), makeActivity("act-429-2")],
       },
       {
         db: mockDb,
@@ -844,15 +841,24 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
         },
         async releaseClaimedAlert(id) {
           // Must match activity_id strictly, fail if deliveryRowId was mistakenly passed
-          return { success: id === activityRowId, error: id === activityRowId ? null : "id_mismatch" };
+          return {
+            success: id === activityRowId,
+            error: id === activityRowId ? null : "id_mismatch",
+          };
         },
         async markAlertDelivered(id) {
           receivedDeliveredIds.push(id);
           // Must match activity_id strictly, fail if deliveryRowId was mistakenly passed
-          return { success: id === activityRowId, error: id === activityRowId ? null : "id_mismatch" };
+          return {
+            success: id === activityRowId,
+            error: id === activityRowId ? null : "id_mismatch",
+          };
         },
         async markAlertFailed(id) {
-          return { success: id === activityRowId, error: id === activityRowId ? null : "id_mismatch" };
+          return {
+            success: id === activityRowId,
+            error: id === activityRowId ? null : "id_mismatch",
+          };
         },
       };
 
@@ -946,7 +952,10 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
             const hasExpectedVersion = typeof params["_expected_claim_version"] === "number";
             const hasReason = typeof params["_error_reason"] === "string";
             const hasAttempts = typeof params["_attempts"] === "number";
-            return { data: hasActivityId && hasExpectedVersion && hasReason && hasAttempts, error: null };
+            return {
+              data: hasActivityId && hasExpectedVersion && hasReason && hasAttempts,
+              error: null,
+            };
           }
           if (fn === "telegram_release_claimed_alert") {
             const hasActivityId = typeof params["_activity_id"] === "string";
@@ -987,10 +996,10 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
       });
     });
 
-    it("attaches 1-click Snipe inline keyboard to sendTelegramMessage when token mint is present", async () => {
+    it("attaches read-only forensics and chart links when token mint is present", async () => {
       const tradedMint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
       const activityWithToken: AlertActivityItem = {
-        ...makeActivity("act-snipe-1"),
+        ...makeActivity("act-forensics-1"),
         token_mint: tradedMint,
         swap_direction: "buy",
       };
@@ -1001,9 +1010,9 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
         claimPendingAlerts: async () => ({
           records: [
             {
-              activity_id: "act-snipe-1",
-              user_id: "u-snipe",
-              wallet_id: "w-snipe",
+              activity_id: "act-forensics-1",
+              user_id: "u-forensics",
+              wallet_id: "w-forensics",
               chat_id: "998877",
               status: "processing",
               attempts: 0,
@@ -1020,9 +1029,9 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
       let capturedOptions: any = null;
       const res = await processOutboxAlerts(
         {
-          userId: "u-snipe",
-          walletId: "w-snipe",
-          walletAddress: "addr-snipe",
+          userId: "u-forensics",
+          walletId: "w-forensics",
+          walletAddress: "addr-forensics",
           newActivities: [activityWithToken],
         },
         {
@@ -1037,14 +1046,197 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
 
       expect(res.sent).toBe(1);
       expect(capturedOptions?.reply_markup).toBeDefined();
-      expect(capturedOptions?.reply_markup.inline_keyboard[0][0]).toEqual({
-        text: "⚡ Snipe 0.5 SOL",
-        callback_data: `snipe:${tradedMint}:0.5`,
-      });
-      expect(capturedOptions?.reply_markup.inline_keyboard[0][1]).toEqual({
-        text: "⚡ Snipe 2 SOL",
-        callback_data: `snipe:${tradedMint}:2.0`,
-      });
+      expect(capturedOptions?.reply_markup.inline_keyboard).toEqual([
+        [
+          {
+            text: "Inspect Forensics",
+            url: "https://cadelyt.com/wallet-intelligence",
+          },
+          {
+            text: "Solscan Tx",
+            url: `https://solscan.io/tx/${VALID_SIG}`,
+          },
+        ],
+        [
+          {
+            text: "DexScreener",
+            url: `https://dexscreener.com/solana/${tradedMint}`,
+          },
+        ],
+      ]);
     });
+  });
+});
+
+describe("Telegram zero-noise delivery gate", () => {
+  it("does not enqueue observed-only activity", async () => {
+    const enqueue = vi.fn(async (_records: AlertDeliveryRecord[]) => ({
+      count: _records.length,
+      error: null,
+    }));
+    const send = vi.fn(async () => ({ ok: true as const }));
+    const db: TelegramOutboxDb = {
+      getUserLinkedChat: async () => ({ chatId: "900100200", error: null }),
+      enqueuePendingAlerts: enqueue,
+      claimPendingAlerts: async () => ({ records: [], error: null }),
+      releaseClaimedAlert: async () => ({ success: true, error: null }),
+      markAlertDelivered: async () => ({ success: true, error: null }),
+      markAlertFailed: async () => ({ success: true, error: null }),
+    };
+
+    const result = await processOutboxAlerts(
+      {
+        userId: "u-noise",
+        walletId: "w-noise",
+        walletAddress: "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
+        newActivities: [
+          {
+            ...makeActivity("observed-only"),
+            involvement: "OBSERVED_ONLY",
+            is_signer: false,
+            is_fee_payer: false,
+            wallet_fee_lamports: 0,
+          },
+        ],
+      },
+      {
+        db,
+        readBotToken: () => "123:TOKEN",
+        sendTelegramMessage: send,
+      },
+    );
+
+    expect(result.enqueued).toBe(0);
+    expect(result.sent).toBe(0);
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("terminates an already-claimed unsigned dusting alert without a send", async () => {
+    const markDelivered = vi.fn(async () => ({ success: true, error: null }));
+    const send = vi.fn(async () => ({ ok: true as const }));
+    const db: TelegramOutboxDb = {
+      getUserLinkedChat: async () => ({ chatId: "900100200", error: null }),
+      enqueuePendingAlerts: async () => ({ count: 0, error: null }),
+      claimPendingAlerts: async () => ({
+        records: [
+          {
+            activity_id: "dust",
+            user_id: "u-noise",
+            wallet_id: "w-noise",
+            chat_id: "900100200",
+            status: "processing",
+            attempts: 0,
+            claim_version: 1,
+          },
+        ],
+        error: null,
+      }),
+      releaseClaimedAlert: async () => ({ success: true, error: null }),
+      markAlertDelivered: markDelivered,
+      markAlertFailed: async () => ({ success: true, error: null }),
+      getActivityDetailsForAlerts: async () => ({
+        activities: [
+          {
+            ...makeActivity("dust"),
+            is_signer: false,
+            intelligence: {
+              aml: {
+                score: 15,
+                level: "medium",
+                signals: [{ code: "DUSTING_INBOUND_MICRO_SOL", severity: "medium" }],
+              },
+            },
+          },
+        ],
+        error: null,
+      }),
+    };
+
+    const result = await processOutboxAlerts(
+      {
+        userId: "u-noise",
+        walletId: "w-noise",
+        walletAddress: "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
+      },
+      {
+        db,
+        readBotToken: () => "123:TOKEN",
+        sendTelegramMessage: send,
+      },
+    );
+
+    expect(result.sent).toBe(0);
+    expect(send).not.toHaveBeenCalled();
+    expect(markDelivered).toHaveBeenCalledWith("dust", 1);
+  });
+
+  it("delivers an observed-only AML warning instead of hiding it as noise", async () => {
+    const send = vi.fn(
+      async (
+        _text: string,
+        _config: TelegramConfig,
+        _fetchFn?: typeof fetch,
+        _options?: unknown,
+      ) => ({ ok: true as const }),
+    );
+    const activity: AlertActivityItem = {
+      ...makeActivity("sanctioned-observation"),
+      involvement: "OBSERVED_ONLY",
+      is_signer: false,
+      wallet_fee_lamports: 0,
+      intelligence: {
+        aml: {
+          score: 100,
+          level: "critical",
+          sanctioned_counterparties: [
+            {
+              address: "42RLPACwZPx3vYYmxSueqsogfynBDqXK298EDsNoyoHi",
+              entityName: "OFAC Match",
+            },
+          ],
+          signals: [{ code: "OFAC_COUNTERPARTY", severity: "critical", label: "OFAC match" }],
+        },
+      },
+    };
+    const db: TelegramOutboxDb = {
+      getUserLinkedChat: async () => ({ chatId: "900100200", error: null }),
+      enqueuePendingAlerts: async (records) => ({ count: records.length, error: null }),
+      claimPendingAlerts: async () => ({
+        records: [
+          {
+            activity_id: activity.id,
+            user_id: "u-noise",
+            wallet_id: "w-noise",
+            chat_id: "900100200",
+            status: "processing",
+            attempts: 0,
+            claim_version: 1,
+          },
+        ],
+        error: null,
+      }),
+      releaseClaimedAlert: async () => ({ success: true, error: null }),
+      markAlertDelivered: async () => ({ success: true, error: null }),
+      markAlertFailed: async () => ({ success: true, error: null }),
+    };
+
+    const result = await processOutboxAlerts(
+      {
+        userId: "u-noise",
+        walletId: "w-noise",
+        walletAddress: "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
+        newActivities: [activity],
+      },
+      {
+        db,
+        readBotToken: () => "123:TOKEN",
+        sendTelegramMessage: send,
+      },
+    );
+
+    expect(result.sent).toBe(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]?.[0]).toContain("[SCAM / AML WARNING]");
   });
 });

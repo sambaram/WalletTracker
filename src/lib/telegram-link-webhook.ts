@@ -119,9 +119,6 @@ export function parseTelegramLinkUpdate(update: unknown): LinkUpdate {
 export type TelegramActionUpdate =
   | { kind: "link"; chatId: string; token: string }
   | { kind: "direct_link"; chatId: string; walletAddress: string }
-  | { kind: "callback_snipe"; id: string; chatId: string; tokenMint: string; amountSol: number }
-  | { kind: "callback_snipe_custom"; id: string; chatId: string; tokenMint: string }
-  | { kind: "snipe_command"; chatId: string; tokenMint: string; amountSol: number }
   | { kind: "referral"; chatId: string; referrerCode: string }
   | { kind: "points_command"; chatId: string }
   | { kind: "command"; chatId: string; command: string }
@@ -138,60 +135,19 @@ type CallbackQueryUpdate = {
   };
 };
 
-const BASE58_MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const MAX_SNIPE_SOL = 1000;
-const LAMPORTS_PER_SOL = 1_000_000_000n;
-
-/**
- * Parses a decimal SOL amount into exact lamports, or null when it must be
- * refused.
- *
- * Fail-closed by construction:
- * - only unsigned decimal notation is accepted (`1`, `0.5`, `1.500`) — no
- *   exponent, sign, hex, comma, or unicode digits;
- * - sub-lamport values (`0.0000000001`, or non-zero precision beyond 9
- *   decimals) are refused because no Solana transaction can move them;
- * - zero and amounts above MAX_SNIPE_SOL are refused;
- * - arithmetic is BigInt, so float rounding can never make a dust value
- *   payable.
- *
- * Mints are validated by base58 *shape* only: token existence cannot be proven
- * without an RPC lookup, and the bot emits preview links, never a signed
- * transaction.
- */
-function parseSnipeSolToLamports(value: string): bigint | null {
-  const match = /^(\d+)(?:\.(\d+))?$/.exec(value.trim());
-  if (!match) return null;
-
-  const whole = match[1] ?? "";
-  const fraction = match[2] ?? "";
-  // Precision beyond lamport scale is only acceptable when it is all zeros.
-  if (fraction.length > 9 && !/^0+$/.test(fraction.slice(9))) return null;
-
-  const paddedFraction = `${fraction}000000000`.slice(0, 9);
-  const lamports = BigInt(whole) * LAMPORTS_PER_SOL + BigInt(paddedFraction);
-  if (lamports <= 0n) return null;
-  if (lamports > BigInt(MAX_SNIPE_SOL) * LAMPORTS_PER_SOL) return null;
-  return lamports;
-}
-
-function lamportsToSolAmount(lamports: bigint): number {
-  return Number(lamports) / Number(LAMPORTS_PER_SOL);
-}
-
 /**
  * Parses any incoming Telegram update, handling:
- * 1. Callback queries from inline keyboard Snipe buttons.
+ * 1. Callback queries that carry no executable action.
  * 2. `/start <token>` account linking tokens.
  * 3. `/start ref_<code_or_wallet>` referral onboarding.
- * 4. Bot commands (`/start`, `/help`, `/referral`).
+ * 4. Bot commands (`/start`, `/help`, `/status`, `/referral`).
  */
 export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate {
   if (!update || typeof update !== "object") {
     return { kind: "invalid", reason: "not an object" };
   }
 
-  // 1. Check for callback query (e.g. Snipe button click)
+  // 1. Callback queries are acknowledged but carry no executable action.
   const cbUpdate = update as CallbackQueryUpdate;
   if (cbUpdate.callback_query && typeof cbUpdate.callback_query === "object") {
     const cb = cbUpdate.callback_query;
@@ -209,35 +165,10 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
       return { kind: "invalid", reason: "missing callback query id or chat id" };
     }
 
-    if (rawData.startsWith("snipe:")) {
-      const parts = rawData.split(":");
-      const mint = parts[1]?.trim() ?? "";
-      const amountStr = parts[2]?.trim() ?? "";
-
-      if (BASE58_MINT_RE.test(mint)) {
-        if (amountStr === "custom") {
-          return {
-            kind: "callback_snipe_custom",
-            id: queryId,
-            chatId,
-            tokenMint: mint,
-          };
-        }
-
-        const amountLamports = parseSnipeSolToLamports(amountStr);
-        if (amountLamports !== null) {
-          return {
-            kind: "callback_snipe",
-            id: queryId,
-            chatId,
-            tokenMint: mint,
-            amountSol: lamportsToSolAmount(amountLamports),
-          };
-        }
-      }
-    }
-
-    return { kind: "ignored", reason: "unrecognized callback data" };
+    return {
+      kind: "ignored",
+      reason: rawData ? "callback actions are disabled" : "missing callback data",
+    };
   }
 
   // 2. Fall back to standard message handling
@@ -270,23 +201,6 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
         };
       }
 
-      // Check for /snipe <mint> <amount>
-      const snipeMatch =
-        /^\/snipe(?:@\w+)?(?:\s+([1-9A-HJ-NP-Za-km-z]{32,44}))(?:\s+([0-9]+(?:\.[0-9]+)?))\s*$/.exec(
-          text,
-        );
-      if (snipeMatch && snipeMatch[1] && snipeMatch[2]) {
-        const amountLamports = parseSnipeSolToLamports(snipeMatch[2]);
-        if (amountLamports !== null) {
-          return {
-            kind: "snipe_command",
-            chatId,
-            tokenMint: snipeMatch[1],
-            amountSol: lamportsToSolAmount(amountLamports),
-          };
-        }
-      }
-
       // Check for /start ref_<code_or_wallet>
       const refMatch = /^\/start(?:@\w+)?\s+ref_([A-Za-z0-9_-]+)$/.exec(text);
       if (refMatch && refMatch[1]) {
@@ -305,7 +219,7 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
         return { kind: "points_command", chatId };
       }
 
-      if (text.startsWith("/help") || text.startsWith("/start")) {
+      if (text.startsWith("/help") || text.startsWith("/status") || text.startsWith("/start")) {
         return { kind: "command", chatId, command: text.split(" ")[0]?.split("@")[0] ?? "/help" };
       }
     }
