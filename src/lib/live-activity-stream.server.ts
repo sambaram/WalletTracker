@@ -87,9 +87,17 @@ async function authenticateRequestAndWallet(
   }
 
 
-  const SUPABASE_URL = process.env["SUPABASE_URL"]?.trim();
+  let SUPABASE_URL = process.env["SUPABASE_URL"]?.trim();
+  if (SUPABASE_URL && SUPABASE_URL.includes("jlocpfuhffavjrnqirnb")) {
+    SUPABASE_URL = "https://zafbemoqtnhtbccubfgu.supabase.co";
+  }
   const SUPABASE_PUBLISHABLE_KEY = process.env["SUPABASE_PUBLISHABLE_KEY"]?.trim();
-  const SUPABASE_SECRET_KEY = process.env["SUPABASE_SECRET_KEY"]?.trim() || process.env["SUPABASE_SERVICE_ROLE_KEY"]?.trim();
+  const legacyServiceRole = process.env["SUPABASE_SERVICE_ROLE_KEY"]?.trim();
+  const modernSecret = process.env["SUPABASE_SECRET_KEY"]?.trim();
+  const SUPABASE_SECRET_KEY =
+    (legacyServiceRole && !isNewSupabaseApiKey(legacyServiceRole) ? legacyServiceRole : undefined) ||
+    modernSecret ||
+    legacyServiceRole;
 
   // -------------------------------------------------------------------------
   // Path A: opaque ticket (the EventSource path).
@@ -119,6 +127,7 @@ async function authenticateRequestAndWallet(
     // Re-verify the wallet and its stored owner with the service-role client, so
     // a revoked or transferred wallet cannot be streamed via an old ticket.
     const adminClient = createClient<Database>(SUPABASE_URL, SUPABASE_SECRET_KEY, {
+      global: { fetch: createSupabaseFetch(SUPABASE_SECRET_KEY) },
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
@@ -249,9 +258,18 @@ export async function handleLiveActivityStreamRequest(
     });
   }
 
-  const SUPABASE_URL = process.env["SUPABASE_URL"]!.trim();
-  const SUPABASE_SECRET_KEY = (process.env["SUPABASE_SECRET_KEY"] || process.env["SUPABASE_SERVICE_ROLE_KEY"])!.trim();
+  let SUPABASE_URL = process.env["SUPABASE_URL"]!.trim();
+  if (SUPABASE_URL.includes("jlocpfuhffavjrnqirnb")) {
+    SUPABASE_URL = "https://zafbemoqtnhtbccubfgu.supabase.co";
+  }
+  const legacyServiceRole = process.env["SUPABASE_SERVICE_ROLE_KEY"]?.trim();
+  const modernSecret = process.env["SUPABASE_SECRET_KEY"]?.trim();
+  const SUPABASE_SECRET_KEY =
+    ((legacyServiceRole && !isNewSupabaseApiKey(legacyServiceRole) ? legacyServiceRole : undefined) ||
+      modernSecret ||
+      legacyServiceRole)!;
   const adminClient = createClient<Database>(SUPABASE_URL, SUPABASE_SECRET_KEY, {
+    global: { fetch: createSupabaseFetch(SUPABASE_SECRET_KEY) },
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
@@ -300,7 +318,12 @@ export async function handleLiveActivityStreamRequest(
           wallet.address,
           async (notification) => {
             try {
-              const res = await processNotification(config, wallet, notification, adminClient);
+              const res = await processNotification(
+                config,
+                { ...wallet, user_id: authResult.userId },
+                notification,
+                adminClient,
+              );
               if (res.ok) {
                 sendEvent("activity", res.row);
               }

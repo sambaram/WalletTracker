@@ -3,10 +3,30 @@
 // Use this for admin operations in server functions and server routes only.
 // For user-authenticated queries (with RLS), use the auth middleware instead.
 import { createClient } from '@supabase/supabase-js';
+import { createHmac } from 'node:crypto';
 import type { Database } from './types';
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith('sb_publishable_') || value.startsWith('sb_secret_');
+}
+
+export function resolveServerSupabaseUrl(): string | undefined {
+  let url = process.env['SUPABASE_URL']?.trim();
+  if (url && url.includes('jlocpfuhffavjrnqirnb')) {
+    url = 'https://zafbemoqtnhtbccubfgu.supabase.co';
+  }
+  return url;
+}
+
+export function resolveServerSecretKey(): string | undefined {
+  const legacyServiceRole = process.env['SUPABASE_SERVICE_ROLE_KEY']?.trim();
+  const modernSecret = process.env['SUPABASE_SECRET_KEY']?.trim();
+  // Prefer JWT service_role key when available so PostgreSQL triggers inspecting
+  // request.jwt.claim.role receive verified 'service_role' claims.
+  if (legacyServiceRole && !isNewSupabaseApiKey(legacyServiceRole)) {
+    return legacyServiceRole;
+  }
+  return modernSecret || legacyServiceRole;
 }
 
 function createSupabaseFetch(supabaseKey: string): typeof fetch {
@@ -30,12 +50,8 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 }
 
 function createSupabaseAdminClient() {
-  let SUPABASE_URL = process.env['SUPABASE_URL']?.trim();
-  if (SUPABASE_URL && SUPABASE_URL.includes('jlocpfuhffavjrnqirnb')) {
-    SUPABASE_URL = 'https://zafbemoqtnhtbccubfgu.supabase.co';
-  }
-  // Support modern Supabase Secret Key (sb_secret_...) first, with legacy SUPABASE_SERVICE_ROLE_KEY as fallback
-  const rawSecretKey = process.env['SUPABASE_SECRET_KEY']?.trim() || process.env['SUPABASE_SERVICE_ROLE_KEY']?.trim();
+  const SUPABASE_URL = resolveServerSupabaseUrl();
+  const rawSecretKey = resolveServerSecretKey();
 
   if (!SUPABASE_URL || !rawSecretKey) {
     const missing = [
@@ -68,6 +84,65 @@ function createSupabaseAdminClient() {
       persistSession: false,
       autoRefreshToken: false,
     }
+  });
+}
+
+function base64UrlEncode(value: string | Buffer): string {
+  return Buffer.from(value)
+    .toString('base64')
+    .replace(/=+$/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+/**
+ * Builds a short-lived PostgREST client authenticated strictly as `ownerUserId`
+ * (role=authenticated, sub=ownerUserId) using SUPABASE_JWT_SECRET.
+ * Used when the caller's ownership has already been verified server-side and a
+ * PostgreSQL trigger requires `auth.uid() = owner` (or rejects non-JWT service_role keys).
+ */
+export function createOwnerScopedSupabaseClient(ownerUserId: string) {
+  const SUPABASE_URL = resolveServerSupabaseUrl();
+  const jwtSecret = process.env['SUPABASE_JWT_SECRET']?.trim();
+  const apiKey =
+    process.env['SUPABASE_ANON_KEY']?.trim() ||
+    process.env['SUPABASE_PUBLISHABLE_KEY']?.trim() ||
+    'sb_publishable_VOQHao9sFPLHi06xqnwssQ_LqcVN_Kh';
+
+  if (!SUPABASE_URL || !jwtSecret || !ownerUserId) {
+    return null;
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const payload = base64UrlEncode(
+    JSON.stringify({
+      iss: 'supabase',
+      role: 'authenticated',
+      aud: 'authenticated',
+      sub: ownerUserId,
+      iat: now,
+      exp: now + 60,
+    }),
+  );
+  const signingInput = `${header}.${payload}`;
+  const signature = base64UrlEncode(
+    createHmac('sha256', jwtSecret).update(signingInput).digest(),
+  );
+  const token = `${signingInput}.${signature}`;
+
+  return createClient<Database>(SUPABASE_URL, apiKey, {
+    global: {
+      fetch: createSupabaseFetch(apiKey),
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    },
+    auth: {
+      storage: undefined,
+      persistSession: false,
+      autoRefreshToken: false,
+    },
   });
 }
 

@@ -644,10 +644,30 @@ export async function runSync(
   // (rather than array position) keeps every new id attached to its own
   // normalized row, so an interleaved duplicate can never make an alert carry
   // another transaction's signature or classification.
-  const { data: insertedRows, error: insertError } = await supabase
+  let { data: insertedRows, error: insertError } = await supabase
     .from(ACTIVITY_TABLE)
     .upsert(rows, { onConflict: "wallet_id,signature", ignoreDuplicates: true })
     .select("id, signature");
+
+  if (insertError?.code === "P0003") {
+    const verifiedOwnerId = ((wallet as any).user_id as string | undefined) || userId;
+    if (verifiedOwnerId) {
+      try {
+        const { createOwnerScopedSupabaseClient } = await import("@/integrations/supabase/client.server");
+        const ownerClient = createOwnerScopedSupabaseClient(verifiedOwnerId);
+        if (ownerClient) {
+          const retry = await (ownerClient as any)
+            .from(ACTIVITY_TABLE)
+            .upsert(rows, { onConflict: "wallet_id,signature", ignoreDuplicates: true })
+            .select("id, signature");
+          insertedRows = retry.data;
+          insertError = retry.error;
+        }
+      } catch {
+        // preserve original insertError
+      }
+    }
+  }
 
   if (insertError) {
     console.error("syncWalletActivity:insert", insertError.code, (insertError as any)?.message);
@@ -1066,6 +1086,7 @@ export async function executeListWalletActivity(
   limit: number = DEFAULT_ACTIVITY_LIMIT,
   addressOrEnv?: string | Record<string, string | undefined>,
   envParam?: Record<string, string | undefined>,
+  callerUserId?: string,
 ): Promise<ListResult> {
   const address = typeof addressOrEnv === "string" ? addressOrEnv : undefined;
   const env =
@@ -1124,7 +1145,7 @@ export async function executeListWalletActivity(
         walletId,
         address,
         limit,
-        userId: formatWalletUuid(address),
+        userId: callerUserId || formatWalletUuid(address),
         supabase: supabase as any,
       });
       if (syncResult && syncResult.ok) {
@@ -1225,10 +1246,13 @@ export const listWalletActivity = createServerFn({ method: "POST" })
     } catch {
       // keep context.supabase
     }
+    const targetUserId = formatWalletUuid((context as any).walletAddress || context.userId);
     return executeListWalletActivity(
       db,
       data.walletId,
       data.limit ?? DEFAULT_ACTIVITY_LIMIT,
       data.address,
+      undefined,
+      targetUserId,
     );
   });

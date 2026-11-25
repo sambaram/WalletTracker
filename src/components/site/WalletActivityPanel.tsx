@@ -125,7 +125,7 @@ export function WalletActivityPanel({
 
   const handleNewActivity = React.useCallback(
     (newRow: ActivityRow) => {
-      qc.setQueryData(["activity", walletId], (prev: any) => {
+      const prependRow = (prev: any) => {
         if (!prev || !prev.ok) return prev;
         if (prev.rows.some((r: ActivityRow) => r.signature === newRow.signature)) {
           return prev;
@@ -134,7 +134,9 @@ export function WalletActivityPanel({
           ...prev,
           rows: [newRow, ...prev.rows],
         };
-      });
+      };
+      qc.setQueryData(["activity", walletId, address], prependRow);
+      qc.setQueryData(["activity", walletId], prependRow);
 
       setNewlyReceivedIds((prev) => new Set(prev).add(newRow.id));
       toast.info(
@@ -149,7 +151,7 @@ export function WalletActivityPanel({
         });
       }, 6000);
     },
-    [qc, walletId],
+    [qc, walletId, address],
   );
 
   const handleGapRecovery = React.useCallback(async () => {

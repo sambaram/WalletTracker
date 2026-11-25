@@ -176,7 +176,7 @@ export async function fetchRawTransactionSingleFlight(
  */
 export async function processLiveNotification(
   config: RpcConfig,
-  wallet: { id: string; address: string; checkpoint_signature?: string | null },
+  wallet: { id: string; address: string; checkpoint_signature?: string | null; user_id?: string | null },
   notification: SolanaLogNotification,
   supabase: SupabaseClient,
   fetchImpl: typeof fetch = fetch,
@@ -225,13 +225,30 @@ export async function processLiveNotification(
   };
 
   // 4. Idempotently persist to public.wallet_activity
-  const { data: insertedRows, error: insertError } = await supabase
+  let { data: insertedRows, error: insertError } = await supabase
     .from(ACTIVITY_TABLE)
     .upsert(rowToInsert, { onConflict: "wallet_id,signature", ignoreDuplicates: true })
     .select("id, created_at");
 
+  if (insertError?.code === "P0003" && wallet.user_id) {
+    try {
+      const { createOwnerScopedSupabaseClient } = await import("@/integrations/supabase/client.server");
+      const ownerClient = createOwnerScopedSupabaseClient(wallet.user_id);
+      if (ownerClient) {
+        const retry = await (ownerClient as any)
+          .from(ACTIVITY_TABLE)
+          .upsert(rowToInsert, { onConflict: "wallet_id,signature", ignoreDuplicates: true })
+          .select("id, created_at");
+        insertedRows = retry.data;
+        insertError = retry.error;
+      }
+    } catch {
+      // preserve original insertError
+    }
+  }
+
   if (insertError) {
-    console.error("processLiveNotification:insert", insertError.code);
+    console.error("processLiveNotification:insert", insertError.code, (insertError as any)?.message);
     return { ok: false, reason: `Database insert failed: ${insertError.code}` };
   }
 
