@@ -215,9 +215,15 @@ export function WalletActivityPanel({
       qc.setQueryData(["activity", walletId], prependRow);
 
       setNewlyReceivedIds((prev) => new Set(prev).add(newRow.id));
-      toast.info(
-        `New on-chain activity: ${shortAddress(newRow.signature, 6)} (${formatClassificationLabel(newRow.classification)})`,
-      );
+      const isNoiseOrObserved =
+        newRow.status === "failed" ||
+        (newRow.is_signer === false && newRow.is_fee_payer === false);
+      if (!isNoiseOrObserved) {
+        toast.info(
+          `New on-chain activity: ${shortAddress(newRow.signature, 6)} (${formatClassificationLabel(newRow.classification)})`,
+          { id: "live-activity-toast" },
+        );
+      }
 
       setTimeout(() => {
         setNewlyReceivedIds((prev) => {
