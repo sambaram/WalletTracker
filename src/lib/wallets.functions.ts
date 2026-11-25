@@ -122,11 +122,12 @@ export const listWallets = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false });
 
       if (error) {
-        console.error("listWallets", error.code);
+        console.error("listWallets", error.code, error.message, (error as any)?.details);
         return { ok: false as const, wallets: [] };
       }
       return { ok: true as const, wallets: data ?? [] };
-    } catch {
+    } catch (err: any) {
+      console.error("listWallets:exception", err?.message || String(err));
       return { ok: false as const, wallets: [] };
     }
   });

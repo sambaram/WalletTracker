@@ -363,7 +363,7 @@ export async function runSync(
   // Auto-upsert into tracked_wallets so the wallet is permanently recorded for this user
   if (!wallet && targetAddress && isValidSolanaAddress(targetAddress)) {
     try {
-      const { data: upserted } = await (supabase as any)
+      const { data: upserted, error: upsertErr } = await (supabase as any)
         .from("tracked_wallets")
         .upsert(
           {
@@ -380,9 +380,11 @@ export async function runSync(
       if (upserted) {
         wallet = upserted;
         walletError = null;
+      } else if (upsertErr) {
+        console.error("syncWalletActivity:autoUpsert", upsertErr.code, upsertErr.message, upsertErr.details);
       }
-    } catch {
-      // fallback
+    } catch (err: any) {
+      console.error("syncWalletActivity:autoUpsert:exception", err?.message || String(err));
     }
 
     if (!wallet) {

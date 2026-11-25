@@ -26,7 +26,7 @@ function isNewSupabaseApiKey(value: string): boolean {
 }
 
 function createSupabaseFetch(supabaseKey: string): typeof fetch {
-  return (input, init) => {
+  return async (input, init) => {
     const headers = new Headers(
       typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined,
     );
@@ -37,7 +37,26 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
       headers.delete("Authorization");
     }
     headers.set("apikey", supabaseKey);
-    return fetch(input, { ...init, headers });
+    let signal = init?.signal;
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      const timeoutSignal = AbortSignal.timeout(8_000);
+      signal =
+        signal && typeof AbortSignal.any === "function"
+          ? AbortSignal.any([signal, timeoutSignal])
+          : signal ?? timeoutSignal;
+    }
+    try {
+      return await fetch(input, { ...init, headers, ...(signal ? { signal } : {}) });
+    } catch (err: any) {
+      const cause = err?.cause;
+      console.error(
+        "[Supabase Stream Fetch Error]",
+        err?.name || "Error",
+        err?.message || String(err),
+        cause ? `cause=${cause?.code || cause?.name || ""} ${cause?.message || String(cause)}` : "",
+      );
+      throw err;
+    }
   };
 }
 
@@ -276,14 +295,23 @@ export async function handleLiveActivityStreamRequest(
   const subscribeLogs = deps.subscribeLogs ?? subscribeWalletLogs;
   const processNotification = deps.processNotification ?? processLiveNotification;
 
+  const rpcConfig: RpcConfig = config;
+  const ownerUserId = authResult.userId;
+
   let subscription: SubscriptionHandle | null = null;
   let heartbeatTimer: any = null;
+  let closed = false;
+  let inFlight = 0;
+  const pendingNotifications: any[] = [];
+  const MAX_CONCURRENT_NOTIFICATIONS = 3;
+  const MAX_QUEUED_NOTIFICATIONS = 20;
 
   const stream = new ReadableStream({
     start(controller) {
       const encoder = new TextEncoder();
 
       function sendEvent(event: string, data: unknown) {
+        if (closed) return;
         try {
           const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
           controller.enqueue(encoder.encode(payload));
@@ -293,10 +321,39 @@ export async function handleLiveActivityStreamRequest(
       }
 
       function sendPing() {
+        if (closed) return;
         try {
           controller.enqueue(encoder.encode(": ping\n\n"));
         } catch {
           // Stream might be closed
+        }
+      }
+
+      function drainNotificationQueue() {
+        while (!closed && inFlight < MAX_CONCURRENT_NOTIFICATIONS && pendingNotifications.length > 0) {
+          const next = pendingNotifications.shift();
+          if (!next) break;
+          inFlight += 1;
+          Promise.resolve(
+            processNotification(
+              rpcConfig,
+              { ...wallet, user_id: ownerUserId },
+              next,
+              adminClient,
+            ),
+          )
+            .then((res) => {
+              if (!closed && res.ok) {
+                sendEvent("activity", res.row);
+              }
+            })
+            .catch((err) => {
+              console.error("LiveActivityStream:notificationError", err);
+            })
+            .finally(() => {
+              inFlight = Math.max(0, inFlight - 1);
+              drainNotificationQueue();
+            });
         }
       }
 
@@ -316,20 +373,14 @@ export async function handleLiveActivityStreamRequest(
         subscription = subscribeLogs(
           config,
           wallet.address,
-          async (notification) => {
-            try {
-              const res = await processNotification(
-                config,
-                { ...wallet, user_id: authResult.userId },
-                notification,
-                adminClient,
-              );
-              if (res.ok) {
-                sendEvent("activity", res.row);
-              }
-            } catch (err) {
-              console.error("LiveActivityStream:notificationError", err);
+          (notification) => {
+            if (closed) return;
+            if (pendingNotifications.length >= MAX_QUEUED_NOTIFICATIONS) {
+              // Drop oldest queued notification under extreme bursts (e.g. high-frequency sniper bots)
+              pendingNotifications.shift();
             }
+            pendingNotifications.push(notification);
+            drainNotificationQueue();
           },
           (err) => {
             console.error("LiveActivityStream:wssError", err.message);
@@ -342,6 +393,8 @@ export async function handleLiveActivityStreamRequest(
       }
     },
     cancel() {
+      closed = true;
+      pendingNotifications.length = 0;
       if (heartbeatTimer) {
         clearInterval(heartbeatTimer);
         heartbeatTimer = null;

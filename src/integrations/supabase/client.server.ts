@@ -30,7 +30,7 @@ export function resolveServerSecretKey(): string | undefined {
 }
 
 function createSupabaseFetch(supabaseKey: string): typeof fetch {
-  return (input, init) => {
+  return async (input, init) => {
     const headers = new Headers(
       typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined,
     );
@@ -45,7 +45,28 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
     }
 
     headers.set('apikey', supabaseKey);
-    return fetch(input, { ...init, headers });
+
+    let signal = init?.signal;
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      const timeoutSignal = AbortSignal.timeout(8_000);
+      signal =
+        signal && typeof AbortSignal.any === 'function'
+          ? AbortSignal.any([signal, timeoutSignal])
+          : signal ?? timeoutSignal;
+    }
+
+    try {
+      return await fetch(input, { ...init, headers, ...(signal ? { signal } : {}) });
+    } catch (err: any) {
+      const cause = err?.cause;
+      console.error(
+        '[Supabase Fetch Error]',
+        err?.name || 'Error',
+        err?.message || String(err),
+        cause ? `cause=${cause?.code || cause?.name || ''} ${cause?.message || String(cause)}` : '',
+      );
+      throw err;
+    }
   };
 }
 

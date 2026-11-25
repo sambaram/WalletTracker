@@ -44,10 +44,56 @@ export async function handleRpcHealthRequest(request: Request): Promise<Response
     console.error(`[health-rpc] NOT READY: status=${readiness.status}`);
   }
 
+  let dbProbe:
+    | {
+        ok: boolean;
+        latencyMs: number;
+        keyKind: "jwt" | "sb_secret" | "missing";
+        hostRef: string | null;
+        code?: string | null;
+        message?: string | null;
+      }
+    | undefined;
+
+  const url = new URL(request.url);
+  if (url.searchParams.get("db") === "1") {
+    const start = Date.now();
+    let keyKind: "jwt" | "sb_secret" | "missing" = "missing";
+    let hostRef: string | null = null;
+    try {
+      const { supabaseAdmin, resolveServerSecretKey, resolveServerSupabaseUrl } = await import(
+        "@/integrations/supabase/client.server"
+      );
+      const key = resolveServerSecretKey();
+      keyKind = !key ? "missing" : key.startsWith("sb_secret_") ? "sb_secret" : "jwt";
+      const resolvedUrl = resolveServerSupabaseUrl();
+      hostRef = resolvedUrl ? new URL(resolvedUrl).hostname.split(".")[0] ?? null : null;
+
+      const { error } = await (supabaseAdmin as any).from("plans").select("id").limit(1);
+      dbProbe = {
+        ok: !error,
+        latencyMs: Date.now() - start,
+        keyKind,
+        hostRef,
+        ...(error ? { code: error.code ?? null, message: error.message ?? null } : {}),
+      };
+    } catch (err: any) {
+      dbProbe = {
+        ok: false,
+        latencyMs: Date.now() - start,
+        keyKind,
+        hostRef,
+        code: null,
+        message: err?.message ?? "DB probe threw",
+      };
+    }
+  }
+
   return new Response(
     JSON.stringify({
       ok: healthy,
       rpc: readiness,
+      ...(dbProbe ? { db: dbProbe } : {}),
       timestamp: new Date().toISOString(),
     }),
     {
