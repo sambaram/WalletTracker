@@ -9,6 +9,8 @@ import {
   syncWalletActivity,
   type ActivityRow,
 } from "@/lib/activity.functions";
+import { inspectTokensSecurityFn } from "@/lib/aml.functions";
+import type { TokenSecurityIntelligence } from "@/lib/token-intelligence.server";
 import { explorerTxUrl, shortAddress } from "@/lib/solana";
 import { checkLocalOfacSanction } from "@/lib/aml-sanctions";
 import {
@@ -269,6 +271,38 @@ export function WalletActivityPanel({
       return res;
     },
   });
+
+  const uniqueTokenMints = React.useMemo(() => {
+    const rows = activity.data?.ok ? activity.data.rows : [];
+    const set = new Set<string>();
+    for (const r of rows) {
+      for (const d of r.token_deltas ?? []) {
+        if (d.mint && d.mint !== "So11111111111111111111111111111111111111112") {
+          set.add(d.mint);
+          if (set.size >= 20) break;
+        }
+      }
+      if (set.size >= 20) break;
+    }
+    return Array.from(set);
+  }, [activity.data]);
+
+  const inspectTokens = useServerFn(inspectTokensSecurityFn);
+  const tokenMetaQuery = useQuery({
+    queryKey: ["activity-token-security", uniqueTokenMints.join(",")],
+    enabled: uniqueTokenMints.length > 0 && typeof inspectTokens === "function",
+    staleTime: 120_000,
+    retry: false,
+    queryFn: async () => {
+      try {
+        const res = await inspectTokens({ data: { mints: uniqueTokenMints } });
+        return res && res.ok ? res.tokens : {};
+      } catch {
+        return {};
+      }
+    },
+  });
+  const tokenMap: Record<string, TokenSecurityIntelligence> = tokenMetaQuery.data ?? {};
 
   async function onRefresh() {
     setSyncing(true);
@@ -674,6 +708,24 @@ export function WalletActivityPanel({
                                 {row.token_deltas.length === 1 ? "" : "s"})
                               </span>
                             )}
+                            {row.token_deltas
+                              .map((d) => tokenMap[d.mint])
+                              .filter((m): m is TokenSecurityIntelligence => Boolean(m?.symbol))
+                              .slice(0, 2)
+                              .map((m) => (
+                                <span
+                                  key={m.mint}
+                                  className={cn(
+                                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono whitespace-nowrap shrink-0",
+                                    m.riskScore >= 45
+                                      ? "border-rose-400/35 bg-rose-500/15 text-rose-200"
+                                      : "border-emerald-400/25 bg-emerald-500/10 text-emerald-200",
+                                  )}
+                                >
+                                  {m.symbol}
+                                  {m.riskScore >= 45 ? ` · RISK ${m.riskScore}` : ""}
+                                </span>
+                              ))}
                           </div>
                           {(() => {
                             const aml = resolveRowAml(row);
@@ -1000,10 +1052,44 @@ export function WalletActivityPanel({
                                         {row.token_deltas.map((delta, idx) => {
                                           const { formatted, isPositive, isNegative } =
                                             resolveTokenDeltaView(delta);
+                                          const tMeta = tokenMap[delta.mint];
+                                          const usdEst =
+                                            tMeta?.priceUsd != null && delta.uiAmountDelta != null
+                                              ? Math.abs(delta.uiAmountDelta) * tMeta.priceUsd
+                                              : null;
                                           return (
                                             <tr key={idx} className="hover:bg-zinc-900/40">
                                               <td className="px-3 py-2 font-sans text-[11px] text-zinc-300">
-                                                {shortAddress(delta.mint, 6)}
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                  {tMeta?.logoUrl && (
+                                                    <img
+                                                      src={tMeta.logoUrl}
+                                                      alt={tMeta.symbol ?? delta.mint}
+                                                      className="h-4 w-4 rounded-full object-cover"
+                                                    />
+                                                  )}
+                                                  <span className="font-medium text-white">
+                                                    {tMeta?.symbol ?? shortAddress(delta.mint, 6)}
+                                                  </span>
+                                                  {tMeta?.symbol && (
+                                                    <span className="font-mono text-[10px] text-zinc-500">
+                                                      {shortAddress(delta.mint, 4)}
+                                                    </span>
+                                                  )}
+                                                  {tMeta && tMeta.riskScore >= 45 && (
+                                                    <span
+                                                      title={tMeta.signals.map((s) => s.label).join(" · ")}
+                                                      className="rounded border border-rose-400/35 bg-rose-500/15 px-1.5 py-0 text-[9px] font-mono text-rose-200 uppercase"
+                                                    >
+                                                      Risk {tMeta.riskScore}
+                                                    </span>
+                                                  )}
+                                                  {tMeta?.onChain?.isFreezable && !tMeta.isRegulatedStablecoin && (
+                                                    <span className="rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-0 text-[9px] font-mono text-amber-200">
+                                                      Freezeable
+                                                    </span>
+                                                  )}
+                                                </div>
                                               </td>
                                               <td
                                                 className={cn(
@@ -1013,7 +1099,12 @@ export function WalletActivityPanel({
                                                   !isPositive && !isNegative && "text-zinc-400",
                                                 )}
                                               >
-                                                {formatted}
+                                                <div>{formatted}</div>
+                                                {usdEst !== null && usdEst > 0.01 && (
+                                                  <div className="text-[10px] text-zinc-500 font-mono">
+                                                    ~${usdEst >= 1000 ? Math.round(usdEst).toLocaleString() : usdEst.toFixed(2)}
+                                                  </div>
+                                                )}
                                               </td>
                                               <td className="tabular px-3 py-2 text-right text-zinc-500 font-sans">
                                                 {delta.decimals}
@@ -1052,6 +1143,7 @@ export function WalletActivityPanel({
         onClose={() => setForensicRow(null)}
         walletAddress={address}
         isPro={isPro}
+        tokenMap={tokenMap}
       />
     </section>
   );

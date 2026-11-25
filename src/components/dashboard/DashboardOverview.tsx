@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   Activity,
@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   CheckCircle2,
+  Cpu,
   Plus,
   Radar,
   ScanSearch,
@@ -18,7 +19,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { listWalletActivity, type ActivityRow } from "@/lib/activity.functions";
+import { inspectTokensSecurityFn } from "@/lib/aml.functions";
 import { checkLocalOfacSanction } from "@/lib/aml-sanctions";
+import { computeWalletBehaviorProfile } from "@/lib/wallet-intelligence-algo";
 import { shortAddress } from "@/lib/solana";
 import { WhaleRadar } from "@/components/site/WhaleRadar";
 import { cn } from "@/lib/utils";
@@ -154,6 +157,28 @@ export function DashboardOverview({
   const riskAlertCount = stats.amlFlaggedRows + sanctionedWallets.length;
   const statsReady = hasLoadedStats && !isLoadingStats;
 
+  const behaviorProfile = useMemo(() => computeWalletBehaviorProfile(rows), [rows]);
+  const topFlowMints = useMemo(
+    () => behaviorProfile.tokenFlows.slice(0, 6).map((t) => t.mint),
+    [behaviorProfile.tokenFlows],
+  );
+  const inspectTokens = useServerFn(inspectTokensSecurityFn);
+  const tokenMetaQuery = useQuery({
+    queryKey: ["overview-token-meta", topFlowMints.join(",")],
+    enabled: topFlowMints.length > 0,
+    staleTime: 120_000,
+    retry: false,
+    queryFn: async () => {
+      try {
+        const res = await inspectTokens({ data: { mints: topFlowMints } });
+        return res.ok ? res.tokens : {};
+      } catch {
+        return {};
+      }
+    },
+  });
+  const tokenMap = tokenMetaQuery.data ?? {};
+
   return (
     <div className="space-y-8 max-w-4xl">
       {/* Calm Editorial Hero */}
@@ -286,6 +311,115 @@ export function DashboardOverview({
           </div>
         </div>
       </div>
+
+      {/* Algorithmic Behavior Profile & Net Token Flow Ledger */}
+      {statsReady && rows.length > 0 && (
+        <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-xl p-5 sm:p-6 shadow-[0_8px_30px_rgba(0,0,0,0.5)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.12] bg-white/[0.04]">
+                <Cpu className="h-4 w-4 text-emerald-400" />
+              </div>
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-zinc-500">
+                  Algorithmic Behavior Profiler · Deterministic Rule Engine
+                </div>
+                <div className="text-sm font-bold text-white flex flex-wrap items-center gap-2 mt-0.5">
+                  <span>{behaviorProfile.archetypeLabel}</span>
+                  <Badge className="rounded-full border border-emerald-400/30 bg-emerald-500/10 text-emerald-200 text-[9px] font-mono px-2 py-0">
+                    Rule Match {behaviorProfile.confidenceScore}%
+                  </Badge>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-1.5">
+                <span className="text-zinc-500 text-[10px] block">NET SOL FLOW</span>
+                <span className="text-white font-semibold">
+                  {(Number(behaviorProfile.solNetLamports) / 1_000_000_000).toFixed(4)} SOL
+                </span>
+              </div>
+              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-1.5">
+                <span className="text-zinc-500 text-[10px] block">BOT BURST ≤15S</span>
+                <span className="text-white font-semibold">
+                  {Math.round(behaviorProfile.burstCadenceRatio * 100)}%
+                </span>
+              </div>
+              <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-1.5">
+                <span className="text-zinc-500 text-[10px] block">FLIP CHURN</span>
+                <span className="text-white font-semibold">
+                  {Math.round(behaviorProfile.roundTripMintRatio * 100)}%
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {behaviorProfile.tokenFlows.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-500">
+                Top Net Token Flows (Noise Excluded)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                {behaviorProfile.tokenFlows.slice(0, 6).map((tf) => {
+                  const meta = tokenMap[tf.mint];
+                  const usdEst =
+                    meta?.priceUsd != null && tf.netUiAmount != null
+                      ? Math.abs(tf.netUiAmount) * meta.priceUsd
+                      : null;
+                  return (
+                    <div
+                      key={tf.mint}
+                      className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-3.5 py-2.5 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-white truncate">
+                            {meta?.symbol ?? shortAddress(tf.mint, 4)}
+                          </span>
+                          {tf.isRoundTripFlip && (
+                            <span className="rounded border border-amber-400/30 bg-amber-500/10 px-1 py-0 text-[9px] text-amber-200 font-mono">
+                              FLIP
+                            </span>
+                          )}
+                          {meta && meta.riskScore >= 45 && (
+                            <span className="rounded border border-rose-400/30 bg-rose-500/15 px-1 py-0 text-[9px] text-rose-200 font-mono">
+                              RUG RISK
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] font-mono text-zinc-500">
+                          {tf.inflowCount} in · {tf.outflowCount} out
+                        </div>
+                      </div>
+                      <div className="text-right font-mono shrink-0">
+                        <div
+                          className={cn(
+                            "text-xs font-semibold",
+                            tf.direction === "accumulated"
+                              ? "text-emerald-300"
+                              : tf.direction === "distributed"
+                                ? "text-rose-300"
+                                : "text-zinc-400",
+                          )}
+                        >
+                          {tf.netUiAmount !== null
+                            ? `${tf.netUiAmount > 0 ? "+" : ""}${tf.netUiAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+                            : tf.netRawAmount}
+                        </div>
+                        {usdEst !== null && usdEst > 0.01 && (
+                          <div className="text-[10px] text-zinc-500">
+                            ~${usdEst >= 1000 ? Math.round(usdEst).toLocaleString() : usdEst.toFixed(2)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Quick Actions */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -28,6 +28,7 @@ import {
   resolveTokenDeltaView,
 } from "@/lib/solana-format";
 import type { ActivityRow } from "@/lib/activity.functions";
+import type { TokenSecurityIntelligence } from "@/lib/token-intelligence.server";
 import { cn } from "@/lib/utils";
 import { ViralShareModal } from "./ViralShareModal";
 
@@ -92,6 +93,7 @@ interface TransactionForensicsDrawerProps {
   onClose: () => void;
   walletAddress: string;
   isPro?: boolean;
+  tokenMap?: Record<string, TokenSecurityIntelligence> | undefined;
 }
 
 export function TransactionForensicsDrawer({
@@ -99,6 +101,7 @@ export function TransactionForensicsDrawer({
   isOpen,
   onClose,
   walletAddress,
+  tokenMap,
 }: TransactionForensicsDrawerProps) {
   const [copiedField, setCopiedField] = React.useState<string | null>(null);
   const [showRawJson, setShowRawJson] = React.useState(false);
@@ -808,6 +811,11 @@ export function TransactionForensicsDrawer({
                     <tbody className="divide-y divide-white/[0.06]">
                       {row.token_deltas.map((delta, idx) => {
                         const { formatted, isPositive, isNegative } = resolveTokenDeltaView(delta);
+                        const tMeta = tokenMap?.[delta.mint];
+                        const usdEst =
+                          tMeta?.priceUsd != null && delta.uiAmountDelta != null
+                            ? Math.abs(delta.uiAmountDelta) * tMeta.priceUsd
+                            : null;
 
                         return (
                           <tr
@@ -815,10 +823,40 @@ export function TransactionForensicsDrawer({
                             className="hover:bg-[rgba(255,255,255,0.035)] transition-colors"
                           >
                             <td className="px-4 py-2.5 font-sans text-[11px]">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {tMeta?.logoUrl && (
+                                  <img
+                                    src={tMeta.logoUrl}
+                                    alt={tMeta.symbol ?? delta.mint}
+                                    className="h-4 w-4 rounded-full object-cover"
+                                  />
+                                )}
                                 <span className="text-white font-medium">
-                                  {shortAddress(delta.mint, 6)}
+                                  {tMeta?.symbol ? `${tMeta.symbol} (${shortAddress(delta.mint, 4)})` : shortAddress(delta.mint, 6)}
                                 </span>
+                                {tMeta?.onChain?.hasPermanentDelegate && (
+                                  <span className="rounded border border-rose-400/35 bg-rose-500/15 px-1.5 py-0 text-[9px] font-mono text-rose-200">
+                                    PermDelegate
+                                  </span>
+                                )}
+                                {tMeta?.onChain?.isFreezable && !tMeta.isRegulatedStablecoin && (
+                                  <span className="rounded border border-amber-400/35 bg-amber-500/10 px-1.5 py-0 text-[9px] font-mono text-amber-200">
+                                    FreezeActive
+                                  </span>
+                                )}
+                                {tMeta?.onChain?.isMintable && !tMeta.isRegulatedStablecoin && (
+                                  <span className="rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-0 text-[9px] font-mono text-amber-200">
+                                    Mintable
+                                  </span>
+                                )}
+                                {tMeta && tMeta.riskScore >= 45 && (
+                                  <span
+                                    title={tMeta.signals.map((s) => s.label).join(" · ")}
+                                    className="rounded border border-rose-400/35 bg-rose-500/15 px-1.5 py-0 text-[9px] font-mono text-rose-200"
+                                  >
+                                    Risk {tMeta.riskScore}/100
+                                  </span>
+                                )}
                                 <Button
                                   size="icon"
                                   variant="ghost"
@@ -849,7 +887,12 @@ export function TransactionForensicsDrawer({
                                 !isPositive && !isNegative && "text-zinc-400",
                               )}
                             >
-                              {formatted}
+                              <div>{formatted}</div>
+                              {usdEst !== null && usdEst > 0.01 && (
+                                <div className="text-[10px] text-zinc-500 font-mono">
+                                  ~${usdEst >= 1000 ? Math.round(usdEst).toLocaleString() : usdEst.toFixed(2)}
+                                </div>
+                              )}
                             </td>
                             <td className="px-4 py-2.5 text-right font-sans tabular-nums text-zinc-500">
                               {delta.decimals}

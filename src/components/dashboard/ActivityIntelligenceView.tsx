@@ -23,11 +23,16 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   getAmlStatusSummaryFn,
+  inspectTokensSecurityFn,
   screenWalletAmlFn,
+  traceFundingGraphFn,
   type ScreenWalletAmlResult,
 } from "@/lib/aml.functions";
 import type { SanctionedExposureHit, WalletAmlExposureReport } from "@/lib/aml-screening.server";
+import type { AlgorithmicFundingGraph } from "@/lib/funding-graph.server";
+import type { TokenSecurityIntelligence } from "@/lib/token-intelligence.server";
 import type { AmlRiskLevel } from "@/lib/aml-sanctions";
+import { FundingFlowGraph } from "./FundingFlowGraph";
 import {
   explorerAccountUrl,
   explorerTxUrl,
@@ -160,6 +165,11 @@ export function ActivityIntelligenceView({
   const [isScanning, setIsScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [report, setReport] = useState<WalletAmlExposureReport | null>(null);
+  const [fundingGraph, setFundingGraph] = useState<AlgorithmicFundingGraph | null>(null);
+  const [tokenMintInput, setTokenMintInput] = useState("");
+  const [tokenAudit, setTokenAudit] = useState<TokenSecurityIntelligence | null>(null);
+  const [isAuditingToken, setIsAuditingToken] = useState(false);
+  const [tokenAuditError, setTokenAuditError] = useState<string | null>(null);
   const autoFilledAddress = useRef(defaultAddress);
   const pendingAutoScan = useRef<string | null>(readScanParamAddress());
 
@@ -199,6 +209,8 @@ export function ActivityIntelligenceView({
   }, []);
 
   const scanWallet = useServerFn(screenWalletAmlFn);
+  const traceGraph = useServerFn(traceFundingGraphFn);
+  const inspectTokens = useServerFn(inspectTokensSecurityFn);
   const getAmlStatus = useServerFn(getAmlStatusSummaryFn);
 
   const feedStatusQuery = useQuery({
@@ -253,11 +265,13 @@ export function ActivityIntelligenceView({
     setIsScanning(true);
     setScanError(null);
     try {
-      const res: ScreenWalletAmlResult = await scanWallet({
-        data: { address, maxTxs: scanDepth },
-      });
+      const [res, graphRes] = await Promise.all([
+        scanWallet({ data: { address, maxTxs: scanDepth } }),
+        traceGraph({ data: { address, rootMaxTxs: Math.min(scanDepth, 12) } }).catch(() => null),
+      ]);
       if (!res.ok) {
         setReport(null);
+        setFundingGraph(null);
         setScanError(
           res.code === "invalid_address"
             ? res.message
@@ -267,11 +281,37 @@ export function ActivityIntelligenceView({
       }
       setScanAddress(address);
       setReport(res.report);
+      setFundingGraph(graphRes && graphRes.ok ? graphRes.graph : null);
     } catch {
       setReport(null);
+      setFundingGraph(null);
       setScanError("The AML scan could not complete. Verify RPC availability and try again.");
     } finally {
       setIsScanning(false);
+    }
+  }
+
+  async function runTokenAudit(rawMint: string) {
+    const cleanMint = rawMint.trim();
+    if (!isValidSolanaAddress(cleanMint)) {
+      setTokenAuditError("Enter a valid Solana Token Mint address (32–44 base58 chars).");
+      return;
+    }
+    setIsAuditingToken(true);
+    setTokenAuditError(null);
+    try {
+      const res = await inspectTokens({ data: { mints: [cleanMint] } });
+      if (!res.ok || !res.tokens[cleanMint]) {
+        setTokenAudit(null);
+        setTokenAuditError(res.ok ? "Mint metadata unavailable." : res.message);
+        return;
+      }
+      setTokenAudit(res.tokens[cleanMint] ?? null);
+    } catch {
+      setTokenAudit(null);
+      setTokenAuditError("Unable to inspect token mint on-chain.");
+    } finally {
+      setIsAuditingToken(false);
     }
   }
 
@@ -517,6 +557,69 @@ export function ActivityIntelligenceView({
               </div>
             )}
           </div>
+
+          {/* 2-Hop Algorithmic Funding Flow Graph & Taint Propagation */}
+          {fundingGraph && (
+            <div className="rounded-2xl border border-white/[0.08] bg-black/60 p-5 sm:p-6 backdrop-blur-xl shadow-[0_8px_30px_rgba(0,0,0,0.5)] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold font-sans text-white flex items-center gap-2">
+                    <Radar className="h-4 w-4 text-sky-400" />
+                    2-Hop Algorithmic Funding Graph &amp; Taint Decay
+                  </h3>
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    Pure Best-First BFS over SOL transfers ({fundingGraph.hopsExplored} hops ·{" "}
+                    {fundingGraph.rpcRequestsUsed} RPC calls). Click any neighbor node to pivot trace.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+                  <span
+                    className={cn(
+                      "rounded-full border px-2.5 py-0.5",
+                      fundingGraph.summary.singleSourceControlled
+                        ? "border-amber-400/35 bg-amber-500/10 text-amber-200"
+                        : "border-white/15 bg-white/5 text-zinc-300",
+                    )}
+                    title="Herfindahl-Hirschman Index (0 = diversified, 1 = single source funded)"
+                  >
+                    HHI Concentration: {fundingGraph.summary.funderHhi.toFixed(2)}
+                    {fundingGraph.summary.singleSourceControlled ? " (Single-Source)" : ""}
+                  </span>
+                  <span
+                    className={cn(
+                      "rounded-full border px-2.5 py-0.5",
+                      fundingGraph.summary.maxTaintScore >= 40
+                        ? "border-rose-400/35 bg-rose-500/15 text-rose-200"
+                        : "border-emerald-400/30 bg-emerald-500/10 text-emerald-200",
+                    )}
+                  >
+                    Max Taint: {fundingGraph.summary.maxTaintScore}/100
+                  </span>
+                </div>
+              </div>
+
+              {fundingGraph.summary.cexOrigins.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+                    CEX Provenance:
+                  </span>
+                  {fundingGraph.summary.cexOrigins.map((cex) => (
+                    <span
+                      key={cex.address}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] text-emerald-200 font-medium"
+                    >
+                      {cex.label} · Hop -{cex.hop}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <FundingFlowGraph
+                graph={fundingGraph}
+                onPivotAddress={(addr) => void runScan(addr)}
+              />
+            </div>
+          )}
 
           {/* Layer Status */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -861,6 +964,181 @@ export function ActivityIntelligenceView({
           )}
         </div>
       )}
+
+      {/* Algorithmic On-Chain SPL Token Rug & Authority Auditor */}
+      <div className="rounded-2xl border border-white/[0.08] bg-black/60 p-5 sm:p-8 backdrop-blur-2xl shadow-[0_10px_35px_rgba(0,0,0,0.5)] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-white font-display flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 text-amber-400" />
+              On-Chain SPL Token Rug &amp; Authority Auditor
+            </h3>
+            <p className="text-xs text-zinc-400 mt-1">
+              Decodes raw 82-byte SPL &amp; Token-2022 mint buffers directly via RPC plus DexScreener
+              liquidity (zero LLM — pure binary byte verification).
+            </p>
+          </div>
+          <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 border border-white/10 rounded-full px-2.5 py-0.5 bg-white/[0.03]">
+            SPL + Token-2022 TLV
+          </span>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runTokenAudit(tokenMintInput);
+          }}
+          className="flex flex-col sm:flex-row gap-2.5"
+        >
+          <input
+            type="text"
+            value={tokenMintInput}
+            onChange={(e) => {
+              setTokenMintInput(e.target.value);
+              if (tokenAuditError) setTokenAuditError(null);
+            }}
+            placeholder="Paste Solana Token Mint address (e.g. EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v)"
+            aria-label="Solana token mint to audit"
+            className="w-full h-10 rounded-xl border border-white/[0.1] bg-black/70 px-3.5 text-xs font-mono text-white placeholder:text-zinc-600 focus:border-white/30 focus:outline-none"
+          />
+          <Button
+            type="submit"
+            disabled={isAuditingToken}
+            className="h-10 rounded-xl bg-white/[0.09] text-white border border-white/[0.16] hover:bg-white/[0.16] text-xs font-semibold px-5 cursor-pointer shrink-0"
+          >
+            {isAuditingToken ? (
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileSearch className="mr-1.5 h-3.5 w-3.5" />
+            )}
+            Audit Token Mint
+          </Button>
+        </form>
+
+        {tokenAuditError && (
+          <div className="rounded-xl border border-rose-400/25 bg-rose-500/[0.06] px-4 py-2.5 text-xs text-rose-200">
+            {tokenAuditError}
+          </div>
+        )}
+
+        {tokenAudit && (
+          <div className="rounded-xl border border-white/[0.09] bg-black/45 p-4 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                {tokenAudit.logoUrl && (
+                  <img
+                    src={tokenAudit.logoUrl}
+                    alt={tokenAudit.symbol ?? tokenAudit.mint}
+                    className="h-7 w-7 rounded-full border border-white/15 object-cover"
+                  />
+                )}
+                <div>
+                  <div className="flex items-center gap-2 font-semibold text-white">
+                    <span>{tokenAudit.symbol ?? shortAddress(tokenAudit.mint, 5)}</span>
+                    {tokenAudit.name && (
+                      <span className="text-zinc-400 font-normal">{tokenAudit.name}</span>
+                    )}
+                    {tokenAudit.isRegulatedStablecoin && (
+                      <Badge className="rounded-full bg-emerald-500/15 text-emerald-300 border-emerald-400/30 text-[9px] px-2 py-0">
+                        Regulated Stablecoin
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                    {tokenAudit.onChain?.program ?? "spl-token"}
+                    {tokenAudit.priceUsd !== null ? ` · $${tokenAudit.priceUsd.toPrecision(4)}` : ""}
+                    {tokenAudit.liquidityUsd !== null
+                      ? ` · Liq $${Math.round(tokenAudit.liquidityUsd).toLocaleString()}`
+                      : ""}
+                  </div>
+                </div>
+              </div>
+              <Badge
+                className={cn(
+                  "rounded-full border px-3 py-0.5 text-[10px] font-mono uppercase",
+                  RISK_PRESENTATION[tokenAudit.riskLevel].chip,
+                )}
+              >
+                Token Risk {tokenAudit.riskScore}/100 ({RISK_PRESENTATION[tokenAudit.riskLevel].label})
+              </Badge>
+            </div>
+
+            {tokenAudit.onChain && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2">
+                  <div className="text-[9px] uppercase text-zinc-500">Mint Authority</div>
+                  <div
+                    className={cn(
+                      "mt-0.5 font-mono font-semibold",
+                      tokenAudit.onChain.isMintable && !tokenAudit.isRegulatedStablecoin
+                        ? "text-amber-300"
+                        : "text-emerald-300",
+                    )}
+                  >
+                    {tokenAudit.onChain.isMintable ? "ACTIVE" : "REVOKED"}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2">
+                  <div className="text-[9px] uppercase text-zinc-500">Freeze Authority</div>
+                  <div
+                    className={cn(
+                      "mt-0.5 font-mono font-semibold",
+                      tokenAudit.onChain.isFreezable && !tokenAudit.isRegulatedStablecoin
+                        ? "text-rose-300"
+                        : "text-emerald-300",
+                    )}
+                  >
+                    {tokenAudit.onChain.isFreezable ? "ACTIVE" : "REVOKED"}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2">
+                  <div className="text-[9px] uppercase text-zinc-500">Perm. Delegate</div>
+                  <div
+                    className={cn(
+                      "mt-0.5 font-mono font-semibold",
+                      tokenAudit.onChain.hasPermanentDelegate ? "text-rose-300" : "text-emerald-300",
+                    )}
+                  >
+                    {tokenAudit.onChain.hasPermanentDelegate ? "DETECTED" : "NONE"}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2">
+                  <div className="text-[9px] uppercase text-zinc-500">Hook / Tax Fee</div>
+                  <div
+                    className={cn(
+                      "mt-0.5 font-mono font-semibold",
+                      tokenAudit.onChain.hasTransferHook || tokenAudit.onChain.hasTransferFee
+                        ? "text-amber-300"
+                        : "text-emerald-300",
+                    )}
+                  >
+                    {tokenAudit.onChain.hasTransferHook || tokenAudit.onChain.hasTransferFee
+                      ? "PRESENT"
+                      : "NONE"}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tokenAudit.signals.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                {tokenAudit.signals.map((sig) => (
+                  <div
+                    key={sig.code}
+                    className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-medium text-white">{sig.label}: </span>
+                      <span className="text-zinc-400">{sig.detail}</span>
+                    </div>
+                    <span className="font-mono text-[10px] text-zinc-500 shrink-0">+{sig.weight}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Engine Surface Archetypes / Empty State */}
       <div className="rounded-2xl border border-white/[0.08] bg-black/60 p-6 sm:p-8 backdrop-blur-2xl shadow-[0_10px_35px_rgba(0,0,0,0.5)]">
