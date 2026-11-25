@@ -1,24 +1,43 @@
-# Entire Page Pixel Catcher
+# CADELYT
 
-Implement exactly the screenshot and nothing else
+**Solana Wallet Intelligence, Zero-Noise Telemetry & 1-Hop AML Compliance Terminal.**
 
-This project was built with [Lovable](https://lovable.dev).
+Live Production: [https://cadelyt.com](https://cadelyt.com)
 
-## Build with Lovable
+---
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/a36ca7e6-582d-40cf-b78f-cc30216a52a1).
+## Core Capabilities
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+- **Zero-Noise Whale Tracking:** Separates real wallet execution (`SIGNER_FEE_PAYER`, `SIGNER_NON_PAYER`, `WRITABLE_TARGET`) from passive MEV/aggregator mentions (`OBSERVED_ONLY` with `0 SOL` fee) and unsolicited micro-SOL dusting.
+- **Scammer & Address Poisoning Detection:** Pure deterministic detection of lookalike address-poisoning transfers, spam token airdrops, and suspicious failed drain patterns (`src/lib/scam-detector.ts`).
+- **2-Layer AML & 1-Hop Source-of-Funds Screening:**
+  - **Layer 1 (0ms):** Built-in US Treasury OFAC SDN Solana list + live `sdn.csv` sync + custom/Supabase blocklists.
+  - **Layer 2 (API):** Optional Scorechain Sanctions API integration with bounded caching.
+  - **1-Hop Upstream Forensics:** Traces recent inbound SOL funders, co-signers, privacy pools (Elusiv, Light Protocol), and cross-chain bridges (Wormhole, deBridge, Mayan, Allbridge).
+- **Real-Time Solana Telemetry:** Dedicated QuickNode Pro RPC/WSS streaming (`logsSubscribe`), single-flight transaction deduplication, exact `BigInt` SPL token & SOL balance delta calculation, and Jito/Helius MEV tip verification (`COMMITTED` vs `ATTEMPTED_REVERTED`).
+- **Noise-Filtered Telegram Alerts:** Real-time per-user Telegram notifications with automated `OBSERVED_ONLY` / dusting suppression and `[SCAM / AML WARNING]` badges.
 
-## Development
+---
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## Tech Stack
 
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+- **Framework:** TanStack Start + React + Vite + TypeScript (`exactOptionalPropertyTypes: true`)
+- **Database & Auth:** Supabase PostgreSQL (RLS + Sign-In With Solana / SIWS)
+- **Blockchain RPC:** QuickNode Solana Mainnet (HTTP + WebSocket)
+- **Deployment:** Vercel (Nitro / Fluid Compute)
+
+---
+
+## Local Development
+
+```bash
+npm install
 npm run dev
+```
+
+Run TypeScript check & tests:
+
+```bash
+npx tsc --noEmit
+npx vitest run
 ```
