@@ -1,44 +1,102 @@
 /**
- * QuickNode Streams Webhook Handler for 24/7 Sub-Second Solana Alerts.
+ * QuickNode Streams Webhook Handler — Pure Swap Filter (24/7 Sub-Second Alerts).
  *
- * Receives push notifications from QuickNode Streams (Solana Mainnet blocks/txs),
- * verifies authenticity via HMAC-SHA256 (`x-qn-signature` + `x-qn-nonce` + `x-qn-timestamp`)
- * or shared bearer/header secret, matches involved addresses against `tracked_wallets`,
- * persists new activity idempotently, and dispatches instant Telegram alerts.
+ * Filtering & Alert Rules:
+ * 1. Ignore if `meta.err !== null` or the tracked wallet is NOT a signer.
+ * 2. Compute net balance delta (post - pre) strictly for the tracked wallet only
+ *    (native SOL via preBalances/postBalances and SPL tokens via owner === wallet).
+ * 3. Emit alerts ONLY for genuine Swaps above 0.05 SOL:
+ *    - BUY:  SOL delta < -0.05 SOL AND at least 1 non-WSOL SPL token delta > 0
+ *    - SELL: SOL delta > +0.05 SOL AND at least 1 non-WSOL SPL token delta < 0
+ *    Transfers, 0.002 SOL rent reclaims, and spam/dust airdrops are ignored.
+ * 4. Deduplicate by signature and debounce/group consecutive swaps for the same
+ *    (wallet, side, tokenMint) within a 10-second window into a single alert.
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { ACTIVITY_TABLE } from "./activity.functions";
 import { normalizeActivity } from "./solana-activity";
+import { shortAddress } from "./solana";
 import type { RawTransaction, SignatureInfo } from "./solana-rpc.server";
-import {
-  createSupabaseOutboxDb,
-  processOutboxAlerts,
-  readBotTokenFromEnv,
-} from "./telegram-outbox.server";
+import { createSupabaseOutboxDb, readBotTokenFromEnv } from "./telegram-outbox.server";
 import { sendTelegramMessage } from "./telegram.server";
 
 export const QUICKNODE_STREAM_WEBHOOK_PATH = "/api/webhooks/quicknode-stream";
+export const MIN_SOL_SWAP_THRESHOLD = 0.05;
+export const SWAP_DEBOUNCE_MS = 10_000;
+export const WSOL_MINT = "So11111111111111111111111111111111111111112";
+const LAMPORTS_PER_SOL = 1_000_000_000;
+const MAX_SEEN_SIGNATURES = 5_000;
 
-type StreamAccountKey = string | { pubkey?: string | null } | null | undefined;
+type StreamAccountKey =
+  | string
+  | { pubkey?: string | null; signer?: boolean | undefined }
+  | null
+  | undefined;
 
-type StreamRawTx = RawTransaction & {
+type StreamTokenBalance = {
+  accountIndex?: number;
+  mint?: string;
+  owner?: string | null;
+  uiTokenAmount?: {
+    amount?: string;
+    decimals?: number;
+    uiAmount?: number | null;
+    uiAmountString?: string | null;
+  };
+};
+
+export type StreamRawTx = RawTransaction & {
   signature?: string;
   signatures?: string[];
   transaction?: {
     signatures?: string[];
     message?: {
+      header?: {
+        numRequiredSignatures?: number;
+      };
       accountKeys?: StreamAccountKey[];
       staticAccountKeys?: StreamAccountKey[];
     };
   };
-  meta?: RawTransaction["meta"] & {
+  meta?: (RawTransaction["meta"] & {
     loadedAddresses?: {
       writable?: string[];
       readonly?: string[];
     };
-  };
+    preTokenBalances?: StreamTokenBalance[] | null;
+    postTokenBalances?: StreamTokenBalance[] | null;
+  }) | null;
+};
+
+export type SwapSide = "BUY" | "SELL";
+
+export type PureSwapEvent = {
+  signature: string;
+  walletAddress: string;
+  side: SwapSide;
+  tokenMint: string;
+  solDelta: number;
+  tokenDelta: number;
+  tokenDecimals: number;
+  slot: number | null;
+  blockTime: number | null;
+};
+
+export type GroupedSwapAlert = {
+  walletId: string;
+  userId: string;
+  walletAddress: string;
+  walletLabel: string | null;
+  side: SwapSide;
+  tokenMint: string;
+  totalSolDelta: number;
+  totalTokenDelta: number;
+  tokenDecimals: number;
+  txCount: number;
+  signatures: string[];
+  latestSignature: string;
 };
 
 type TrackedWalletMatch = {
@@ -46,6 +104,10 @@ type TrackedWalletMatch = {
   user_id: string;
   address: string;
   label: string | null;
+};
+
+type ExecutionContextLike = {
+  waitUntil?: (promise: Promise<unknown>) => void;
 };
 
 function safeCompareStrings(a: string, b: string): boolean {
@@ -56,9 +118,8 @@ function safeCompareStrings(a: string, b: string): boolean {
 }
 
 /**
- * Verifies incoming QuickNode Stream webhook requests using either:
- * 1. QuickNode HMAC signature headers (`x-qn-nonce`, `x-qn-timestamp`, `x-qn-signature`)
- * 2. Shared secret via `x-quicknode-secret` or `Authorization: Bearer <secret>`
+ * Verifies incoming QuickNode Stream webhook requests using either HMAC-SHA256
+ * (`x-qn-nonce`, `x-qn-timestamp`, `x-qn-signature`) or shared secret headers.
  */
 export function verifyQuickNodeStreamAuth(
   request: Request,
@@ -97,11 +158,7 @@ export function verifyQuickNodeStreamAuth(
 }
 
 /**
- * Extracts normalized transaction entries from any QuickNode Streams Solana payload shape:
- * - Array of transactions
- * - Array of blocks containing `{ transactions: [...] }`
- * - Wrapper object `{ data: [...] }` or `{ transactions: [...] }`
- * - Single transaction object
+ * Extracts normalized transaction entries from QuickNode Streams Solana payloads.
  */
 export function extractStreamTransactions(payload: unknown): StreamRawTx[] {
   const results: StreamRawTx[] = [];
@@ -155,28 +212,400 @@ function getTxSignature(tx: StreamRawTx): string | null {
   return typeof sig0 === "string" && sig0.trim() ? sig0.trim() : null;
 }
 
+function getMessageAccountKeys(tx: StreamRawTx): StreamAccountKey[] {
+  const msg = tx.transaction?.message;
+  if (!msg) return [];
+  return msg.accountKeys ?? msg.staticAccountKeys ?? [];
+}
+
+function keyPubkey(entry: StreamAccountKey): string | null {
+  if (typeof entry === "string") return entry;
+  if (entry && typeof entry === "object" && typeof entry.pubkey === "string") {
+    return entry.pubkey;
+  }
+  return null;
+}
+
 /**
- * Collects all Solana account addresses touched by a stream transaction.
+ * Rule 1 helper: Returns the account index if `walletAddress` is an explicit signer
+ * of the transaction, or -1 if it is not a signer.
  */
-export function extractInvolvedAddresses(tx: StreamRawTx): string[] {
-  const addresses = new Set<string>();
-  const addKey = (k: StreamAccountKey): void => {
-    if (typeof k === "string" && k.length >= 32) {
-      addresses.add(k);
-    } else if (k && typeof k === "object" && typeof k.pubkey === "string" && k.pubkey.length >= 32) {
-      addresses.add(k.pubkey);
+export function findWalletSignerIndex(tx: StreamRawTx, walletAddress: string): number {
+  const keys = getMessageAccountKeys(tx);
+  const numRequiredSigners = tx.transaction?.message?.header?.numRequiredSignatures;
+
+  for (let i = 0; i < keys.length; i++) {
+    const entry = keys[i];
+    if (keyPubkey(entry) !== walletAddress) continue;
+
+    if (entry && typeof entry === "object" && typeof entry.signer === "boolean") {
+      return entry.signer ? i : -1;
+    }
+
+    // Raw/unparsed accountKeys array: signers occupy indices [0, numRequiredSignatures).
+    const signerCount =
+      typeof numRequiredSigners === "number" && numRequiredSigners > 0 ? numRequiredSigners : 1;
+    return i < signerCount ? i : -1;
+  }
+
+  return -1;
+}
+
+/**
+ * Collects unique signer addresses present in a stream transaction so we only
+ * look up wallets that actually signed the transaction.
+ */
+export function extractSignerAddresses(tx: StreamRawTx): string[] {
+  const keys = getMessageAccountKeys(tx);
+  const numRequiredSigners = tx.transaction?.message?.header?.numRequiredSignatures;
+  const signers = new Set<string>();
+
+  for (let i = 0; i < keys.length; i++) {
+    const entry = keys[i];
+    const pubkey = keyPubkey(entry);
+    if (!pubkey || pubkey.length < 32) continue;
+
+    if (entry && typeof entry === "object" && typeof entry.signer === "boolean") {
+      if (entry.signer) signers.add(pubkey);
+    } else {
+      const signerCount =
+        typeof numRequiredSigners === "number" && numRequiredSigners > 0 ? numRequiredSigners : 1;
+      if (i < signerCount) signers.add(pubkey);
+    }
+  }
+
+  return [...signers];
+}
+
+function parseTokenUiAmount(tb: StreamTokenBalance): { amount: number; decimals: number } {
+  const ui = tb.uiTokenAmount;
+  if (!ui) return { amount: 0, decimals: 0 };
+  const decimals = typeof ui.decimals === "number" ? ui.decimals : 0;
+  if (typeof ui.uiAmountString === "string" && ui.uiAmountString.trim() !== "") {
+    const parsed = Number(ui.uiAmountString);
+    if (Number.isFinite(parsed)) return { amount: parsed, decimals };
+  }
+  if (typeof ui.uiAmount === "number" && Number.isFinite(ui.uiAmount)) {
+    return { amount: ui.uiAmount, decimals };
+  }
+  if (typeof ui.amount === "string" && ui.amount.trim() !== "") {
+    const raw = Number(ui.amount);
+    if (Number.isFinite(raw)) {
+      return { amount: raw / 10 ** decimals, decimals };
+    }
+  }
+  return { amount: 0, decimals };
+}
+
+/**
+ * Rule 2 helper: Computes native SOL and SPL Token balance deltas (post - pre)
+ * strictly owned by `walletAddress`.
+ */
+export function computeWalletBalanceDelta(
+  tx: StreamRawTx,
+  walletAddress: string,
+  walletIndex: number,
+): {
+  solDelta: number;
+  tokenDeltas: Map<string, { delta: number; decimals: number }>;
+} {
+  const meta = tx.meta;
+  const preLamports = meta?.preBalances?.[walletIndex];
+  const postLamports = meta?.postBalances?.[walletIndex];
+  const solDelta =
+    typeof preLamports === "number" && typeof postLamports === "number"
+      ? (postLamports - preLamports) / LAMPORTS_PER_SOL
+      : 0;
+
+  const tokenTotals = new Map<string, { pre: number; post: number; decimals: number }>();
+
+  const accumulate = (list: StreamTokenBalance[] | null | undefined, field: "pre" | "post") => {
+    if (!Array.isArray(list)) return;
+    for (const tb of list) {
+      if (tb.owner !== walletAddress || !tb.mint || tb.mint === WSOL_MINT) continue;
+      const { amount, decimals } = parseTokenUiAmount(tb);
+      const entry = tokenTotals.get(tb.mint) ?? { pre: 0, post: 0, decimals };
+      entry[field] += amount;
+      entry.decimals = decimals || entry.decimals;
+      tokenTotals.set(tb.mint, entry);
     }
   };
 
-  for (const k of tx.transaction?.message?.accountKeys ?? []) addKey(k);
-  for (const k of tx.transaction?.message?.staticAccountKeys ?? []) addKey(k);
-  for (const k of tx.meta?.loadedAddresses?.writable ?? []) addKey(k);
-  for (const k of tx.meta?.loadedAddresses?.readonly ?? []) addKey(k);
+  accumulate(meta?.preTokenBalances, "pre");
+  accumulate(meta?.postTokenBalances, "post");
 
-  return [...addresses];
+  const tokenDeltas = new Map<string, { delta: number; decimals: number }>();
+  for (const [mint, totals] of tokenTotals.entries()) {
+    const delta = totals.post - totals.pre;
+    if (delta !== 0) {
+      tokenDeltas.set(mint, { delta, decimals: totals.decimals });
+    }
+  }
+
+  return { solDelta, tokenDeltas };
 }
 
-export async function handleQuickNodeStreamRequest(request: Request): Promise<Response> {
+/**
+ * Rules 1, 2 & 3: Evaluates whether a transaction is a genuine Pure Swap by `walletAddress`.
+ * Returns null for failed txs, non-signer mentions, transfers, rent reclaims, and spam/dust.
+ */
+export function evaluatePureSwap(tx: StreamRawTx, walletAddress: string): PureSwapEvent | null {
+  // Rule 1: Must succeed (meta.err === null) and wallet must be a signer
+  if (!tx.meta || tx.meta.err !== null) {
+    return null;
+  }
+
+  const signature = getTxSignature(tx);
+  if (!signature) return null;
+
+  const signerIndex = findWalletSignerIndex(tx, walletAddress);
+  if (signerIndex < 0) {
+    return null;
+  }
+
+  // Rule 2: Compute post - pre strictly for walletAddress
+  const { solDelta, tokenDeltas } = computeWalletBalanceDelta(tx, walletAddress, signerIndex);
+  if (tokenDeltas.size === 0) {
+    return null;
+  }
+
+  // Rule 3: Pure Swap Filter
+  // BUY: solDelta < -0.05 AND at least 1 token delta > 0
+  if (solDelta < -MIN_SOL_SWAP_THRESHOLD) {
+    let bestMint: string | null = null;
+    let bestDelta = 0;
+    let bestDecimals = 0;
+    for (const [mint, info] of tokenDeltas.entries()) {
+      if (info.delta > bestDelta) {
+        bestMint = mint;
+        bestDelta = info.delta;
+        bestDecimals = info.decimals;
+      }
+    }
+    if (bestMint && bestDelta > 0) {
+      return {
+        signature,
+        walletAddress,
+        side: "BUY",
+        tokenMint: bestMint,
+        solDelta,
+        tokenDelta: bestDelta,
+        tokenDecimals: bestDecimals,
+        slot: typeof tx.slot === "number" ? tx.slot : null,
+        blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
+      };
+    }
+  }
+
+  // SELL: solDelta > +0.05 AND at least 1 token delta < 0
+  if (solDelta > MIN_SOL_SWAP_THRESHOLD) {
+    let bestMint: string | null = null;
+    let bestDelta = 0; // most negative
+    let bestDecimals = 0;
+    for (const [mint, info] of tokenDeltas.entries()) {
+      if (info.delta < bestDelta) {
+        bestMint = mint;
+        bestDelta = info.delta;
+        bestDecimals = info.decimals;
+      }
+    }
+    if (bestMint && bestDelta < 0) {
+      return {
+        signature,
+        walletAddress,
+        side: "SELL",
+        tokenMint: bestMint,
+        solDelta,
+        tokenDelta: bestDelta,
+        tokenDecimals: bestDecimals,
+        slot: typeof tx.slot === "number" ? tx.slot : null,
+        blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
+      };
+    }
+  }
+
+  return null;
+}
+
+type PendingGroupState = {
+  alert: GroupedSwapAlert;
+  timer: ReturnType<typeof setTimeout>;
+  promise: Promise<void>;
+  resolvePromise: () => void;
+};
+
+/**
+ * Rule 4: Deduplicates signatures and debounces/groups consecutive swaps for the
+ * same (walletAddress, side, tokenMint) over a 10-second window.
+ */
+export class PureSwapDebouncer {
+  private readonly seenSignatures = new Set<string>();
+  private readonly pendingGroups = new Map<string, PendingGroupState>();
+  private readonly debounceMs: number;
+
+  constructor(debounceMs: number = SWAP_DEBOUNCE_MS) {
+    this.debounceMs = debounceMs;
+  }
+
+  /** Marks signature as seen; returns false if it was already processed. */
+  claimSignature(walletAddress: string, signature: string): boolean {
+    const key = `${walletAddress}:${signature}`;
+    if (this.seenSignatures.has(key)) return false;
+
+    if (this.seenSignatures.size >= MAX_SEEN_SIGNATURES) {
+      const oldest = this.seenSignatures.values().next().value;
+      if (oldest) this.seenSignatures.delete(oldest);
+    }
+    this.seenSignatures.add(key);
+    return true;
+  }
+
+  /**
+   * Enqueues a verified Pure Swap and schedules/resets a 10-second debounce timer.
+   * Returns the Promise representing the eventual flush (safe to pass to ctx.waitUntil).
+   */
+  enqueue(
+    wallet: TrackedWalletMatch,
+    swap: PureSwapEvent,
+    onFlush: (grouped: GroupedSwapAlert) => Promise<void> | void,
+  ): Promise<void> {
+    const groupKey = `${swap.walletAddress}:${swap.side}:${swap.tokenMint}`;
+    const existing = this.pendingGroups.get(groupKey);
+
+    if (existing) {
+      clearTimeout(existing.timer);
+      existing.alert.totalSolDelta += swap.solDelta;
+      existing.alert.totalTokenDelta += swap.tokenDelta;
+      existing.alert.txCount += 1;
+      existing.alert.signatures.push(swap.signature);
+      existing.alert.latestSignature = swap.signature;
+
+      existing.timer = setTimeout(() => {
+        void this.flushKey(groupKey, onFlush);
+      }, this.debounceMs);
+      if (typeof existing.timer.unref === "function") {
+        existing.timer.unref();
+      }
+      return existing.promise;
+    }
+
+    let resolvePromise!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      resolvePromise = resolve;
+    });
+
+    const alert: GroupedSwapAlert = {
+      walletId: wallet.id,
+      userId: wallet.user_id,
+      walletAddress: wallet.address,
+      walletLabel: wallet.label,
+      side: swap.side,
+      tokenMint: swap.tokenMint,
+      totalSolDelta: swap.solDelta,
+      totalTokenDelta: swap.tokenDelta,
+      tokenDecimals: swap.tokenDecimals,
+      txCount: 1,
+      signatures: [swap.signature],
+      latestSignature: swap.signature,
+    };
+
+    const timer = setTimeout(() => {
+      void this.flushKey(groupKey, onFlush);
+    }, this.debounceMs);
+    if (typeof timer.unref === "function") {
+      timer.unref();
+    }
+
+    this.pendingGroups.set(groupKey, {
+      alert,
+      timer,
+      promise,
+      resolvePromise,
+    });
+
+    return promise;
+  }
+
+  private async flushKey(
+    groupKey: string,
+    onFlush: (grouped: GroupedSwapAlert) => Promise<void> | void,
+  ): Promise<void> {
+    const entry = this.pendingGroups.get(groupKey);
+    if (!entry) return;
+    this.pendingGroups.delete(groupKey);
+    clearTimeout(entry.timer);
+
+    try {
+      await onFlush(entry.alert);
+    } catch (error) {
+      console.error("PureSwapDebouncer:flushError", error);
+    } finally {
+      entry.resolvePromise();
+    }
+  }
+
+  getPendingCount(): number {
+    return this.pendingGroups.size;
+  }
+
+  clear(): void {
+    for (const entry of this.pendingGroups.values()) {
+      clearTimeout(entry.timer);
+      entry.resolvePromise();
+    }
+    this.pendingGroups.clear();
+    this.seenSignatures.clear();
+  }
+}
+
+const defaultSwapDebouncer = new PureSwapDebouncer(SWAP_DEBOUNCE_MS);
+
+export function formatPureSwapTelegramAlert(grouped: GroupedSwapAlert): string {
+  const isBuy = grouped.side === "BUY";
+  const badge = isBuy ? "🟢 <b>BUY SWAP</b>" : "🔴 <b>SELL SWAP</b>";
+  const walletTitle = grouped.walletLabel?.trim()
+    ? `${grouped.walletLabel.trim()} (<code>${shortAddress(grouped.walletAddress, 4)}</code>)`
+    : `<code>${shortAddress(grouped.walletAddress, 4)}</code>`;
+  const solSign = grouped.totalSolDelta >= 0 ? "+" : "";
+  const tokenSign = grouped.totalTokenDelta >= 0 ? "+" : "";
+  const formattedTokenAmount = Math.abs(grouped.totalTokenDelta).toLocaleString("en-US", {
+    maximumFractionDigits: 4,
+  });
+  const groupTag = grouped.txCount > 1 ? ` <i>(${grouped.txCount} txs grouped / 10s)</i>` : "";
+
+  return [
+    `${badge}${groupTag}`,
+    "",
+    `<b>Wallet:</b> ${walletTitle}`,
+    `<b>Token:</b> <code>${grouped.tokenMint}</code>`,
+    `<b>SOL Delta:</b> <code>${solSign}${grouped.totalSolDelta.toFixed(4)} SOL</code>`,
+    `<b>Token Delta:</b> <code>${tokenSign}${grouped.totalTokenDelta >= 0 ? formattedTokenAmount : `-${formattedTokenAmount}`}</code>`,
+    "",
+    `<a href="https://solscan.io/tx/${grouped.latestSignature}">Solscan Tx</a> · <a href="https://dexscreener.com/solana/${grouped.tokenMint}">DexScreener</a>`,
+  ].join("\n");
+}
+
+async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise<void> {
+  const botToken = readBotTokenFromEnv();
+  if (!botToken) return;
+
+  const outboxDb = createSupabaseOutboxDb(supabaseAdmin);
+  const { chatId, error } = await outboxDb.getUserLinkedChat(grouped.userId);
+  if (error || !chatId) return;
+
+  const message = formatPureSwapTelegramAlert(grouped);
+  await sendTelegramMessage(
+    message,
+    { botToken, chatId, timeoutMs: 8000 },
+    fetch,
+    { parse_mode: "HTML", disable_web_page_preview: true },
+  );
+}
+
+export async function handleQuickNodeStreamRequest(
+  request: Request,
+  ctx?: ExecutionContextLike,
+): Promise<Response> {
   if (request.method !== "POST") {
     return new Response(JSON.stringify({ ok: false, error: "Method not allowed" }), {
       status: 405,
@@ -213,23 +642,33 @@ export async function handleQuickNodeStreamRequest(request: Request): Promise<Re
 
   const transactions = extractStreamTransactions(payload);
   if (transactions.length === 0) {
-    return new Response(JSON.stringify({ ok: true, processed: 0, inserted: 0, alertsSent: 0 }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    });
-  }
-
-  // Gather all unique addresses across the batch so we only query tracked_wallets once.
-  const allAddresses = new Set<string>();
-  for (const tx of transactions) {
-    for (const addr of extractInvolvedAddresses(tx)) {
-      allAddresses.add(addr);
-    }
-  }
-
-  if (allAddresses.size === 0) {
     return new Response(
-      JSON.stringify({ ok: true, processed: transactions.length, inserted: 0, alertsSent: 0 }),
+      JSON.stringify({ ok: true, processed: 0, swapsMatched: 0, inserted: 0, debounced: 0 }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }
+
+  // Collect only successful transactions and their signer addresses before querying DB.
+  const successfulTxs: Array<{ tx: StreamRawTx; signers: string[] }> = [];
+  const allSignerAddresses = new Set<string>();
+
+  for (const tx of transactions) {
+    if (!tx.meta || tx.meta.err !== null) continue;
+    const signers = extractSignerAddresses(tx);
+    if (signers.length === 0) continue;
+    successfulTxs.push({ tx, signers });
+    for (const signer of signers) allSignerAddresses.add(signer);
+  }
+
+  if (allSignerAddresses.size === 0) {
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        processed: transactions.length,
+        swapsMatched: 0,
+        inserted: 0,
+        debounced: 0,
+      }),
       { status: 200, headers: { "content-type": "application/json" } },
     );
   }
@@ -237,7 +676,7 @@ export async function handleQuickNodeStreamRequest(request: Request): Promise<Re
   const { data: matchedWallets, error: walletErr } = await supabaseAdmin
     .from("tracked_wallets")
     .select("id, user_id, address, label")
-    .in("address", [...allAddresses])
+    .in("address", [...allSignerAddresses])
     .eq("is_paused", false);
 
   if (walletErr) {
@@ -257,93 +696,76 @@ export async function handleQuickNodeStreamRequest(request: Request): Promise<Re
 
   if (walletsByAddress.size === 0) {
     return new Response(
-      JSON.stringify({ ok: true, processed: transactions.length, inserted: 0, alertsSent: 0 }),
+      JSON.stringify({
+        ok: true,
+        processed: transactions.length,
+        swapsMatched: 0,
+        inserted: 0,
+        debounced: 0,
+      }),
       { status: 200, headers: { "content-type": "application/json" } },
     );
   }
 
+  let swapsMatched = 0;
   let totalInserted = 0;
-  let totalAlertsSent = 0;
-  const outboxDb = createSupabaseOutboxDb(supabaseAdmin);
-  const botToken = readBotTokenFromEnv();
+  let debouncedCount = 0;
 
-  for (const tx of transactions) {
-    const signature = getTxSignature(tx);
-    if (!signature) continue;
-
-    const txAddresses = extractInvolvedAddresses(tx);
-    const info: SignatureInfo = {
-      signature,
-      slot: typeof tx.slot === "number" ? tx.slot : undefined,
-      blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
-      err: tx.meta?.err ?? null,
-    };
-
-    for (const addr of txAddresses) {
-      const targets = walletsByAddress.get(addr);
+  for (const { tx, signers } of successfulTxs) {
+    for (const signerAddr of signers) {
+      const targets = walletsByAddress.get(signerAddr);
       if (!targets) continue;
 
+      const swap = evaluatePureSwap(tx, signerAddr);
+      if (!swap) continue;
+
       for (const wallet of targets) {
-        const normalized = normalizeActivity(info, tx, wallet.address);
-        if (!normalized) continue;
-
-        const rowToInsert = {
-          wallet_id: wallet.id,
-          address: wallet.address,
-          signature: normalized.signature,
-          slot: normalized.slot,
-          block_time: normalized.block_time,
-          status: normalized.status,
-          fee_lamports: normalized.fee_lamports,
-          classification: normalized.classification,
-          token_deltas: normalized.intelligence
-            ? { deltas: normalized.token_deltas, intelligence: normalized.intelligence }
-            : normalized.token_deltas,
-          source_host: "quicknode-stream",
-        };
-
-        const { data: insertedRows, error: insertErr } = await supabaseAdmin
-          .from(ACTIVITY_TABLE)
-          .upsert(rowToInsert as never, { onConflict: "wallet_id,signature", ignoreDuplicates: true })
-          .select("id, created_at");
-
-        if (insertErr || !insertedRows || insertedRows.length === 0) {
+        // Rule 4: Deduplicate by (walletAddress, signature)
+        if (!defaultSwapDebouncer.claimSignature(wallet.address, swap.signature)) {
           continue;
         }
 
-        totalInserted++;
-        const insertedRow = insertedRows[0];
-        if (!insertedRow) continue;
+        swapsMatched++;
 
-        if (botToken) {
-          const alertRes = await processOutboxAlerts(
-            {
-              userId: wallet.user_id,
-              walletId: wallet.id,
-              walletAddress: wallet.address,
-              walletLabel: wallet.label,
-              newActivities: [
-                {
-                  id: insertedRow.id,
-                  wallet_id: wallet.id,
-                  wallet_address: wallet.address,
-                  wallet_label: wallet.label,
-                  signature: normalized.signature,
-                  status: normalized.status,
-                  classification: normalized.classification,
-                  token_deltas: normalized.token_deltas,
-                  sol_delta_lamports: normalized.intelligence?.sol_delta_lamports ?? null,
-                },
-              ],
-            },
-            {
-              db: outboxDb,
-              sendTelegramMessage,
-              readBotToken: () => botToken,
-            },
-          );
-          totalAlertsSent += alertRes.sent;
+        const info: SignatureInfo = {
+          signature: swap.signature,
+          slot: swap.slot ?? undefined,
+          blockTime: swap.blockTime,
+          err: null,
+        };
+        const normalized = normalizeActivity(info, tx, wallet.address);
+
+        if (normalized) {
+          const rowToInsert = {
+            wallet_id: wallet.id,
+            address: wallet.address,
+            signature: normalized.signature,
+            slot: normalized.slot,
+            block_time: normalized.block_time,
+            status: normalized.status,
+            fee_lamports: normalized.fee_lamports,
+            classification: "swap",
+            token_deltas: normalized.intelligence
+              ? { deltas: normalized.token_deltas, intelligence: normalized.intelligence }
+              : normalized.token_deltas,
+            source_host: "quicknode-stream",
+          };
+
+          const { data: insertedRows, error: insertErr } = await supabaseAdmin
+            .from(ACTIVITY_TABLE)
+            .upsert(rowToInsert as never, { onConflict: "wallet_id,signature", ignoreDuplicates: true })
+            .select("id");
+
+          if (insertErr || !insertedRows || insertedRows.length === 0) {
+            // Already persisted in DB -> skip duplicate alert
+            continue;
+          }
+          totalInserted++;
         }
+
+        debouncedCount++;
+        const flushPromise = defaultSwapDebouncer.enqueue(wallet, swap, dispatchGroupedSwapToTelegram);
+        ctx?.waitUntil?.(flushPromise);
       }
     }
   }
@@ -352,8 +774,9 @@ export async function handleQuickNodeStreamRequest(request: Request): Promise<Re
     JSON.stringify({
       ok: true,
       processed: transactions.length,
+      swapsMatched,
       inserted: totalInserted,
-      alertsSent: totalAlertsSent,
+      debounced: debouncedCount,
     }),
     { status: 200, headers: { "content-type": "application/json" } },
   );

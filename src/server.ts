@@ -70,7 +70,7 @@ export default {
 
       if (url.pathname === "/api/webhooks/quicknode-stream") {
         const { handleQuickNodeStreamRequest } = await import("./lib/quicknode-stream.server");
-        return await handleQuickNodeStreamRequest(request);
+        return await handleQuickNodeStreamRequest(request, ctx as { waitUntil?: (p: Promise<unknown>) => void });
       }
 
       const handler = await getServerEntry();
