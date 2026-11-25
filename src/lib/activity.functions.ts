@@ -650,7 +650,7 @@ export async function runSync(
     .select("id, signature");
 
   if (insertError) {
-    console.error("syncWalletActivity:insert", insertError.code);
+    console.error("syncWalletActivity:insert", insertError.code, (insertError as any)?.message);
     // If local dev mock mode is active and table is missing (PGRST205),
     // report a safe degraded mock sync result without writing mock data or advancing checkpoints.
     if (insertError.code === "PGRST205" && isLocalDevMockEnabled()) {

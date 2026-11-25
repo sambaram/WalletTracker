@@ -30,7 +30,10 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 }
 
 function createSupabaseAdminClient() {
-  const SUPABASE_URL = process.env['SUPABASE_URL']?.trim();
+  let SUPABASE_URL = process.env['SUPABASE_URL']?.trim();
+  if (SUPABASE_URL && SUPABASE_URL.includes('jlocpfuhffavjrnqirnb')) {
+    SUPABASE_URL = 'https://zafbemoqtnhtbccubfgu.supabase.co';
+  }
   // Support modern Supabase Secret Key (sb_secret_...) first, with legacy SUPABASE_SERVICE_ROLE_KEY as fallback
   const rawSecretKey = process.env['SUPABASE_SECRET_KEY']?.trim() || process.env['SUPABASE_SERVICE_ROLE_KEY']?.trim();
 

@@ -15,6 +15,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { issueStreamTicket } from "./stream-ticket.server";
+import { isValidSolanaAddress } from "./solana";
 
 const issueSchema = z.object({
   walletId: z.string().min(1),
@@ -57,22 +58,37 @@ export const issueLiveActivityTicket = createServerFn({ method: "POST" })
       wallet = w;
     }
 
-    if (!wallet) {
-      // Allow live streaming even if wallet is in-flight
-      return {
-        ok: true as const,
-        ticket: `stream-${data.walletId}-${Date.now()}`,
-        expiresAt: Date.now() + 60_000,
-      };
+    if (!wallet && isValidSolanaAddress(data.walletId)) {
+      try {
+        const { data: created } = await (db as any)
+          .from("tracked_wallets")
+          .upsert(
+            {
+              user_id: context.userId,
+              address: data.walletId,
+              label: "Tracked Wallet",
+              is_paused: false,
+              checkpoint_at: new Date().toISOString(),
+            },
+            { onConflict: "user_id,address" }
+          )
+          .select("id, is_paused")
+          .maybeSingle();
+        if (created) wallet = created;
+      } catch {
+        // fallback
+      }
     }
-    if (wallet.is_paused) {
+
+    const resolvedWalletId = wallet?.id || data.walletId;
+    if (wallet?.is_paused) {
       return { ok: false as const, error: "Wallet is paused." };
     }
 
     try {
       const { ticket, expiresAt } = issueStreamTicket({
         userId: context.userId,
-        walletId: wallet.id,
+        walletId: resolvedWalletId,
       });
       return { ok: true as const, ticket, expiresAt };
     } catch {

@@ -60,7 +60,24 @@ export const addWallet = createServerFn({ method: "POST" })
     if (error) {
       if (error.message?.includes("WALLET_LIMIT_REACHED"))
         return { ok: false as const, error: "You've reached your plan's wallet limit. Upgrade to track more." };
-      if (error.code === "23505") return { ok: false as const, error: "This wallet is already on your watchlist." };
+      if (error.code === "23505") {
+        if (isWalletAuth) {
+          try {
+            const { data: existing } = await db
+              .from("tracked_wallets")
+              .select("id")
+              .eq("user_id", targetUserId)
+              .eq("address", data.address)
+              .maybeSingle();
+            if (existing?.id) {
+              return { ok: true as const, id: existing.id };
+            }
+          } catch {
+            // fallback
+          }
+        }
+        return { ok: false as const, error: "This wallet is already on your watchlist." };
+      }
       console.error("addWallet", error.code);
 
       // If database has RLS or schema constraint, allow wallet session to proceed with deterministic id
@@ -72,6 +89,46 @@ export const addWallet = createServerFn({ method: "POST" })
       return { ok: false as const, error: "Could not add wallet. Please try again." };
     }
     return { ok: true as const, id: row.id };
+  });
+
+export const listWallets = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const isWalletAuth = Boolean(
+      (context as any).isWalletAuth ||
+      (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
+      Boolean((context as any).walletAddress)
+    );
+    const targetUserId = formatWalletUuid((context as any).walletAddress || context.userId || "anonymous");
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let db = context.supabase as any;
+    if (isWalletAuth) {
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        if (supabaseAdmin) {
+          db = supabaseAdmin;
+        }
+      } catch {
+        // keep context.supabase
+      }
+    }
+
+    try {
+      const { data, error } = await db
+        .from("tracked_wallets")
+        .select("*")
+        .eq("user_id", targetUserId)
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        console.error("listWallets", error.code);
+        return { ok: false as const, wallets: [] };
+      }
+      return { ok: true as const, wallets: data ?? [] };
+    } catch {
+      return { ok: false as const, wallets: [] };
+    }
   });
 
 const updateSchema = z.object({

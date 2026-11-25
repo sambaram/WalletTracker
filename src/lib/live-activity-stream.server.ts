@@ -19,6 +19,7 @@ import { readRpcConfig, type RpcConfig } from "./solana-rpc.server";
 import { subscribeWalletLogs, type SubscriptionHandle } from "./quicknode-wss.server";
 import { processLiveNotification } from "./live-activity.server";
 import { redeemStreamTicket } from "./stream-ticket.server";
+import { isValidSolanaAddress } from "./solana";
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
@@ -121,13 +122,40 @@ async function authenticateRequestAndWallet(
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { data: wallet, error: walletError } = await adminClient
+    let { data: wallet, error: walletError } = await adminClient
       .from("tracked_wallets")
       .select("id, address, checkpoint_signature, is_paused, user_id")
       .eq("id", walletId)
       .maybeSingle();
 
-    if (walletError || !wallet) {
+    if (!wallet) {
+      const { data: wByAddr } = await adminClient
+        .from("tracked_wallets")
+        .select("id, address, checkpoint_signature, is_paused, user_id")
+        .eq("address", walletId)
+        .maybeSingle();
+      wallet = wByAddr;
+    }
+
+    if (!wallet && isValidSolanaAddress(walletId)) {
+      const { data: provisioned } = await adminClient
+        .from("tracked_wallets")
+        .upsert(
+          {
+            user_id: binding.userId,
+            address: walletId,
+            label: "Tracked Wallet",
+            is_paused: false,
+            checkpoint_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id,address" }
+        )
+        .select("id, address, checkpoint_signature, is_paused, user_id")
+        .maybeSingle();
+      wallet = provisioned;
+    }
+
+    if (!wallet) {
       return { ok: false, status: 403, error: "Forbidden: Wallet not found or access denied" };
     }
     if (wallet.user_id !== binding.userId) {

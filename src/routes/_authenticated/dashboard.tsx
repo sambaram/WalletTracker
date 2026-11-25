@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { addWallet, removeWallet, updateWallet } from "@/lib/wallets.functions";
+import { addWallet, listWallets, removeWallet, updateWallet } from "@/lib/wallets.functions";
 import { getUserEntitlement } from "@/lib/billing.functions";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { WalletActivityPanel } from "@/components/site/WalletActivityPanel";
@@ -33,6 +33,7 @@ function Dashboard() {
   const navigate = useNavigate();
 
   const add = useServerFn(addWallet);
+  const listWalletsFn = useServerFn(listWallets);
   const update = useServerFn(updateWallet);
   const remove = useServerFn(removeWallet);
   const getEntitlement = useServerFn(getUserEntitlement);
@@ -96,15 +97,26 @@ function Dashboard() {
     queryFn: async () => {
       let remoteWallets: TrackedWalletItem[] = [];
       try {
-        const { data, error } = await supabase
-          .from("tracked_wallets")
-          .select("*")
-          .order("created_at", { ascending: false });
-        if (!error && data && data.length > 0) {
-          remoteWallets = data as TrackedWalletItem[];
+        const res = await listWalletsFn();
+        if (res && res.ok && Array.isArray(res.wallets) && res.wallets.length > 0) {
+          remoteWallets = res.wallets as TrackedWalletItem[];
         }
       } catch {
-        // ignore
+        // fallback to direct client query
+      }
+
+      if (remoteWallets.length === 0) {
+        try {
+          const { data, error } = await supabase
+            .from("tracked_wallets")
+            .select("*")
+            .order("created_at", { ascending: false });
+          if (!error && data && data.length > 0) {
+            remoteWallets = data as TrackedWalletItem[];
+          }
+        } catch {
+          // ignore
+        }
       }
 
       if (typeof window !== "undefined") {
