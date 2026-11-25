@@ -177,35 +177,6 @@ export function WalletTrackerForm({
                 autoComplete="off"
                 spellCheck="false"
               />
-              {!hasInput && !isAtCapacity && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-zinc-400">
-                  <span className="text-zinc-500 font-sans text-[10px] uppercase tracking-wider">
-                    Try sample:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddress("vines1vzrYbzLMRdu58sy5XTSEPbEK7mg3R69gkKzk7");
-                      setLabel("Foundation Treasury");
-                      setTags("treasury, solana");
-                    }}
-                    className="rounded-md border border-white/[0.12] bg-[rgba(255,255,255,0.04)] px-2 py-0.5 font-sans text-[10px] text-zinc-300 hover:text-white hover:border-white/25 hover:bg-[rgba(255,255,255,0.08)] transition-colors cursor-pointer"
-                  >
-                    Foundation Treasury
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddress("675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8");
-                      setLabel("Raydium AMM V4");
-                      setTags("dex, amm");
-                    }}
-                    className="rounded-md border border-white/[0.12] bg-[rgba(255,255,255,0.04)] px-2 py-0.5 font-sans text-[10px] text-zinc-300 hover:text-white hover:border-white/25 hover:bg-[rgba(255,255,255,0.08)] transition-colors cursor-pointer"
-                  >
-                    Raydium AMM V4
-                  </button>
-                </div>
-              )}
             </div>
 
             <div className="space-y-1.5">

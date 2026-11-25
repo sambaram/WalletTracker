@@ -33,11 +33,11 @@ const LAMPORTS_PER_SOL = 1_000_000_000;
 type NoiseFilter = "all" | "clean" | "swap" | "transfer" | "threats";
 
 const NOISE_FILTER_OPTIONS: ReadonlyArray<{ id: NoiseFilter; label: string }> = [
-  { id: "all", label: "All" },
   { id: "clean", label: "Clean Signals" },
   { id: "swap", label: "Swaps" },
   { id: "transfer", label: "Transfers" },
   { id: "threats", label: "Threats & AML" },
+  { id: "all", label: "All" },
 ];
 
 function resolveRowAml(row: ActivityRow) {
@@ -196,7 +196,7 @@ export function WalletActivityPanel({
   const [newlyReceivedIds, setNewlyReceivedIds] = useState<Set<string>>(new Set());
   const [forensicRow, setForensicRow] = useState<ActivityRow | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [noiseFilter, setNoiseFilter] = useState<NoiseFilter>("all");
+  const [noiseFilter, setNoiseFilter] = useState<NoiseFilter>("clean");
   const [statusFilter, setStatusFilter] = useState<"all" | "success" | "failed">("all");
 
   const handleNewActivity = React.useCallback(
@@ -214,24 +214,25 @@ export function WalletActivityPanel({
       qc.setQueryData(["activity", walletId, address], prependRow);
       qc.setQueryData(["activity", walletId], prependRow);
 
-      setNewlyReceivedIds((prev) => new Set(prev).add(newRow.id));
       const isNoiseOrObserved =
+        isNoiseRow(newRow) ||
         newRow.status === "failed" ||
         (newRow.is_signer === false && newRow.is_fee_payer === false);
       if (!isNoiseOrObserved) {
+        setNewlyReceivedIds((prev) => new Set(prev).add(newRow.id));
         toast.info(
           `New on-chain activity: ${shortAddress(newRow.signature, 6)} (${formatClassificationLabel(newRow.classification)})`,
           { id: "live-activity-toast" },
         );
-      }
 
-      setTimeout(() => {
-        setNewlyReceivedIds((prev) => {
-          const next = new Set(prev);
-          next.delete(newRow.id);
-          return next;
-        });
-      }, 6000);
+        setTimeout(() => {
+          setNewlyReceivedIds((prev) => {
+            const next = new Set(prev);
+            next.delete(newRow.id);
+            return next;
+          });
+        }, 6000);
+      }
     },
     [qc, walletId, address],
   );

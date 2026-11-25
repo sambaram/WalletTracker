@@ -23,7 +23,6 @@ import { inspectTokensSecurityFn } from "@/lib/aml.functions";
 import { checkLocalOfacSanction } from "@/lib/aml-sanctions";
 import { computeWalletBehaviorProfile } from "@/lib/wallet-intelligence-algo";
 import { shortAddress } from "@/lib/solana";
-import { WhaleRadar } from "@/components/site/WhaleRadar";
 import { cn } from "@/lib/utils";
 import type { DashboardTab } from "./DashboardSidebar";
 import {
@@ -216,8 +215,6 @@ export function DashboardOverview({
           </Button>
         </div>
       </div>
-
-      <WhaleRadar variant="dashboard" isPro={isPro} />
 
       {/* Real Wallet-Tracking Metrics */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
