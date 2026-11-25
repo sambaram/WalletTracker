@@ -63,7 +63,8 @@ export type PaymentVerificationStatus =
   | "unsupported_transaction"
   | "malformed_transaction"
   | "ambiguous_transfer"
-  | "inconclusive";
+  | "inconclusive"
+  | "sanctioned_payer";
 
 /**
  * Statuses where re-running verification later may legitimately produce a

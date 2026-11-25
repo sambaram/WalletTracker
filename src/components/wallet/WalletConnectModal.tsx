@@ -20,6 +20,7 @@ import {
   verifyWalletSignatureFn,
 } from "@/lib/wallet/auth.functions";
 import { supabase } from "@/integrations/supabase/client";
+import { checkLocalOfacSanction } from "@/lib/aml-sanctions";
 
 export interface WalletConnectModalProps {
   open: boolean;
@@ -91,6 +92,18 @@ export function WalletConnectModal({
         throw new Error("No address received from wallet.");
       }
 
+      // Layer 1 AML/OFAC Sanctions pre-check before storing session
+      const localSanction = checkLocalOfacSanction(account.address);
+      if (localSanction.sanctioned) {
+        await wallet.adapter.disconnect().catch(() => {});
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("cadelyt_wallet_address");
+        }
+        throw new Error(
+          "Wallet access restricted: address is listed under OFAC/AML sanctions policy.",
+        );
+      }
+
       // Persist connected wallet address immediately for instant persistent session
       if (typeof window !== "undefined") {
         localStorage.setItem("cadelyt_wallet_address", account.address);
@@ -143,6 +156,16 @@ export function WalletConnectModal({
               },
             });
 
+            if (!result.success && result.error === "sanctioned_address") {
+              await wallet.adapter.disconnect().catch(() => {});
+              if (typeof window !== "undefined") {
+                localStorage.removeItem("cadelyt_wallet_address");
+              }
+              throw new Error(
+                "Wallet access restricted: address flagged by AML/Sanctions compliance screening.",
+              );
+            }
+
             if (result.success && result.session?.accessToken && result.session?.refreshToken) {
               try {
                 await supabase.auth.setSession({
@@ -158,6 +181,14 @@ export function WalletConnectModal({
             toast.info("Wallet connected in read-only observer mode.");
           }
         } catch (siwsErr: unknown) {
+          const msg = (siwsErr as Error)?.message || "";
+          if (msg.includes("AML_SANCTIONED_ADDRESS") || msg.includes("sanctioned") || msg.includes("AML/Sanctions")) {
+            await wallet.adapter.disconnect().catch(() => {});
+            if (typeof window !== "undefined") {
+              localStorage.removeItem("cadelyt_wallet_address");
+            }
+            throw siwsErr;
+          }
           console.warn("[WalletConnectModal] SIWS signature step warning:", siwsErr);
           toast.info("Wallet connected (read-only mode).");
         }

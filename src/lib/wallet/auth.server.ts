@@ -14,6 +14,7 @@
  */
 
 import { isValidSolanaAddress } from "../solana";
+import { screenSolanaAddressAml } from "../aml-screening.server";
 import {
   formatSiwsMessage,
   parseSiwsMessage,
@@ -66,6 +67,13 @@ export async function getWalletAuthChallenge(params: {
   const address = params.address.trim();
   if (!isValidSolanaAddress(address)) {
     throw new Error(`Invalid Solana address: '${address}'. Must be a 32-byte base58 address.`);
+  }
+
+  const amlCheck = await screenSolanaAddressAml(address, { context: "auth" });
+  if (!amlCheck.allowed) {
+    throw new Error(
+      `AML_SANCTIONED_ADDRESS: ${amlCheck.reason ?? "Wallet address restricted under OFAC/AML sanctions policy."}`,
+    );
   }
 
   cleanupExpiredChallenges();
@@ -130,9 +138,13 @@ export async function verifyWalletAuthSignature(
 ): Promise<AuthSessionResponse> {
   const { address, signatureBase58, message, nonce } = input;
 
-  // 1. Validate inputs
+  // 1. Validate inputs & AML sanctions status
   if (!isValidSolanaAddress(address)) {
     return { success: false, error: "invalid_address" };
+  }
+  const amlCheck = await screenSolanaAddressAml(address, { context: "auth" });
+  if (!amlCheck.allowed) {
+    return { success: false, error: "sanctioned_address" };
   }
   if (!signatureBase58 || !message || !nonce) {
     return { success: false, error: "missing_parameters" };

@@ -10,6 +10,7 @@ import {
   type ActivityRow,
 } from "@/lib/activity.functions";
 import { explorerTxUrl, shortAddress } from "@/lib/solana";
+import { checkLocalOfacSanction } from "@/lib/aml-sanctions";
 import {
   describeSolDeltaSemantics,
   formatClassificationLabel,
@@ -260,13 +261,25 @@ export function WalletActivityPanel({
             <h2 className="text-sm font-semibold tracking-tight text-white">Recent activity</h2>
             <LiveStatusIndicator status={liveStatus} />
           </div>
-          <div className="flex items-center gap-2 mt-1">
+          <div className="flex items-center gap-2 mt-1 flex-wrap">
             <span className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-500">
               TARGET
             </span>
             <p className="font-sans text-xs text-zinc-100 font-medium tabular-nums">
               {shortAddress(address, 8)}
             </p>
+            {(() => {
+              const targetSanction = checkLocalOfacSanction(address);
+              if (!targetSanction.sanctioned) return null;
+              return (
+                <Badge
+                  title={`AML Alert: ${targetSanction.entry?.entityName ?? "Sanctioned Entity"} (${targetSanction.entry?.program ?? "OFAC-SDN"})`}
+                  className="rounded-full bg-red-500/15 text-red-300 border border-red-500/35 text-[9px] font-sans uppercase tracking-wider py-0 px-2 h-4"
+                >
+                  OFAC Sanctioned
+                </Badge>
+              );
+            })()}
           </div>
         </div>
 

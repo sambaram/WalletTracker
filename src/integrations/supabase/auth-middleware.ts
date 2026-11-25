@@ -75,6 +75,11 @@ export const requireSupabaseAuth = createMiddleware({ type: 'function' }).server
 
     if (token.startsWith('wallet-')) {
       const walletAddress = token.replace('wallet-', '').trim();
+      const { screenAddressLayer1Sync } = await import('@/lib/aml-screening.server');
+      const amlLayer1 = screenAddressLayer1Sync(walletAddress);
+      if (amlLayer1.sanctioned) {
+        throw new Error('Forbidden: Wallet address is restricted by AML/Sanctions compliance');
+      }
       const clean = walletAddress.toLowerCase();
       const hash = createHash('sha256').update(`cadelyt-wallet:${clean}`).digest('hex');
       const userId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
@@ -199,6 +204,11 @@ export const optionalSupabaseAuth = createMiddleware({ type: 'function' }).serve
 
         if (token.startsWith('wallet-')) {
           const walletAddress = token.replace('wallet-', '').trim();
+          const { screenAddressLayer1Sync } = await import('@/lib/aml-screening.server');
+          const amlLayer1 = screenAddressLayer1Sync(walletAddress);
+          if (amlLayer1.sanctioned) {
+            throw new Error('Forbidden: Wallet address is restricted by AML/Sanctions compliance');
+          }
           const clean = walletAddress.toLowerCase();
           const hash = createHash('sha256').update(`cadelyt-wallet:${clean}`).digest('hex');
           const userId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
@@ -265,6 +275,9 @@ export const optionalSupabaseAuth = createMiddleware({ type: 'function' }).serve
         }
       }
     } catch (err) {
+      if (err instanceof Error && err.message.includes('AML/Sanctions')) {
+        throw err;
+      }
       console.warn('[optionalSupabaseAuth] Context resolution fallback:', err);
     }
 

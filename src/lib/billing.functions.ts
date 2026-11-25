@@ -624,6 +624,20 @@ export const createBillingInvoice = createServerFn({ method: "POST" })
   .middleware([optionalSupabaseAuth])
   .validator((d: unknown) => createInvoiceSchema.parse(d))
   .handler(async ({ data, context }) => {
+    const walletAddress = (context as any).walletAddress as string | undefined;
+    if (walletAddress) {
+      const { screenSolanaAddressAml } = await import("./aml-screening.server");
+      const aml = await screenSolanaAddressAml(walletAddress, { context: "invoice_create" });
+      if (!aml.allowed) {
+        return {
+          ok: false as const,
+          error:
+            aml.reason ??
+            "Billing disabled: connected wallet is restricted under OFAC/AML sanctions policy.",
+        };
+      }
+    }
+
     const treasuryCheck = getValidatedBillingAddress();
     const recipientAddress = treasuryCheck.ok ? treasuryCheck.address : CADELYT_BILLING_ADDRESS;
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
@@ -673,6 +687,21 @@ export const submitPaymentSignature = createServerFn({ method: "POST" })
   .middleware([optionalSupabaseAuth])
   .validator((d: unknown) => submitPaymentSchema.parse(d))
   .handler(async ({ data, context }) => {
+    const walletAddress = (context as any).walletAddress as string | undefined;
+    if (walletAddress) {
+      const { screenSolanaAddressAml } = await import("./aml-screening.server");
+      const aml = await screenSolanaAddressAml(walletAddress, { context: "payment_settlement" });
+      if (!aml.allowed) {
+        return {
+          ok: false as const,
+          error:
+            aml.reason ??
+            "Payment blocked: connected wallet is restricted under OFAC/AML sanctions policy.",
+          retryable: false,
+        };
+      }
+    }
+
     try {
       const effectiveUserId = context.userId || "wallet-anonymous";
       let supabaseAdmin;

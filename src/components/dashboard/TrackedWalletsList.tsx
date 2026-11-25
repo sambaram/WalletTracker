@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { explorerAccountUrl, shortAddress } from "@/lib/solana";
+import { checkLocalOfacSanction } from "@/lib/aml-sanctions";
 import { cn } from "@/lib/utils";
 
 export interface TrackedWalletItem {
@@ -101,6 +102,7 @@ export function TrackedWalletsList({
             <tbody className="block md:table-row-group divide-y divide-white/[0.065]">
               {filteredWallets.map((w) => {
                 const isSelected = selectedWalletId === w.id;
+                const sanctionCheck = checkLocalOfacSanction(w.address);
                 return (
                   <tr
                     key={w.id}
@@ -119,6 +121,14 @@ export function TrackedWalletsList({
                         {isSelected && (
                           <Badge className="rounded-full bg-white/10 text-white border border-white/20 text-[9px] font-sans uppercase py-0 px-2 h-4">
                             Active Stream
+                          </Badge>
+                        )}
+                        {sanctionCheck.sanctioned && (
+                          <Badge
+                            title={`AML Alert: ${sanctionCheck.entry?.entityName ?? "Sanctioned Entity"} (${sanctionCheck.entry?.program ?? "OFAC-SDN"})`}
+                            className="rounded-full bg-red-500/15 text-red-300 border border-red-500/35 text-[9px] font-sans uppercase py-0 px-2 h-4"
+                          >
+                            OFAC Sanctioned
                           </Badge>
                         )}
                       </div>

@@ -29,6 +29,7 @@ import {
   type VerificationResult,
 } from "./solana-payment.server";
 import type { RpcConfig } from "./solana-rpc.server";
+import { screenSolanaAddressAml } from "./aml-screening.server";
 
 /** SQLSTATEs raised deliberately by `billing_apply_invoice_payment`. */
 export const BILLING_SQLSTATE = {
@@ -86,6 +87,8 @@ export type SettlePaymentParams = {
   signature: string;
   periodDays?: number | undefined;
   fetchImpl?: typeof fetch | undefined;
+  /** Optional injectable AML screener; defaults to 2-layer OFAC + Scorechain screening. */
+  amlScreener?: ((address: string) => Promise<{ allowed: boolean; reason?: string | undefined }>) | undefined;
 };
 
 const DEFAULT_PERIOD_DAYS = 30;
@@ -204,6 +207,27 @@ export async function settleVerifiedPayment(
 
   if (verification.status !== "verified") {
     return { status: "rejected", verification };
+  }
+
+  // AML / Sanctions screening on the actual on-chain payment source address (`transfer.source`)
+  if (verification.senderAddress) {
+    const screener =
+      params.amlScreener ??
+      ((addr: string) => screenSolanaAddressAml(addr, { context: "payment_settlement" }));
+    const amlVerdict = await screener(verification.senderAddress);
+    if (!amlVerdict.allowed) {
+      return {
+        status: "rejected",
+        verification: {
+          ...verification,
+          status: "sanctioned_payer",
+          retryable: false,
+          message:
+            amlVerdict.reason ??
+            "Payment blocked: sender wallet is restricted under OFAC/AML sanctions compliance.",
+        },
+      };
+    }
   }
 
   const blockTime =

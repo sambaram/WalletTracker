@@ -361,6 +361,10 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
   }
 
   try {
+    void import("./aml-screening.server")
+      .then((m) => m.refreshOfacSdnSolanaFeed())
+      .catch(() => {});
+
     const summary = await executeScheduledMonitoringRun(
       { limit, abortSignal: activeLease.abortSignal },
       {
