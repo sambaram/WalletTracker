@@ -546,13 +546,17 @@ export async function runSync(
       let tx: RawTransaction | null = null;
       let detailFailed = false;
       let rateLimited = false;
-      try {
-        tx = await services.getTransaction(activeConfig, info.signature);
-      } catch (error) {
-        detailFailed = true;
-        if (error instanceof SolanaRpcError && error.kind === "rate_limited") {
-          rateLimited = true;
-          stoppedOnRateLimit = true;
+      // Skip expensive getTransaction RPC calls for reverted/failed spam transactions
+      // (getSignaturesForAddress already confirmed err !== null).
+      if (info.err === null || info.err === undefined) {
+        try {
+          tx = await services.getTransaction(activeConfig, info.signature);
+        } catch (error) {
+          detailFailed = true;
+          if (error instanceof SolanaRpcError && error.kind === "rate_limited") {
+            rateLimited = true;
+            stoppedOnRateLimit = true;
+          }
         }
       }
       txResults[current] = { info, tx, detailFailed, rateLimited };

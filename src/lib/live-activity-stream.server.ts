@@ -303,8 +303,8 @@ export async function handleLiveActivityStreamRequest(
   let closed = false;
   let inFlight = 0;
   const pendingNotifications: any[] = [];
-  const MAX_CONCURRENT_NOTIFICATIONS = 3;
-  const MAX_QUEUED_NOTIFICATIONS = 20;
+  const MAX_CONCURRENT_NOTIFICATIONS = 2;
+  const MAX_QUEUED_NOTIFICATIONS = 8;
 
   const stream = new ReadableStream({
     start(controller) {
@@ -375,6 +375,8 @@ export async function handleLiveActivityStreamRequest(
           wallet.address,
           (notification) => {
             if (closed) return;
+            // Drop reverted/failed MEV bot spam before calling getTransaction to preserve QuickNode credits.
+            if (notification.err) return;
             if (pendingNotifications.length >= MAX_QUEUED_NOTIFICATIONS) {
               // Drop oldest queued notification under extreme bursts (e.g. high-frequency sniper bots)
               pendingNotifications.shift();

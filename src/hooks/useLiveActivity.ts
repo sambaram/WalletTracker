@@ -161,7 +161,7 @@ export function useLiveActivity({
     };
   }, [enabled, walletId, onNewActivity, onGapRecovery, broadcastActivity]);
 
-  // Foreground polling fallback (12s interval while tab is visible)
+  // Foreground polling fallback (60s interval while tab is visible to protect RPC credits)
   useEffect(() => {
     if (status !== "polling" || !enabled) {
       if (pollingTimerRef.current) {
@@ -177,7 +177,7 @@ export function useLiveActivity({
       }
     }
 
-    pollingTimerRef.current = setInterval(pollIfVisible, 12_000);
+    pollingTimerRef.current = setInterval(pollIfVisible, 60_000);
 
     return () => {
       if (pollingTimerRef.current) {

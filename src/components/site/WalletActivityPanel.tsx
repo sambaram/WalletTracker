@@ -166,7 +166,7 @@ function LiveStatusIndicator({ status }: { status: LiveConnectionStatus }) {
         title="Fallback auto-sync active while dashboard is visible"
       >
         <span className="inline-flex rounded-full h-1.5 w-1.5 bg-white"></span>
-        Auto-sync (12s)
+        Auto-sync (60s)
       </span>
     );
   }
@@ -237,7 +237,14 @@ export function WalletActivityPanel({
     [qc, walletId, address],
   );
 
+  const lastGapSyncAtRef = React.useRef<number>(0);
+
   const handleGapRecovery = React.useCallback(async () => {
+    const now = Date.now();
+    if (now - lastGapSyncAtRef.current < 45_000) {
+      return;
+    }
+    lastGapSyncAtRef.current = now;
     try {
       await sync({ data: { walletId, address } });
     } catch {}
