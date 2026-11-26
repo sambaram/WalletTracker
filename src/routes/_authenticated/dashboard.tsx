@@ -523,7 +523,7 @@ function Dashboard() {
                     walletId={selectedWallet.id}
                     address={selectedWallet.address}
                     isPro={isPro}
-                    initialNoiseFilter="clean"
+                    initialNoiseFilter="swap"
                     compact={true}
                     onFocusFullScreen={() => setActiveTab("activity")}
                     onClose={() => setSelectedWalletId(null)}
@@ -581,7 +581,7 @@ function Dashboard() {
                     walletId={selectedWallet.id}
                     address={selectedWallet.address}
                     isPro={isPro}
-                    initialNoiseFilter="clean"
+                    initialNoiseFilter="swap"
                   />
                 </div>
               ) : null}

@@ -1,8 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { CookieConsentBanner } from "@/components/site/CookieConsentBanner";
 
 describe("CookieConsentBanner", () => {
+  beforeEach(() => {
+    try {
+      localStorage.clear();
+    } catch {}
+  });
+
   it("renders on mount by default on every page load", () => {
     render(<CookieConsentBanner />);
     expect(screen.getByRole("complementary", { name: /cookie and privacy consent/i })).toBeDefined();

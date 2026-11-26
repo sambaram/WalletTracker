@@ -16,8 +16,10 @@ import { checkLocalOfacSanction } from "@/lib/aml-sanctions";
 import {
   describeSolDeltaSemantics,
   formatClassificationLabel,
+  formatRelativeTime,
   formatSignedLamportsToSol,
   parseIntegerBigInt,
+  resolveActivityAction,
   resolveSolDeltaLamports,
   resolveTokenDeltaView,
 } from "@/lib/solana-format";
@@ -188,12 +190,12 @@ function LiveStatusIndicator({ status }: { status: LiveConnectionStatus }) {
   if (status === "live") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-sans tracking-widest uppercase font-medium bg-white/[0.08] text-white border border-white/20 backdrop-blur-xl"
+        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-sans tracking-wider uppercase font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 backdrop-blur-xl"
         title="Connected to live Solana network stream"
       >
-        <span className="relative flex h-1.5 w-1.5">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white"></span>
+        <span className="relative flex h-2 w-2">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]"></span>
         </span>
         Live Stream
       </span>
@@ -202,12 +204,12 @@ function LiveStatusIndicator({ status }: { status: LiveConnectionStatus }) {
   if (status === "reconnecting") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-sans tracking-widest uppercase font-medium bg-white/[0.04] text-zinc-400 border border-white/10"
+        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-sans tracking-wider uppercase font-medium bg-white/[0.04] text-zinc-400 border border-white/10"
         title="Reconnecting to live stream..."
       >
-        <span className="relative flex h-1.5 w-1.5">
+        <span className="relative flex h-2 w-2">
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-zinc-400 opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-zinc-400"></span>
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-zinc-400"></span>
         </span>
         Reconnecting…
       </span>
@@ -216,17 +218,17 @@ function LiveStatusIndicator({ status }: { status: LiveConnectionStatus }) {
   if (status === "polling") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-sans tracking-widest uppercase font-medium bg-white/[0.04] text-zinc-300 border border-white/10"
+        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-sans tracking-wider uppercase font-medium bg-white/[0.04] text-zinc-300 border border-white/10"
         title="Fallback auto-sync active while dashboard is visible"
       >
-        <span className="inline-flex rounded-full h-1.5 w-1.5 bg-white"></span>
+        <span className="inline-flex rounded-full h-2 w-2 bg-white"></span>
         Auto-sync (60s)
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-sans tracking-widest uppercase font-medium bg-white/[0.02] text-zinc-500 border border-white/[0.06]">
-      <span className="inline-flex rounded-full h-1.5 w-1.5 bg-zinc-600"></span>
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-sans tracking-wider uppercase font-medium bg-white/[0.02] text-zinc-500 border border-white/[0.06]">
+      <span className="inline-flex rounded-full h-2 w-2 bg-zinc-600"></span>
       {status === "connecting" ? "Connecting…" : "Offline"}
     </span>
   );
@@ -235,6 +237,7 @@ function LiveStatusIndicator({ status }: { status: LiveConnectionStatus }) {
 interface ActivityTableRowProps {
   row: ActivityRow;
   tokenMap: Record<string, TokenSecurityIntelligence>;
+  solPriceUsd?: number | null;
   isExpanded: boolean;
   onToggleExpand: (id: string) => void;
   onOpenForensic: (row: ActivityRow) => void;
@@ -245,6 +248,7 @@ interface ActivityTableRowProps {
 const ActivityTableRow = React.memo(function ActivityTableRow({
   row,
   tokenMap,
+  solPriceUsd,
   isExpanded,
   onToggleExpand,
   onOpenForensic,
@@ -286,6 +290,7 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
     Boolean(row.failure_message) ||
     Boolean(row.intelligence);
 
+  const actionDetail = resolveActivityAction(row, tokenMap, solPriceUsd);
   const cellPy = compact ? "py-2" : "py-2.5";
 
   return (
@@ -311,42 +316,67 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
               <ChevronRight className="h-3.5 w-3.5 mx-auto text-zinc-500 hover:text-zinc-200" />
             ))}
         </td>
+
+        {/* Action / Token column */}
         <td className={cn("px-4", cellPy)}>
-          <div className="flex items-center gap-2 whitespace-nowrap">
-            <span className="font-sans text-xs font-medium text-white">
-              {shortAddress(row.signature, 8)}
+          <div className="flex items-center gap-2.5">
+            <span
+              className={cn(
+                "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider shrink-0",
+                actionDetail.actionColor === "emerald" &&
+                  "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30",
+                actionDetail.actionColor === "rose" &&
+                  "bg-rose-500/15 text-rose-400 border border-rose-500/30",
+                actionDetail.actionColor === "zinc" &&
+                  "bg-zinc-800 text-zinc-300 border border-zinc-700",
+                actionDetail.actionColor === "cyan" &&
+                  "bg-cyan-500/15 text-cyan-400 border border-cyan-500/30",
+              )}
+            >
+              {actionDetail.action}
             </span>
-            {row.token_deltas.length > 0 && (
-              <span className="text-[11px] font-sans text-zinc-300 bg-[rgba(255,255,255,0.05)] px-2 py-0.5 rounded-full border border-white/[0.09] whitespace-nowrap shrink-0">
-                ({row.token_deltas.length} token delta
-                {row.token_deltas.length === 1 ? "" : "s"})
-              </span>
-            )}
-            {row.token_deltas
-              .map((d) => tokenMap[d.mint])
-              .filter((m): m is TokenSecurityIntelligence => Boolean(m?.symbol))
-              .slice(0, 2)
-              .map((m) => (
-                <span
-                  key={m.mint}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono whitespace-nowrap shrink-0",
-                    m.riskScore >= 45
-                      ? "border-white/35 bg-white/[0.08] text-white"
-                      : "border-white/20 bg-white/[0.08] text-zinc-200",
-                  )}
-                >
-                  {m.symbol}
-                  {m.riskScore >= 45 ? ` · RISK ${m.riskScore}` : ""}
-                </span>
-              ))}
+
+            {actionDetail.tokenLogo ? (
+              <img
+                src={actionDetail.tokenLogo}
+                alt={actionDetail.tokenSymbol}
+                className="w-5 h-5 rounded-full bg-zinc-900 object-cover shrink-0 border border-white/10"
+                onError={(e) => {
+                  (e.currentTarget as HTMLElement).style.display = "none";
+                }}
+              />
+            ) : actionDetail.tokenSymbol ? (
+              <div className="w-5 h-5 rounded-full bg-white/[0.07] border border-white/10 flex items-center justify-center text-[9px] font-bold text-zinc-300 shrink-0">
+                {actionDetail.tokenSymbol.slice(0, 3)}
+              </div>
+            ) : null}
+
+            <div className="min-w-0 flex-1">
+              <div className="font-medium text-white flex items-center gap-1.5 truncate">
+                <span className="truncate">{actionDetail.summary}</span>
+                {actionDetail.tokenSymbol && (
+                  <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                    ${actionDetail.tokenSymbol}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-500 mt-0.5">
+                <span title={row.signature}>{shortAddress(row.signature, 8)}</span>
+                {row.token_deltas.length > 0 && (
+                  <span className="text-zinc-400">
+                    ({row.token_deltas.length} token delta{row.token_deltas.length === 1 ? "" : "s"})
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
+
           {(() => {
             const aml = resolveRowAml(row);
             const badges = rowAmlBadges(row);
             if (!aml || badges.length === 0) return null;
             return (
-              <div className="mt-1 flex flex-wrap items-center gap-1">
+              <div className="mt-1 flex flex-wrap items-center gap-1 pl-8">
                 {badges.map((badge) => (
                   <span
                     key={badge.code}
@@ -366,9 +396,63 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
             );
           })()}
         </td>
-        <td className={cn("tabular px-3 font-sans text-xs text-zinc-400", cellPy)}>
-          {formatTime(row.block_time)}
+
+        {/* Value (USD / SOL) column */}
+        <td className={cn("tabular hidden px-3 text-xs font-sans text-zinc-300 lg:table-cell", cellPy)}>
+          {actionDetail.valueUsd !== null && actionDetail.valueUsd > 0 ? (
+            <div>
+              <span className="font-mono font-semibold text-white">
+                ${actionDetail.valueUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+              {actionDetail.valueSol && (
+                <span className="text-[10px] font-mono text-zinc-400 block">
+                  {actionDetail.valueSol}
+                </span>
+              )}
+            </div>
+          ) : actionDetail.valueSol ? (
+            <div>
+              <span className="font-mono font-medium text-white">
+                {actionDetail.valueSol}
+              </span>
+              {walletFee && walletFee !== "—" && walletFee !== "0 SOL · Not fee payer" && (
+                <span className="text-[10px] font-mono text-zinc-500 block">
+                  {walletFee}
+                </span>
+              )}
+            </div>
+          ) : actionDetail.tokenAmountFormatted && actionDetail.tokenSymbol ? (
+            <div>
+              <span className="font-mono text-zinc-300 font-medium">
+                {actionDetail.tokenAmountFormatted} ${actionDetail.tokenSymbol}
+              </span>
+              {walletFee && walletFee !== "—" && (
+                <span className="text-[10px] font-mono text-zinc-500 block">
+                  {walletFee}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div>
+              <span className="text-zinc-500 block">—</span>
+              {walletFee && walletFee !== "—" && (
+                <span className="text-[10px] font-mono text-zinc-500 block">
+                  {walletFee}
+                </span>
+              )}
+            </div>
+          )}
         </td>
+
+        {/* Time column (Relative count e.g. 5s ago, 2m ago) */}
+        <td
+          className={cn("tabular px-3 font-sans text-xs text-zinc-300", cellPy)}
+          title={row.block_time ? new Date(row.block_time).toLocaleString() : undefined}
+        >
+          {formatRelativeTime(row.block_time)}
+        </td>
+
+        {/* Status column */}
         <td className={cn("px-3", cellPy)}>
           <Badge
             variant={status.variant}
@@ -383,6 +467,8 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
             {status.text}
           </Badge>
         </td>
+
+        {/* Type column */}
         <td className={cn("hidden px-3 text-xs text-zinc-300 md:table-cell", cellPy)}>
           <div className="font-medium text-zinc-200">
             {formatClassificationLabel(row.classification)}
@@ -408,9 +494,8 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
             </div>
           )}
         </td>
-        <td className={cn("tabular hidden px-3 text-xs font-sans text-zinc-300 lg:table-cell", cellPy)}>
-          {walletFee ?? "—"}
-        </td>
+
+        {/* Explorer column */}
         <td
           className={cn("px-5 text-right", cellPy)}
           onClick={(e) => e.stopPropagation()}
@@ -880,17 +965,20 @@ export function WalletActivityPanel({
     },
   });
 
+  const WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112";
+
   const uniqueTokenMints = React.useMemo(() => {
     const rows = activity.data?.ok ? activity.data.rows : [];
     const set = new Set<string>();
+    set.add(WRAPPED_SOL_MINT);
     for (const r of rows) {
       for (const d of r.token_deltas ?? []) {
-        if (d.mint && d.mint !== "So11111111111111111111111111111111111111112") {
+        if (d.mint) {
           set.add(d.mint);
-          if (set.size >= 20) break;
+          if (set.size >= 25) break;
         }
       }
-      if (set.size >= 20) break;
+      if (set.size >= 25) break;
     }
     return Array.from(set);
   }, [activity.data]);
@@ -911,6 +999,7 @@ export function WalletActivityPanel({
     },
   });
   const tokenMap: Record<string, TokenSecurityIntelligence> = tokenMetaQuery.data ?? {};
+  const solPriceUsd = tokenMap[WRAPPED_SOL_MINT]?.priceUsd ?? null;
 
   async function onRefresh() {
     setSyncing(true);
@@ -1112,15 +1201,15 @@ export function WalletActivityPanel({
             <span className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-500 font-medium">
               Filter:
             </span>
-            <div className="flex items-center bg-[rgba(255,255,255,0.04)] rounded-full border border-white/[0.09] p-0.5 text-[10px] font-sans">
+            <div className="flex items-center bg-[rgba(255,255,255,0.06)] rounded-full border border-white/[0.12] p-0.5 text-xs font-sans">
               <button
                 type="button"
                 onClick={() => setNoiseFilter("clean")}
                 className={cn(
-                  "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
+                  "px-3 py-1 rounded-full transition-all whitespace-nowrap cursor-pointer text-xs",
                   noiseFilter === "clean"
-                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium"
-                    : "text-zinc-400 hover:text-zinc-100",
+                    ? "bg-white text-black font-semibold shadow-sm"
+                    : "text-zinc-300 hover:text-white hover:bg-white/[0.08] font-medium",
                 )}
               >
                 Clean Signals
@@ -1129,10 +1218,10 @@ export function WalletActivityPanel({
                 type="button"
                 onClick={() => setNoiseFilter("swap")}
                 className={cn(
-                  "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
+                  "px-3 py-1 rounded-full transition-all whitespace-nowrap cursor-pointer text-xs",
                   noiseFilter === "swap"
-                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium"
-                    : "text-zinc-400 hover:text-zinc-100",
+                    ? "bg-white text-black font-semibold shadow-sm"
+                    : "text-zinc-300 hover:text-white hover:bg-white/[0.08] font-medium",
                 )}
               >
                 Swaps Only
@@ -1141,10 +1230,10 @@ export function WalletActivityPanel({
                 type="button"
                 onClick={() => setNoiseFilter("all")}
                 className={cn(
-                  "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
+                  "px-3 py-1 rounded-full transition-all whitespace-nowrap cursor-pointer text-xs",
                   noiseFilter === "all"
-                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium"
-                    : "text-zinc-400 hover:text-zinc-100",
+                    ? "bg-white text-black font-semibold shadow-sm"
+                    : "text-zinc-300 hover:text-white hover:bg-white/[0.08] font-medium",
                 )}
               >
                 All
@@ -1230,7 +1319,7 @@ export function WalletActivityPanel({
             <div
               role="group"
               aria-label="Noise and threat filters"
-              className="flex flex-wrap items-center bg-[rgba(255,255,255,0.04)] rounded-full border border-white/[0.09] p-0.5 text-[11px] font-sans"
+              className="flex flex-wrap items-center bg-[rgba(255,255,255,0.06)] rounded-full border border-white/[0.12] p-0.5 text-xs font-sans"
             >
               {NOISE_FILTER_OPTIONS.map((option) => (
                 <button
@@ -1239,10 +1328,10 @@ export function WalletActivityPanel({
                   aria-pressed={noiseFilter === option.id}
                   onClick={() => setNoiseFilter(option.id)}
                   className={cn(
-                    "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
+                    "px-3 py-1 rounded-full transition-all whitespace-nowrap cursor-pointer text-xs font-medium",
                     noiseFilter === option.id
-                      ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.20)]"
-                      : "text-zinc-400 hover:text-zinc-100 border border-transparent",
+                      ? "bg-white text-black font-semibold shadow-sm"
+                      : "text-zinc-300 hover:text-white hover:bg-white/[0.08]",
                   )}
                 >
                   {option.label}
@@ -1331,11 +1420,18 @@ export function WalletActivityPanel({
         <>
           <div className={cn("overflow-x-auto w-full overflow-y-auto cadelyt-table-scroll", compact ? "max-h-[260px]" : "max-h-[500px]")}>
             <table className="w-full text-sm tabular-nums">
-              <thead className="sticky top-0 z-10 text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-400 bg-zinc-950/90 backdrop-blur-md border-b border-white/[0.08]">
+              <thead className="sticky top-0 z-10 text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-300 bg-zinc-950/95 backdrop-blur-md border-b border-white/[0.08]">
                 <tr>
                   <th scope="col" className="w-8 px-3 py-2 text-center"></th>
                   <th scope="col" className="px-4 py-2 text-left font-normal">
-                    Signature
+                    Action / Token
+                  </th>
+                  <th
+                    scope="col"
+                    className="hidden px-3 py-2 text-left font-normal lg:table-cell"
+                    aria-label="Value (USD / SOL)"
+                  >
+                    Value (USD / SOL)
                   </th>
                   <th scope="col" className="px-3 py-2 text-left font-normal">
                     Time
@@ -1349,12 +1445,6 @@ export function WalletActivityPanel({
                   >
                     Type
                   </th>
-                  <th
-                    scope="col"
-                    className="hidden px-3 py-2 text-left font-normal lg:table-cell"
-                  >
-                    Wallet Fee
-                  </th>
                   <th scope="col" className="px-5 py-2 text-right font-normal">
                     Explorer
                   </th>
@@ -1366,6 +1456,7 @@ export function WalletActivityPanel({
                     key={row.id}
                     row={row}
                     tokenMap={tokenMap}
+                    solPriceUsd={solPriceUsd}
                     isExpanded={expandedRowId === row.id}
                     onToggleExpand={handleToggleExpand}
                     onOpenForensic={handleOpenForensic}

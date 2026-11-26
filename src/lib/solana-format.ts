@@ -210,3 +210,330 @@ export function formatClassificationLabel(classification: string | null | undefi
   if (classification === "unknown") return "Unknown";
   return "Unclassified";
 }
+
+/**
+ * Formats an ISO date string into a relative countdown (e.g. 5s ago, 2m ago, 1h ago).
+ * Crucial for real-time trader telemetry.
+ */
+export function formatRelativeTime(iso: string | null | undefined): string {
+  if (!iso) return "Time unavailable";
+  const d = new Date(iso);
+  const time = d.getTime();
+  if (Number.isNaN(time)) return "Time unavailable";
+  const now = Date.now();
+  const diffMs = now - time;
+  if (diffMs < 5000) return "just now";
+  const diffSec = Math.floor(diffMs / 1000);
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}h ago`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < 30) return `${diffDay}d ago`;
+  return d.toLocaleDateString();
+}
+
+export interface ActivityActionDetail {
+  action: "BUY" | "SELL" | "SEND" | "RECEIVE" | "SWAP" | "TRANSFER" | "EXEC";
+  actionColor: "emerald" | "rose" | "zinc" | "cyan";
+  tokenSymbol: string;
+  tokenName?: string | null | undefined;
+  tokenLogo?: string | null | undefined;
+  tokenMint?: string | undefined;
+  summary: string;
+  valueUsd: number | null;
+  valueSol: string | null;
+  tokenAmountFormatted?: string | undefined;
+}
+
+/**
+ * Resolves high-signal trading action (BUY, SELL, SEND, RECEIVE, EXEC) and net value (USD / SOL)
+ * from on-chain activity row and security intelligence.
+ */
+export function resolveActivityAction(
+  row: {
+    classification?: string | null;
+    involvement?: string | null;
+    sol_delta_lamports?: string | null;
+    status?: string | null;
+    token_deltas?: Array<{
+      mint: string;
+      amountDelta: string;
+      decimals: number;
+      uiAmountDelta: number | null;
+    }>;
+    intelligence?: any;
+  },
+  tokenMap: Record<
+    string,
+    {
+      symbol?: string | null | undefined;
+      name?: string | null | undefined;
+      logoUrl?: string | null | undefined;
+      priceUsd?: number | null | undefined;
+    }
+  > = {},
+  solPriceUsd?: number | null,
+): ActivityActionDetail {
+  const solDeltaLamports = resolveSolDeltaLamports(row);
+  const solDeltaRaw = parseIntegerBigInt(solDeltaLamports);
+  const solDeltaSol = solDeltaRaw !== null ? Number(solDeltaRaw) / 1e9 : null;
+  const absSol = solDeltaSol !== null ? Math.abs(solDeltaSol) : 0;
+  const solFormatted =
+    absSol > 0
+      ? `${absSol < 0.001 ? absSol.toFixed(4) : absSol < 1 ? absSol.toFixed(3) : absSol.toFixed(2)} SOL`
+      : null;
+
+  const deltas = row.token_deltas ?? [];
+  const analyzedDeltas = deltas.map((d) => {
+    const view = resolveTokenDeltaView(d);
+    const meta = tokenMap[d.mint];
+    const symbol = meta?.symbol || (d.mint ? `${d.mint.slice(0, 4)}…${d.mint.slice(-4)}` : "SPL");
+    const name = meta?.name;
+    const logoUrl = meta?.logoUrl ?? null;
+    const priceUsd = meta?.priceUsd ?? null;
+    const absUi =
+      d.uiAmountDelta !== null
+        ? Math.abs(d.uiAmountDelta)
+        : Math.abs(Number(d.amountDelta || "0") / 10 ** (d.decimals || 0));
+    const formattedAmount =
+      absUi >= 1_000_000
+        ? `${(absUi / 1_000_000).toFixed(2)}M`
+        : absUi >= 1_000
+          ? `${(absUi / 1_000).toFixed(1)}k`
+          : absUi > 0 && absUi < 0.01
+            ? absUi.toFixed(4)
+            : absUi.toLocaleString(undefined, { maximumFractionDigits: 2 });
+
+    return {
+      mint: d.mint,
+      view,
+      meta,
+      symbol,
+      name,
+      logoUrl,
+      priceUsd,
+      absUi,
+      formattedAmount,
+      isPositive: view.isPositive,
+      isNegative: view.isNegative,
+    };
+  });
+
+  const positiveDelta = analyzedDeltas.find((d) => d.isPositive);
+  const negativeDelta = analyzedDeltas.find((d) => d.isNegative);
+
+  // 1. SWAP CLASSIFICATION (or implied swap via opposing SOL and token deltas)
+  const isExplicitSwap = row.classification === "swap";
+  const isImpliedSwap =
+    (solDeltaRaw !== null && solDeltaRaw < 0n && Boolean(positiveDelta)) ||
+    (solDeltaRaw !== null && solDeltaRaw > 0n && Boolean(negativeDelta)) ||
+    (Boolean(positiveDelta) && Boolean(negativeDelta));
+
+  if (isExplicitSwap || isImpliedSwap) {
+    // BUY: Spent SOL (or stablecoin), gained target token
+    if (solDeltaRaw !== null && solDeltaRaw < 0n && positiveDelta) {
+      const valUsd =
+        solPriceUsd && absSol > 0
+          ? absSol * solPriceUsd
+          : positiveDelta.priceUsd && positiveDelta.absUi > 0
+            ? positiveDelta.absUi * positiveDelta.priceUsd
+            : null;
+
+      return {
+        action: "BUY",
+        actionColor: "emerald",
+        tokenSymbol: positiveDelta.symbol,
+        tokenName: positiveDelta.name,
+        tokenLogo: positiveDelta.logoUrl,
+        tokenMint: positiveDelta.mint,
+        tokenAmountFormatted: positiveDelta.formattedAmount,
+        summary: `BUY ${solFormatted ? `${solFormatted} → ` : ""}${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
+        valueUsd: valUsd,
+        valueSol: solFormatted,
+      };
+    }
+
+    // SELL: Sold target token, gained SOL (or stablecoin)
+    if (solDeltaRaw !== null && solDeltaRaw > 0n && negativeDelta) {
+      const valUsd =
+        solPriceUsd && absSol > 0
+          ? absSol * solPriceUsd
+          : negativeDelta.priceUsd && negativeDelta.absUi > 0
+            ? negativeDelta.absUi * negativeDelta.priceUsd
+            : null;
+
+      return {
+        action: "SELL",
+        actionColor: "rose",
+        tokenSymbol: negativeDelta.symbol,
+        tokenName: negativeDelta.name,
+        tokenLogo: negativeDelta.logoUrl,
+        tokenMint: negativeDelta.mint,
+        tokenAmountFormatted: negativeDelta.formattedAmount,
+        summary: `SELL ${negativeDelta.formattedAmount} $${negativeDelta.symbol}${solFormatted ? ` → ${solFormatted}` : ""}`,
+        valueUsd: valUsd,
+        valueSol: solFormatted,
+      };
+    }
+
+    // Token to Token swap
+    if (positiveDelta && negativeDelta) {
+      const valUsd = positiveDelta.priceUsd
+        ? positiveDelta.absUi * positiveDelta.priceUsd
+        : negativeDelta.priceUsd
+          ? negativeDelta.absUi * negativeDelta.priceUsd
+          : null;
+
+      return {
+        action: "SWAP",
+        actionColor: "cyan",
+        tokenSymbol: positiveDelta.symbol,
+        tokenName: positiveDelta.name,
+        tokenLogo: positiveDelta.logoUrl,
+        tokenMint: positiveDelta.mint,
+        tokenAmountFormatted: positiveDelta.formattedAmount,
+        summary: `${negativeDelta.symbol} → ${positiveDelta.symbol} (${positiveDelta.formattedAmount})`,
+        valueUsd: valUsd,
+        valueSol: solFormatted,
+      };
+    }
+
+    // Fallback swap if single delta or generic swap
+    if (positiveDelta) {
+      return {
+        action: "BUY",
+        actionColor: "emerald",
+        tokenSymbol: positiveDelta.symbol,
+        tokenName: positiveDelta.name,
+        tokenLogo: positiveDelta.logoUrl,
+        tokenMint: positiveDelta.mint,
+        tokenAmountFormatted: positiveDelta.formattedAmount,
+        summary: `+${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
+        valueUsd: positiveDelta.priceUsd ? positiveDelta.absUi * positiveDelta.priceUsd : null,
+        valueSol: solFormatted,
+      };
+    }
+
+    if (negativeDelta) {
+      return {
+        action: "SELL",
+        actionColor: "rose",
+        tokenSymbol: negativeDelta.symbol,
+        tokenName: negativeDelta.name,
+        tokenLogo: negativeDelta.logoUrl,
+        tokenMint: negativeDelta.mint,
+        tokenAmountFormatted: negativeDelta.formattedAmount,
+        summary: `-${negativeDelta.formattedAmount} $${negativeDelta.symbol}`,
+        valueUsd: negativeDelta.priceUsd ? negativeDelta.absUi * negativeDelta.priceUsd : null,
+        valueSol: solFormatted,
+      };
+    }
+
+    return {
+      action: "SWAP",
+      actionColor: "emerald",
+      tokenSymbol: "DEX",
+      summary: "Token Swap",
+      valueUsd: solPriceUsd && absSol > 0 ? absSol * solPriceUsd : null,
+      valueSol: solFormatted,
+    };
+  }
+
+  // 2. TRANSFER CLASSIFICATION
+  if (row.classification === "transfer") {
+    if (positiveDelta) {
+      return {
+        action: "RECEIVE",
+        actionColor: "emerald",
+        tokenSymbol: positiveDelta.symbol,
+        tokenName: positiveDelta.name,
+        tokenLogo: positiveDelta.logoUrl,
+        tokenMint: positiveDelta.mint,
+        tokenAmountFormatted: positiveDelta.formattedAmount,
+        summary: `Receive +${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
+        valueUsd: positiveDelta.priceUsd ? positiveDelta.absUi * positiveDelta.priceUsd : null,
+        valueSol: solFormatted,
+      };
+    }
+
+    if (negativeDelta) {
+      return {
+        action: "SEND",
+        actionColor: "zinc",
+        tokenSymbol: negativeDelta.symbol,
+        tokenName: negativeDelta.name,
+        tokenLogo: negativeDelta.logoUrl,
+        tokenMint: negativeDelta.mint,
+        tokenAmountFormatted: negativeDelta.formattedAmount,
+        summary: `Send -${negativeDelta.formattedAmount} $${negativeDelta.symbol}`,
+        valueUsd: negativeDelta.priceUsd ? negativeDelta.absUi * negativeDelta.priceUsd : null,
+        valueSol: solFormatted,
+      };
+    }
+
+    if (solDeltaRaw !== null && solDeltaRaw > 0n) {
+      return {
+        action: "RECEIVE",
+        actionColor: "emerald",
+        tokenSymbol: "SOL",
+        summary: `Receive +${solFormatted}`,
+        valueUsd: solPriceUsd && absSol > 0 ? absSol * solPriceUsd : null,
+        valueSol: solFormatted,
+      };
+    }
+
+    if (solDeltaRaw !== null && solDeltaRaw < 0n) {
+      return {
+        action: "SEND",
+        actionColor: "zinc",
+        tokenSymbol: "SOL",
+        summary: `Send -${solFormatted}`,
+        valueUsd: solPriceUsd && absSol > 0 ? absSol * solPriceUsd : null,
+        valueSol: solFormatted,
+      };
+    }
+
+    if (row.involvement === "OBSERVED_ONLY") {
+      return {
+        action: "TRANSFER",
+        actionColor: "zinc",
+        tokenSymbol: "",
+        summary: "Observed Transfer",
+        valueUsd: null,
+        valueSol: null,
+      };
+    }
+
+    return {
+      action: "TRANSFER",
+      actionColor: "zinc",
+      tokenSymbol: "SOL",
+      summary: "Account Transfer",
+      valueUsd: null,
+      valueSol: null,
+    };
+  }
+
+  // 3. OBSERVED / CONTRACT EXECUTION
+  if (row.involvement === "OBSERVED_ONLY") {
+    return {
+      action: "EXEC",
+      actionColor: "zinc",
+      tokenSymbol: "",
+      summary: "Observed Interaction",
+      valueUsd: null,
+      valueSol: null,
+    };
+  }
+
+  return {
+    action: "EXEC",
+    actionColor: "zinc",
+    tokenSymbol: "",
+    summary: "Contract Execution",
+    valueUsd: null,
+    valueSol: null,
+  };
+}
