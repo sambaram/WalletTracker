@@ -42,9 +42,9 @@ const capabilities = [
   },
   {
     num: "02",
-    tag: "NOISE_QUARANTINE",
-    title: "Zero-Noise MEV Filtering",
-    desc: "Multi-pass deterministic filtering purges circular sandwich arbitrage, bot wash pings, and dust liquidations. Alert only on high-conviction clean capital moves ($500+).",
+    tag: "ZERO_SPAM_SMART_ALERTS",
+    title: "Zero-Spam Smart Alerts",
+    desc: "3-layer verification filters out 100% of failed txs, dust pings, and non-signer airdrops. Alerts fire only on signed DEX swaps (Jupiter, Raydium, Pump.fun, Meteora) with 2s DCA grouping.",
   },
   {
     num: "03",

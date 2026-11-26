@@ -1,11 +1,13 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  detectTrustedDexProgram,
   evaluatePureSwap,
   extractSignerAddresses,
   extractStreamTransactions,
   PureSwapDebouncer,
   SWAP_DEBOUNCE_MS,
+  USDC_MINT,
   verifyQuickNodeStreamAuth,
   WSOL_MINT,
   type GroupedSwapAlert,
@@ -16,6 +18,8 @@ const WALLET = "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9";
 const OTHER_WALLET = "7n84gquK7kMcvAJdSmo4M3PqTFu8nJnvrP7AwFwAeu86";
 const TOKEN_MINT = "2qEHjDLDLbuBgRYvsxhc5D6uDWAivNFZGan56P1tpump";
 const OTHER_MINT = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
+const JUPITER_V6 = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
+const PUMP_FUN = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 
 function makeSwapTx(overrides: {
   signature?: string;
@@ -27,6 +31,10 @@ function makeSwapTx(overrides: {
   postTokenAmount?: number;
   tokenMint?: string;
   tokenOwner?: string;
+  programId?: string | null;
+  preUsdcAmount?: number;
+  postUsdcAmount?: number;
+  includeSlot?: boolean;
 }): StreamRawTx {
   const isSigner = overrides.isSigner ?? true;
   const owner = overrides.tokenOwner ?? WALLET;
@@ -35,17 +43,77 @@ function makeSwapTx(overrides: {
   const postSol = overrides.postSolLamports ?? 9_000_000_000;
   const preTok = overrides.preTokenAmount ?? 0;
   const postTok = overrides.postTokenAmount ?? 150_000;
+  const programId = overrides.programId === undefined ? JUPITER_V6 : overrides.programId;
+
+  const accountKeys: Array<{ pubkey: string; signer: boolean; writable: boolean }> = [
+    { pubkey: WALLET, signer: isSigner, writable: true },
+    { pubkey: OTHER_WALLET, signer: !isSigner, writable: true },
+  ];
+  if (programId) {
+    accountKeys.push({ pubkey: programId, signer: false, writable: false });
+  }
+
+  const preTokenBalances = [
+    {
+      accountIndex: 1,
+      mint,
+      owner,
+      uiTokenAmount: {
+        amount: String(preTok * 1_000_000),
+        decimals: 6,
+        uiAmount: preTok,
+        uiAmountString: String(preTok),
+      },
+    },
+  ];
+  const postTokenBalances = [
+    {
+      accountIndex: 1,
+      mint,
+      owner,
+      uiTokenAmount: {
+        amount: String(postTok * 1_000_000),
+        decimals: 6,
+        uiAmount: postTok,
+        uiAmountString: String(postTok),
+      },
+    },
+  ];
+
+  if (overrides.preUsdcAmount !== undefined || overrides.postUsdcAmount !== undefined) {
+    const preUsdc = overrides.preUsdcAmount ?? 0;
+    const postUsdc = overrides.postUsdcAmount ?? 0;
+    preTokenBalances.push({
+      accountIndex: 2,
+      mint: USDC_MINT,
+      owner,
+      uiTokenAmount: {
+        amount: String(preUsdc * 1_000_000),
+        decimals: 6,
+        uiAmount: preUsdc,
+        uiAmountString: String(preUsdc),
+      },
+    });
+    postTokenBalances.push({
+      accountIndex: 2,
+      mint: USDC_MINT,
+      owner,
+      uiTokenAmount: {
+        amount: String(postUsdc * 1_000_000),
+        decimals: 6,
+        uiAmount: postUsdc,
+        uiAmountString: String(postUsdc),
+      },
+    });
+  }
 
   return {
-    slot: 350_000_000,
+    ...(overrides.includeSlot === false ? {} : { slot: 350_000_000 }),
     blockTime: 1_795_615_000,
     transaction: {
       signatures: [overrides.signature ?? "5SigDefaultBuy1111111111111111111111111111111"],
       message: {
-        accountKeys: [
-          { pubkey: WALLET, signer: isSigner, writable: true },
-          { pubkey: OTHER_WALLET, signer: !isSigner, writable: true },
-        ],
+        accountKeys,
       },
     },
     meta: {
@@ -53,37 +121,13 @@ function makeSwapTx(overrides: {
       fee: 5000,
       preBalances: [preSol, 5_000_000_000],
       postBalances: [postSol, 5_000_000_000],
-      preTokenBalances: [
-        {
-          accountIndex: 1,
-          mint,
-          owner,
-          uiTokenAmount: {
-            amount: String(preTok * 1_000_000),
-            decimals: 6,
-            uiAmount: preTok,
-            uiAmountString: String(preTok),
-          },
-        },
-      ],
-      postTokenBalances: [
-        {
-          accountIndex: 1,
-          mint,
-          owner,
-          uiTokenAmount: {
-            amount: String(postTok * 1_000_000),
-            decimals: 6,
-            uiAmount: postTok,
-            uiAmountString: String(postTok),
-          },
-        },
-      ],
+      preTokenBalances,
+      postTokenBalances,
     },
   };
 }
 
-describe("quicknode-stream.server — Pure Swap Filter", () => {
+describe("quicknode-stream.server — 3-Layer Zero-Spam Pure Swap Filter", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -116,7 +160,7 @@ describe("quicknode-stream.server — Pure Swap Filter", () => {
     expect(verifyQuickNodeStreamAuth(reqBearer, "{}", "wrong")).toBe(false);
   });
 
-  it("Rule 1: ignores failed transactions (meta.err !== null) and non-signer wallets", () => {
+  it("Layer 1: rejects failed transactions (meta.err !== null) and non-signer wallets", () => {
     const failedTx = makeSwapTx({ err: { InstructionError: [0, "Custom"] } });
     expect(evaluatePureSwap(failedTx, WALLET)).toBeNull();
 
@@ -125,39 +169,85 @@ describe("quicknode-stream.server — Pure Swap Filter", () => {
     expect(extractSignerAddresses(nonSignerTx)).toEqual([OTHER_WALLET]);
   });
 
-  it("Rule 2 & 3: detects genuine BUY (>0.05 SOL spent + token gained) and SELL (>0.05 SOL gained + token sold)", () => {
-    // BUY: spent 1.0 SOL, gained 150,000 token
+  it("Layer 2: detects genuine SOL BUY/SELL (>= 0.1 SOL) and USDC BUY (>= 10 USDC)", () => {
+    // SOL BUY: spent 1.05 SOL, gained 150,000 token via Jupiter v6
     const buyTx = makeSwapTx({
-      signature: "sigBuy1",
+      signature: "sigBuySol",
       preSolLamports: 10_000_000_000,
-      postSolLamports: 8_950_000_000, // -1.05 SOL
+      postSolLamports: 8_950_000_000,
       preTokenAmount: 0,
       postTokenAmount: 150_000,
+      programId: JUPITER_V6,
     });
     const buySwap = evaluatePureSwap(buyTx, WALLET);
     expect(buySwap).not.toBeNull();
     expect(buySwap?.side).toBe("BUY");
-    expect(buySwap?.tokenMint).toBe(TOKEN_MINT);
-    expect(buySwap?.solDelta).toBeCloseTo(-1.05, 6);
+    expect(buySwap?.quoteAsset).toBe("SOL");
+    expect(buySwap?.dexName).toBe("Jupiter v6");
+    expect(buySwap?.quoteDelta).toBeCloseTo(-1.05, 6);
     expect(buySwap?.tokenDelta).toBe(150_000);
 
-    // SELL: sold 100,000 token, received +2.5 SOL
+    // SOL SELL: sold 100,000 token, received +2.5 SOL via Pump.fun
     const sellTx = makeSwapTx({
-      signature: "sigSell1",
+      signature: "sigSellSol",
       preSolLamports: 5_000_000_000,
-      postSolLamports: 7_500_000_000, // +2.5 SOL
+      postSolLamports: 7_500_000_000,
       preTokenAmount: 100_000,
       postTokenAmount: 0,
+      programId: PUMP_FUN,
     });
     const sellSwap = evaluatePureSwap(sellTx, WALLET);
     expect(sellSwap).not.toBeNull();
     expect(sellSwap?.side).toBe("SELL");
-    expect(sellSwap?.solDelta).toBeCloseTo(2.5, 6);
+    expect(sellSwap?.dexName).toBe("Pump.fun");
+    expect(sellSwap?.quoteDelta).toBeCloseTo(2.5, 6);
     expect(sellSwap?.tokenDelta).toBe(-100_000);
+
+    // USDC BUY: spent 50 USDC (SOL only paid 0.000005 gas fee)
+    const usdcBuyTx = makeSwapTx({
+      signature: "sigBuyUsdc",
+      preSolLamports: 1_000_000_000,
+      postSolLamports: 999_995_000,
+      preUsdcAmount: 100,
+      postUsdcAmount: 50,
+      preTokenAmount: 0,
+      postTokenAmount: 25_000,
+    });
+    const usdcBuy = evaluatePureSwap(usdcBuyTx, WALLET);
+    expect(usdcBuy).not.toBeNull();
+    expect(usdcBuy?.side).toBe("BUY");
+    expect(usdcBuy?.quoteAsset).toBe("USDC");
+    expect(usdcBuy?.quoteDelta).toBe(-50);
+    expect(usdcBuy?.tokenDelta).toBe(25_000);
   });
 
-  it("Rule 3: ignores 1-way transfers, rent reclaim (0.002 SOL), sub-0.05 SOL micro swaps, WSOL wrapping, and other owners' token deltas", () => {
-    // Rent reclaim (+0.00203928 SOL) when closing an empty token account (token delta = 0)
+  it("Layer 2 & 3: rejects non-DEX txs, sub-0.1 SOL dust, sub-10 USDC, 0.002 SOL rent reclaims, 1-way transfers, and WSOL wraps", () => {
+    // Missing trusted DEX program ID -> Layer 3 rejects!
+    const noDexTx = makeSwapTx({ programId: null });
+    expect(detectTrustedDexProgram(noDexTx)).toBeNull();
+    expect(evaluatePureSwap(noDexTx, WALLET)).toBeNull();
+
+    // Below 0.1 SOL threshold (-0.08 SOL)
+    const microSolTx = makeSwapTx({
+      preSolLamports: 1_000_000_000,
+      postSolLamports: 920_000_000,
+      preTokenAmount: 0,
+      postTokenAmount: 5000,
+    });
+    expect(evaluatePureSwap(microSolTx, WALLET)).toBeNull();
+
+    // Below 10 USDC threshold (-5 USDC)
+    const microUsdcTx = makeSwapTx({
+      preSolLamports: 1_000_000_000,
+      postSolLamports: 999_995_000,
+      preUsdcAmount: 50,
+      postUsdcAmount: 45,
+      preTokenAmount: 0,
+      postTokenAmount: 5000,
+    });
+    expect(evaluatePureSwap(microUsdcTx, WALLET)).toBeNull();
+
+    // Rent reclaim (+0.00203928 SOL)
     const rentReclaimTx = makeSwapTx({
       preSolLamports: 1_000_000_000,
       postSolLamports: 1_002_039_280,
@@ -166,52 +256,35 @@ describe("quicknode-stream.server — Pure Swap Filter", () => {
     });
     expect(evaluatePureSwap(rentReclaimTx, WALLET)).toBeNull();
 
-    // Small swap below 0.05 SOL threshold (-0.04 SOL)
-    const microSwapTx = makeSwapTx({
-      preSolLamports: 1_000_000_000,
-      postSolLamports: 960_000_000, // -0.04 SOL
-      preTokenAmount: 0,
-      postTokenAmount: 5000,
+    // 1-way transfer / other owner's token deltas
+    const oneWayTx = makeSwapTx({
+      tokenOwner: OTHER_WALLET,
     });
-    expect(evaluatePureSwap(microSwapTx, WALLET)).toBeNull();
+    expect(evaluatePureSwap(oneWayTx, WALLET)).toBeNull();
 
-    // 1-way SOL transfer (no token deltas owned by WALLET)
-    const oneWayTransferTx = makeSwapTx({
-      preSolLamports: 5_000_000_000,
-      postSolLamports: 4_000_000_000,
-      tokenOwner: OTHER_WALLET, // token change belongs to someone else!
-      preTokenAmount: 0,
-      postTokenAmount: 1000,
-    });
-    expect(evaluatePureSwap(oneWayTransferTx, WALLET)).toBeNull();
-
-    // Wrapping SOL -> WSOL
+    // WSOL wrap
     const wrapSolTx = makeSwapTx({
       tokenMint: WSOL_MINT,
-      preSolLamports: 5_000_000_000,
-      postSolLamports: 4_000_000_000,
       preTokenAmount: 0,
       postTokenAmount: 1,
     });
     expect(evaluatePureSwap(wrapSolTx, WALLET)).toBeNull();
   });
 
-  it("Rule 4: deduplicates signatures and debounces consecutive same-token swaps for 10 seconds into 1 alert", async () => {
+  it("Layer 4: deduplicates signatures and debounces rapid DCA buys over 2 seconds into 1 alert", async () => {
     vi.useFakeTimers();
     const debouncer = new PureSwapDebouncer(SWAP_DEBOUNCE_MS);
     const flushed: GroupedSwapAlert[] = [];
+    const wallet = { id: "w-1", user_id: "u-1", address: WALLET, label: "KOL Whale" };
 
-    const wallet = { id: "w-1", user_id: "u-1", address: WALLET, label: "Whale 1" };
-
-    // Duplicate signature check
     expect(debouncer.claimSignature(WALLET, "sig-1")).toBe(true);
     expect(debouncer.claimSignature(WALLET, "sig-1")).toBe(false);
 
     const swap1 = evaluatePureSwap(
       makeSwapTx({
         signature: "sig-1",
-        preSolLamports: 10_000_000_000,
-        postSolLamports: 9_000_000_000, // -1.0 SOL
+        preSolLamports: 20_000_000_000,
+        postSolLamports: 15_000_000_000, // -5 SOL
         preTokenAmount: 0,
         postTokenAmount: 1000,
       }),
@@ -220,10 +293,10 @@ describe("quicknode-stream.server — Pure Swap Filter", () => {
     const swap2 = evaluatePureSwap(
       makeSwapTx({
         signature: "sig-2",
-        preSolLamports: 9_000_000_000,
-        postSolLamports: 8_500_000_000, // -0.5 SOL
+        preSolLamports: 15_000_000_000,
+        postSolLamports: 5_000_000_000, // -10 SOL
         preTokenAmount: 1000,
-        postTokenAmount: 1600, // +600 tokens
+        postTokenAmount: 3000, // +2000 tokens
       }),
       WALLET,
     )!;
@@ -231,8 +304,8 @@ describe("quicknode-stream.server — Pure Swap Filter", () => {
       makeSwapTx({
         signature: "sig-3",
         tokenMint: OTHER_MINT,
-        preSolLamports: 8_500_000_000,
-        postSolLamports: 8_000_000_000, // -0.5 SOL
+        preSolLamports: 5_000_000_000,
+        postSolLamports: 4_000_000_000, // -1 SOL
         preTokenAmount: 0,
         postTokenAmount: 200,
       }),
@@ -242,11 +315,10 @@ describe("quicknode-stream.server — Pure Swap Filter", () => {
     const p1 = debouncer.enqueue(wallet, swap1, (g) => {
       flushed.push(g);
     });
-    await vi.advanceTimersByTimeAsync(5_000);
-    // Still debouncing at 5s
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(flushed).toHaveLength(0);
 
-    // Consecutive buy on SAME token resets the 10s debounce timer & accumulates!
+    // Consecutive buy resets the 2s DCA buffer
     debouncer.enqueue(wallet, swap2, (g) => {
       flushed.push(g);
     });
@@ -254,25 +326,23 @@ describe("quicknode-stream.server — Pure Swap Filter", () => {
       flushed.push(g);
     });
 
-    await vi.advanceTimersByTimeAsync(6_000);
-    // At t=11s (6s after swap2), still waiting for the full 10s debounce window after swap2!
+    await vi.advanceTimersByTimeAsync(1_500);
     expect(flushed).toHaveLength(0);
 
-    await vi.advanceTimersByTimeAsync(4_500);
+    await vi.advanceTimersByTimeAsync(600);
     await p1;
 
-    // Now both groups flushed cleanly: TOKEN_MINT grouped (2 txs), OTHER_MINT (1 tx)
     expect(flushed).toHaveLength(2);
     const groupedMain = flushed.find((f) => f.tokenMint === TOKEN_MINT)!;
     expect(groupedMain.txCount).toBe(2);
-    expect(groupedMain.totalSolDelta).toBeCloseTo(-1.5, 6);
-    expect(groupedMain.totalTokenDelta).toBe(1600);
+    expect(groupedMain.totalQuoteDelta).toBeCloseTo(-15, 6);
+    expect(groupedMain.totalTokenDelta).toBe(3000);
+    expect(groupedMain.dexName).toBe("Jupiter v6");
     expect(groupedMain.signatures).toEqual(["sig-1", "sig-2"]);
   });
 
   it("extracts transactions from block arrays", () => {
-    const innerTx = makeSwapTx({ signature: "sigBlock1" });
-    delete innerTx.slot;
+    const innerTx = makeSwapTx({ signature: "sigBlock1", includeSlot: false });
     const blockPayload = [
       {
         slot: 300100,

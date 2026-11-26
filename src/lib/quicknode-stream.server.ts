@@ -1,16 +1,22 @@
 /**
- * QuickNode Streams Webhook Handler — Pure Swap Filter (24/7 Sub-Second Alerts).
+ * QuickNode Streams Webhook Handler — 3-Layer Zero-Spam Pure Swap Filter.
  *
- * Filtering & Alert Rules:
- * 1. Ignore if `meta.err !== null` or the tracked wallet is NOT a signer.
- * 2. Compute net balance delta (post - pre) strictly for the tracked wallet only
- *    (native SOL via preBalances/postBalances and SPL tokens via owner === wallet).
- * 3. Emit alerts ONLY for genuine Swaps above 0.05 SOL:
- *    - BUY:  SOL delta < -0.05 SOL AND at least 1 non-WSOL SPL token delta > 0
- *    - SELL: SOL delta > +0.05 SOL AND at least 1 non-WSOL SPL token delta < 0
- *    Transfers, 0.002 SOL rent reclaims, and spam/dust airdrops are ignored.
- * 4. Deduplicate by signature and debounce/group consecutive swaps for the same
- *    (wallet, side, tokenMint) within a 10-second window into a single alert.
+ * Layer 1 (Source & Signer Check):
+ *   - Reject if `meta.err !== null` (failed/reverted tx).
+ *   - Reject if tracked wallet is NOT an explicit signer (`signer === true`).
+ * Layer 2 (Pre/Post Balance Delta & Minimum Threshold):
+ *   - Compute balance delta (post - pre) strictly for the tracked wallet only
+ *     (native SOL, USDC, and SPL tokens).
+ *   - Require simultaneous quote/token counter-movement:
+ *       BUY:  (SOL dropped >= 0.1 SOL OR USDC dropped >= 10 USDC) AND another token increased > 0
+ *       SELL: (SOL gained >= 0.1 SOL OR USDC gained >= 10 USDC) AND another token decreased < 0
+ *   - Ignores 1-way transfers, rent reclaims (0.002 SOL), sub-threshold dust, and WSOL wrapping.
+ * Layer 3 (Verified DEX Program ID Check):
+ *   - Require interaction with a trusted Solana DEX Program ID (Jupiter, Raydium, Pump.fun, Meteora, Orca).
+ * Layer 4 (Deduplication & 2s DCA Debounce Grouping):
+ *   - Deduplicate by `(walletAddress, signature)` + Supabase `wallet_id,signature`.
+ *   - Group consecutive same-wallet/same-side/same-token swaps within a 2-second window
+ *     into 1 consolidated Telegram alert (e.g. "3 txs grouped").
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -23,11 +29,26 @@ import { createSupabaseOutboxDb, readBotTokenFromEnv } from "./telegram-outbox.s
 import { sendTelegramMessage } from "./telegram.server";
 
 export const QUICKNODE_STREAM_WEBHOOK_PATH = "/api/webhooks/quicknode-stream";
-export const MIN_SOL_SWAP_THRESHOLD = 0.05;
-export const SWAP_DEBOUNCE_MS = 10_000;
+export const MIN_SOL_SWAP_THRESHOLD = 0.1;
+export const MIN_USDC_SWAP_THRESHOLD = 10;
+export const SWAP_DEBOUNCE_MS = 2_000;
 export const WSOL_MINT = "So11111111111111111111111111111111111111112";
+export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const LAMPORTS_PER_SOL = 1_000_000_000;
 const MAX_SEEN_SIGNATURES = 5_000;
+
+export const TRUSTED_DEX_PROGRAM_IDS: Readonly<Record<string, string>> = {
+  JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4: "Jupiter v6",
+  JUP4Fb2cqiRUcaTHdrPC8h2gNsA2ETXiPDD33WcGuJB: "Jupiter v4",
+  "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8": "Raydium AMM",
+  CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C: "Raydium CPMM",
+  CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK: "Raydium CLMM",
+  "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P": "Pump.fun",
+  pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA: "PumpSwap",
+  LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo: "Meteora DLMM",
+  Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB: "Meteora Pools",
+  whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc: "Orca Whirlpool",
+};
 
 type StreamAccountKey =
   | string
@@ -47,6 +68,11 @@ type StreamTokenBalance = {
   };
 };
 
+type StreamInstructionLike = {
+  programId?: string;
+  programIdIndex?: number;
+};
+
 export type StreamRawTx = RawTransaction & {
   signature?: string;
   signatures?: string[];
@@ -58,6 +84,7 @@ export type StreamRawTx = RawTransaction & {
       };
       accountKeys?: StreamAccountKey[];
       staticAccountKeys?: StreamAccountKey[];
+      instructions?: StreamInstructionLike[];
     };
   };
   meta?: (RawTransaction["meta"] & {
@@ -67,19 +94,25 @@ export type StreamRawTx = RawTransaction & {
     };
     preTokenBalances?: StreamTokenBalance[] | null;
     postTokenBalances?: StreamTokenBalance[] | null;
+    innerInstructions?: Array<{
+      instructions?: StreamInstructionLike[];
+    }> | null;
   }) | null;
 };
 
 export type SwapSide = "BUY" | "SELL";
+export type SwapQuoteAsset = "SOL" | "USDC";
 
 export type PureSwapEvent = {
   signature: string;
   walletAddress: string;
   side: SwapSide;
+  quoteAsset: SwapQuoteAsset;
+  quoteDelta: number;
   tokenMint: string;
-  solDelta: number;
   tokenDelta: number;
   tokenDecimals: number;
+  dexName: string;
   slot: number | null;
   blockTime: number | null;
 };
@@ -90,10 +123,12 @@ export type GroupedSwapAlert = {
   walletAddress: string;
   walletLabel: string | null;
   side: SwapSide;
+  quoteAsset: SwapQuoteAsset;
+  totalQuoteDelta: number;
   tokenMint: string;
-  totalSolDelta: number;
   totalTokenDelta: number;
   tokenDecimals: number;
+  dexName: string;
   txCount: number;
   signatures: string[];
   latestSignature: string;
@@ -227,8 +262,8 @@ function keyPubkey(entry: StreamAccountKey): string | null {
 }
 
 /**
- * Rule 1 helper: Returns the account index if `walletAddress` is an explicit signer
- * of the transaction, or -1 if it is not a signer.
+ * Layer 1 helper: Returns the account index if `walletAddress` is an explicit signer
+ * (`signer === true`), or -1 if it is not a signer.
  */
 export function findWalletSignerIndex(tx: StreamRawTx, walletAddress: string): number {
   const keys = getMessageAccountKeys(tx);
@@ -242,7 +277,6 @@ export function findWalletSignerIndex(tx: StreamRawTx, walletAddress: string): n
       return entry.signer ? i : -1;
     }
 
-    // Raw/unparsed accountKeys array: signers occupy indices [0, numRequiredSignatures).
     const signerCount =
       typeof numRequiredSigners === "number" && numRequiredSigners > 0 ? numRequiredSigners : 1;
     return i < signerCount ? i : -1;
@@ -252,8 +286,7 @@ export function findWalletSignerIndex(tx: StreamRawTx, walletAddress: string): n
 }
 
 /**
- * Collects unique signer addresses present in a stream transaction so we only
- * look up wallets that actually signed the transaction.
+ * Collects unique signer addresses present in a stream transaction.
  */
 export function extractSignerAddresses(tx: StreamRawTx): string[] {
   const keys = getMessageAccountKeys(tx);
@@ -277,6 +310,36 @@ export function extractSignerAddresses(tx: StreamRawTx): string[] {
   return [...signers];
 }
 
+/**
+ * Layer 3 helper: Identifies whether the transaction interacts with a trusted
+ * Solana DEX Program ID (Jupiter, Raydium, Pump.fun, Meteora, Orca).
+ */
+export function detectTrustedDexProgram(tx: StreamRawTx): string | null {
+  const candidates = new Set<string>();
+
+  for (const k of getMessageAccountKeys(tx)) {
+    const pk = keyPubkey(k);
+    if (pk) candidates.add(pk);
+  }
+  for (const pk of tx.meta?.loadedAddresses?.writable ?? []) candidates.add(pk);
+  for (const pk of tx.meta?.loadedAddresses?.readonly ?? []) candidates.add(pk);
+  for (const ix of tx.transaction?.message?.instructions ?? []) {
+    if (typeof ix?.programId === "string") candidates.add(ix.programId);
+  }
+  for (const inner of tx.meta?.innerInstructions ?? []) {
+    for (const ix of inner?.instructions ?? []) {
+      if (typeof ix?.programId === "string") candidates.add(ix.programId);
+    }
+  }
+
+  for (const [programId, dexName] of Object.entries(TRUSTED_DEX_PROGRAM_IDS)) {
+    if (candidates.has(programId)) {
+      return dexName;
+    }
+  }
+  return null;
+}
+
 function parseTokenUiAmount(tb: StreamTokenBalance): { amount: number; decimals: number } {
   const ui = tb.uiTokenAmount;
   if (!ui) return { amount: 0, decimals: 0 };
@@ -298,7 +361,7 @@ function parseTokenUiAmount(tb: StreamTokenBalance): { amount: number; decimals:
 }
 
 /**
- * Rule 2 helper: Computes native SOL and SPL Token balance deltas (post - pre)
+ * Layer 2 helper: Computes native SOL, USDC, and SPL Token balance deltas (post - pre)
  * strictly owned by `walletAddress`.
  */
 export function computeWalletBalanceDelta(
@@ -307,6 +370,7 @@ export function computeWalletBalanceDelta(
   walletIndex: number,
 ): {
   solDelta: number;
+  usdcDelta: number;
   tokenDeltas: Map<string, { delta: number; decimals: number }>;
 } {
   const meta = tx.meta;
@@ -334,23 +398,29 @@ export function computeWalletBalanceDelta(
   accumulate(meta?.preTokenBalances, "pre");
   accumulate(meta?.postTokenBalances, "post");
 
+  let usdcDelta = 0;
   const tokenDeltas = new Map<string, { delta: number; decimals: number }>();
   for (const [mint, totals] of tokenTotals.entries()) {
     const delta = totals.post - totals.pre;
-    if (delta !== 0) {
+    if (delta === 0) continue;
+    if (mint === USDC_MINT) {
+      usdcDelta = delta;
+    } else {
       tokenDeltas.set(mint, { delta, decimals: totals.decimals });
     }
   }
 
-  return { solDelta, tokenDeltas };
+  return { solDelta, usdcDelta, tokenDeltas };
 }
 
 /**
- * Rules 1, 2 & 3: Evaluates whether a transaction is a genuine Pure Swap by `walletAddress`.
- * Returns null for failed txs, non-signer mentions, transfers, rent reclaims, and spam/dust.
+ * 3-Layer Pure Swap Filter:
+ * - Layer 1: `meta.err === null` AND `walletAddress` is an explicit signer (`signer === true`).
+ * - Layer 2: Pre/post SOL (>= 0.1 SOL) or USDC (>= 10 USDC) + opposite token balance movement.
+ * - Layer 3: Verified Solana DEX Program ID interaction (Jupiter, Raydium, Pump.fun, Meteora, Orca).
  */
 export function evaluatePureSwap(tx: StreamRawTx, walletAddress: string): PureSwapEvent | null {
-  // Rule 1: Must succeed (meta.err === null) and wallet must be a signer
+  // Layer 1: Must succeed and wallet must be a signer
   if (!tx.meta || tx.meta.err !== null) {
     return null;
   }
@@ -363,15 +433,39 @@ export function evaluatePureSwap(tx: StreamRawTx, walletAddress: string): PureSw
     return null;
   }
 
-  // Rule 2: Compute post - pre strictly for walletAddress
-  const { solDelta, tokenDeltas } = computeWalletBalanceDelta(tx, walletAddress, signerIndex);
+  // Layer 3: Must interact with a trusted DEX Program ID
+  const dexName = detectTrustedDexProgram(tx);
+  if (!dexName) {
+    return null;
+  }
+
+  // Layer 2: Compute post - pre strictly for walletAddress & enforce threshold
+  const { solDelta, usdcDelta, tokenDeltas } = computeWalletBalanceDelta(
+    tx,
+    walletAddress,
+    signerIndex,
+  );
   if (tokenDeltas.size === 0) {
     return null;
   }
 
-  // Rule 3: Pure Swap Filter
-  // BUY: solDelta < -0.05 AND at least 1 token delta > 0
-  if (solDelta < -MIN_SOL_SWAP_THRESHOLD) {
+  let quoteAsset: SwapQuoteAsset | null = null;
+  let quoteDelta = 0;
+
+  if (Math.abs(solDelta) >= MIN_SOL_SWAP_THRESHOLD) {
+    quoteAsset = "SOL";
+    quoteDelta = solDelta;
+  } else if (Math.abs(usdcDelta) >= MIN_USDC_SWAP_THRESHOLD) {
+    quoteAsset = "USDC";
+    quoteDelta = usdcDelta;
+  }
+
+  if (!quoteAsset) {
+    return null;
+  }
+
+  // BUY: Quote dropped >= threshold AND non-quote SPL token delta > 0
+  if (quoteDelta < 0) {
     let bestMint: string | null = null;
     let bestDelta = 0;
     let bestDecimals = 0;
@@ -387,20 +481,22 @@ export function evaluatePureSwap(tx: StreamRawTx, walletAddress: string): PureSw
         signature,
         walletAddress,
         side: "BUY",
+        quoteAsset,
+        quoteDelta,
         tokenMint: bestMint,
-        solDelta,
         tokenDelta: bestDelta,
         tokenDecimals: bestDecimals,
+        dexName,
         slot: typeof tx.slot === "number" ? tx.slot : null,
         blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
       };
     }
   }
 
-  // SELL: solDelta > +0.05 AND at least 1 token delta < 0
-  if (solDelta > MIN_SOL_SWAP_THRESHOLD) {
+  // SELL: Quote gained >= threshold AND non-quote SPL token delta < 0
+  if (quoteDelta > 0) {
     let bestMint: string | null = null;
-    let bestDelta = 0; // most negative
+    let bestDelta = 0;
     let bestDecimals = 0;
     for (const [mint, info] of tokenDeltas.entries()) {
       if (info.delta < bestDelta) {
@@ -414,10 +510,12 @@ export function evaluatePureSwap(tx: StreamRawTx, walletAddress: string): PureSw
         signature,
         walletAddress,
         side: "SELL",
+        quoteAsset,
+        quoteDelta,
         tokenMint: bestMint,
-        solDelta,
         tokenDelta: bestDelta,
         tokenDecimals: bestDecimals,
+        dexName,
         slot: typeof tx.slot === "number" ? tx.slot : null,
         blockTime: typeof tx.blockTime === "number" ? tx.blockTime : null,
       };
@@ -435,8 +533,8 @@ type PendingGroupState = {
 };
 
 /**
- * Rule 4: Deduplicates signatures and debounces/groups consecutive swaps for the
- * same (walletAddress, side, tokenMint) over a 10-second window.
+ * Layer 4: Signature deduplication + 2-second DCA debouncing buffer keyed by
+ * `(walletAddress, side, tokenMint)`.
  */
 export class PureSwapDebouncer {
   private readonly seenSignatures = new Set<string>();
@@ -447,7 +545,6 @@ export class PureSwapDebouncer {
     this.debounceMs = debounceMs;
   }
 
-  /** Marks signature as seen; returns false if it was already processed. */
   claimSignature(walletAddress: string, signature: string): boolean {
     const key = `${walletAddress}:${signature}`;
     if (this.seenSignatures.has(key)) return false;
@@ -460,21 +557,17 @@ export class PureSwapDebouncer {
     return true;
   }
 
-  /**
-   * Enqueues a verified Pure Swap and schedules/resets a 10-second debounce timer.
-   * Returns the Promise representing the eventual flush (safe to pass to ctx.waitUntil).
-   */
   enqueue(
     wallet: TrackedWalletMatch,
     swap: PureSwapEvent,
     onFlush: (grouped: GroupedSwapAlert) => Promise<void> | void,
   ): Promise<void> {
-    const groupKey = `${swap.walletAddress}:${swap.side}:${swap.tokenMint}`;
+    const groupKey = `${swap.walletAddress}:${swap.side}:${swap.tokenMint}:${swap.quoteAsset}`;
     const existing = this.pendingGroups.get(groupKey);
 
     if (existing) {
       clearTimeout(existing.timer);
-      existing.alert.totalSolDelta += swap.solDelta;
+      existing.alert.totalQuoteDelta += swap.quoteDelta;
       existing.alert.totalTokenDelta += swap.tokenDelta;
       existing.alert.txCount += 1;
       existing.alert.signatures.push(swap.signature);
@@ -500,10 +593,12 @@ export class PureSwapDebouncer {
       walletAddress: wallet.address,
       walletLabel: wallet.label,
       side: swap.side,
+      quoteAsset: swap.quoteAsset,
+      totalQuoteDelta: swap.quoteDelta,
       tokenMint: swap.tokenMint,
-      totalSolDelta: swap.solDelta,
       totalTokenDelta: swap.tokenDelta,
       tokenDecimals: swap.tokenDecimals,
+      dexName: swap.dexName,
       txCount: 1,
       signatures: [swap.signature],
       latestSignature: swap.signature,
@@ -562,23 +657,24 @@ const defaultSwapDebouncer = new PureSwapDebouncer(SWAP_DEBOUNCE_MS);
 
 export function formatPureSwapTelegramAlert(grouped: GroupedSwapAlert): string {
   const isBuy = grouped.side === "BUY";
-  const badge = isBuy ? "🟢 <b>BUY SWAP</b>" : "🔴 <b>SELL SWAP</b>";
+  const badge = isBuy ? `🟢 <b>BUY SWAP · ${grouped.dexName}</b>` : `🔴 <b>SELL SWAP · ${grouped.dexName}</b>`;
   const walletTitle = grouped.walletLabel?.trim()
     ? `${grouped.walletLabel.trim()} (<code>${shortAddress(grouped.walletAddress, 4)}</code>)`
     : `<code>${shortAddress(grouped.walletAddress, 4)}</code>`;
-  const solSign = grouped.totalSolDelta >= 0 ? "+" : "";
+  const quoteDecimals = grouped.quoteAsset === "USDC" ? 2 : 4;
+  const quoteSign = grouped.totalQuoteDelta >= 0 ? "+" : "";
   const tokenSign = grouped.totalTokenDelta >= 0 ? "+" : "";
   const formattedTokenAmount = Math.abs(grouped.totalTokenDelta).toLocaleString("en-US", {
     maximumFractionDigits: 4,
   });
-  const groupTag = grouped.txCount > 1 ? ` <i>(${grouped.txCount} txs grouped / 10s)</i>` : "";
+  const groupTag = grouped.txCount > 1 ? ` <i>(${grouped.txCount} txs grouped)</i>` : "";
 
   return [
     `${badge}${groupTag}`,
     "",
     `<b>Wallet:</b> ${walletTitle}`,
     `<b>Token:</b> <code>${grouped.tokenMint}</code>`,
-    `<b>SOL Delta:</b> <code>${solSign}${grouped.totalSolDelta.toFixed(4)} SOL</code>`,
+    `<b>${grouped.quoteAsset} Delta:</b> <code>${quoteSign}${grouped.totalQuoteDelta.toFixed(quoteDecimals)} ${grouped.quoteAsset}</code>`,
     `<b>Token Delta:</b> <code>${tokenSign}${grouped.totalTokenDelta >= 0 ? formattedTokenAmount : `-${formattedTokenAmount}`}</code>`,
     "",
     `<a href="https://solscan.io/tx/${grouped.latestSignature}">Solscan Tx</a> · <a href="https://dexscreener.com/solana/${grouped.tokenMint}">DexScreener</a>`,
@@ -648,7 +744,6 @@ export async function handleQuickNodeStreamRequest(
     );
   }
 
-  // Collect only successful transactions and their signer addresses before querying DB.
   const successfulTxs: Array<{ tx: StreamRawTx; signers: string[] }> = [];
   const allSignerAddresses = new Set<string>();
 
@@ -720,7 +815,6 @@ export async function handleQuickNodeStreamRequest(
       if (!swap) continue;
 
       for (const wallet of targets) {
-        // Rule 4: Deduplicate by (walletAddress, signature)
         if (!defaultSwapDebouncer.claimSignature(wallet.address, swap.signature)) {
           continue;
         }
@@ -757,7 +851,6 @@ export async function handleQuickNodeStreamRequest(
             .select("id");
 
           if (insertErr || !insertedRows || insertedRows.length === 0) {
-            // Already persisted in DB -> skip duplicate alert
             continue;
           }
           totalInserted++;

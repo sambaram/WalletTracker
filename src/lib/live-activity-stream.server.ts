@@ -343,7 +343,12 @@ export async function handleLiveActivityStreamRequest(
             ),
           )
             .then((res) => {
-              if (!closed && res.ok) {
+              if (
+                !closed &&
+                res.ok &&
+                res.row.status !== "failed" &&
+                res.row.involvement !== "OBSERVED_ONLY"
+              ) {
                 sendEvent("activity", res.row);
               }
             })
