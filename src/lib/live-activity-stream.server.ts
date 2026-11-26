@@ -75,7 +75,7 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 async function authenticateRequestAndWallet(
   request: Request,
   url: URL,
-): Promise<{ ok: true; userId: string; wallet: { id: string; address: string; checkpoint_signature: string | null } } | { ok: false; status: number; error: string }> {
+): Promise<{ ok: true; userId: string; wallet: { id: string; address: string; checkpoint_signature: string | null; label?: string | null } } | { ok: false; status: number; error: string }> {
   const authHeader = request.headers.get("authorization");
   const queryToken = url.searchParams.get("token");
   const queryTicket = url.searchParams.get("ticket");
@@ -152,14 +152,14 @@ async function authenticateRequestAndWallet(
 
     let { data: wallet, error: walletError } = await adminClient
       .from("tracked_wallets")
-      .select("id, address, checkpoint_signature, is_paused, user_id")
+      .select("id, address, checkpoint_signature, is_paused, user_id, label")
       .eq("id", walletId)
       .maybeSingle();
 
     if (!wallet) {
       const { data: wByAddr } = await adminClient
         .from("tracked_wallets")
-        .select("id, address, checkpoint_signature, is_paused, user_id")
+        .select("id, address, checkpoint_signature, is_paused, user_id, label")
         .eq("address", walletId)
         .maybeSingle();
       wallet = wByAddr;
@@ -178,7 +178,7 @@ async function authenticateRequestAndWallet(
           },
           { onConflict: "user_id,address" }
         )
-        .select("id, address, checkpoint_signature, is_paused, user_id")
+        .select("id, address, checkpoint_signature, is_paused, user_id, label")
         .maybeSingle();
       wallet = provisioned;
     }
@@ -224,7 +224,7 @@ async function authenticateRequestAndWallet(
   // Query wallet through RLS to enforce user ownership
   const { data: wallet, error: walletError } = await userClient
     .from("tracked_wallets")
-    .select("id, address, checkpoint_signature, is_paused")
+    .select("id, address, checkpoint_signature, is_paused, label")
     .eq("id", walletId)
     .maybeSingle();
 
@@ -350,6 +350,63 @@ export async function handleLiveActivityStreamRequest(
                   res.row.involvement === "SIGNER_NON_PAYER");
               if (!closed && res.ok && res.row.status !== "failed" && isSignedByWallet) {
                 sendEvent("activity", res.row);
+                // Dispatch real-time Telegram alert for newly inserted, wallet-signed transactions
+                // (deduped via telegram_alert_deliveries outbox and filtered by shouldSkipTelegramAlert).
+                if (res.inserted) {
+                  const row = res.row;
+                  const targetDelta =
+                    row.token_deltas?.find(
+                      (delta) =>
+                        delta.mint !== "So11111111111111111111111111111111111111112" &&
+                        !delta.amountDelta.startsWith("-"),
+                    ) ??
+                    row.token_deltas?.find(
+                      (delta) => delta.mint !== "So11111111111111111111111111111111111111112",
+                    );
+
+                  void import("./telegram-outbox.server")
+                    .then(({ createSupabaseOutboxDb, processOutboxAlerts }) =>
+                      processOutboxAlerts(
+                        {
+                          userId: ownerUserId,
+                          walletId: wallet.id,
+                          walletAddress: wallet.address,
+                          walletLabel: wallet.label ?? null,
+                          newActivities: [
+                            {
+                              id: row.id,
+                              wallet_id: wallet.id,
+                              signature: row.signature,
+                              status: row.status,
+                              classification: row.classification,
+                              wallet_address: wallet.address,
+                              wallet_label: wallet.label ?? null,
+                              slot: row.slot,
+                              block_time: row.block_time,
+                              involvement: row.involvement ?? null,
+                              is_signer: row.is_signer ?? null,
+                              is_fee_payer: row.is_fee_payer ?? null,
+                              wallet_fee_lamports: row.wallet_fee_lamports ?? null,
+                              network_fee_lamports: row.transaction_fee_lamports ?? null,
+                              mev_tip: row.mev_tip ?? null,
+                              token_mint: targetDelta?.mint ?? null,
+                              swap_direction: targetDelta
+                                ? targetDelta.amountDelta.startsWith("-")
+                                  ? ("sell" as const)
+                                  : ("buy" as const)
+                                : null,
+                              token_deltas: row.token_deltas ?? [],
+                              sol_delta_lamports: row.sol_delta_lamports ?? null,
+                            },
+                          ],
+                        },
+                        { db: createSupabaseOutboxDb(adminClient as any) },
+                      ),
+                    )
+                    .catch((tgErr) => {
+                      console.error("LiveActivityStream:telegramError", tgErr);
+                    });
+                }
               }
             })
             .catch((err) => {

@@ -822,13 +822,20 @@ export async function runSync(
         : {}),
     };
 
+    // Prevent initial historical backfill spam when tracking a brand-new wallet:
+    // if there is no stored checkpoint yet and more than 3 rows were backfilled,
+    // do not flood Telegram with historical transactions.
+    const isInitialBackfillFlood =
+      !wallet.checkpoint_signature && insertedActivityItems.length > 3;
+    const activitiesToNotify = isInitialBackfillFlood ? [] : insertedActivityItems;
+
     const outboxRes = await processOutbox(
       {
         userId,
         walletId: wallet.id,
         walletAddress: wallet.address,
         walletLabel: wallet.label ?? null,
-        newActivities: insertedActivityItems,
+        newActivities: activitiesToNotify,
       },
       outboxDispatchOptions,
     );

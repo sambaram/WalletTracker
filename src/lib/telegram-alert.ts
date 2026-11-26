@@ -120,7 +120,7 @@ function hasSecurityAmlRisk(aml: FormattableAmlRisk | null | undefined): boolean
 export type TelegramNoiseDecision =
   | {
       skip: true;
-      reason: "observed_only" | "dusting_inbound_no_signer";
+      reason: "observed_only" | "dusting_inbound_no_signer" | "failed_transaction";
     }
   | {
       skip: false;
@@ -129,27 +129,36 @@ export type TelegramNoiseDecision =
 /**
  * Zero-noise gate for per-user push alerts.
  *
- * Passive observations and unsigned micro-SOL dust probes are suppressed.
- * AML-sanction, mixer, and bridge signals remain deliverable even when the
- * wallet was merely observed, because hiding them would suppress a security
- * event that the tracking product exists to surface.
+ * Failed/reverted transactions, passive observations, non-signer counterparty
+ * touches (THIRD_PARTY / WRITABLE_TARGET), and unsigned micro-SOL dust probes
+ * are suppressed.
+ * AML-sanction, mixer, and bridge signals remain deliverable on non-failed
+ * events even when the wallet was merely observed, because hiding them would
+ * suppress a security event that the tracking product exists to surface.
  */
 export function shouldSkipTelegramAlert(activity: FormattableActivity): TelegramNoiseDecision {
   const aml = activity.intelligence?.aml;
   const signalCodes = getAmlSignalCodes(aml);
+
+  if (activity.status === "failed") {
+    return { skip: true, reason: "failed_transaction" };
+  }
 
   if (signalCodes.has("DUSTING_INBOUND_MICRO_SOL") && activity.is_signer !== true) {
     return { skip: true, reason: "dusting_inbound_no_signer" };
   }
 
   const involvement = sanitizeField(activity.involvement, 64).toUpperCase();
-  const observedOnly =
+  const notSignedByTrackedWallet =
+    activity.is_signer === false ||
     involvement === "OBSERVED_ONLY" ||
+    involvement === "THIRD_PARTY" ||
+    involvement === "WRITABLE_TARGET" ||
     (activity.wallet_fee_lamports === 0 &&
       activity.is_signer !== true &&
       activity.is_fee_payer !== true);
 
-  if (observedOnly && !hasSecurityAmlRisk(aml)) {
+  if (notSignedByTrackedWallet && !hasSecurityAmlRisk(aml)) {
     return { skip: true, reason: "observed_only" };
   }
 

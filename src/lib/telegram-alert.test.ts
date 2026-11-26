@@ -379,6 +379,34 @@ describe("shouldSkipTelegramAlert", () => {
       }),
     ).toEqual({ skip: false });
   });
+
+  it("suppresses failed/reverted transactions and non-signer THIRD_PARTY / WRITABLE_TARGET touches", () => {
+    expect(
+      shouldSkipTelegramAlert({
+        ...base,
+        status: "failed",
+        involvement: "SIGNER_FEE_PAYER",
+        is_signer: true,
+      }),
+    ).toEqual({ skip: true, reason: "failed_transaction" });
+
+    expect(
+      shouldSkipTelegramAlert({
+        ...base,
+        involvement: "THIRD_PARTY",
+        is_signer: false,
+        wallet_fee_lamports: null,
+      }),
+    ).toEqual({ skip: true, reason: "observed_only" });
+
+    expect(
+      shouldSkipTelegramAlert({
+        ...base,
+        involvement: "WRITABLE_TARGET",
+        is_signer: false,
+      }),
+    ).toEqual({ skip: true, reason: "observed_only" });
+  });
 });
 
 describe("formatTelegramAlert AML warnings", () => {
