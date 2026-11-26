@@ -249,6 +249,79 @@ describe("portfolio.server (Algorithmic On-Chain Portfolio Engine)", () => {
     expect(snapshot.holdings[0]?.riskScore).toBe(85);
   });
 
+  it("flags unverified zero-price unknown tokens as spam/dust automatically", async () => {
+    const mockRpcConfig: solanaRpc.RpcConfig = {
+      url: "https://solana-mock-rpc.com",
+      host: "solana-mock-rpc.com",
+      timeoutMs: 5000,
+    };
+
+    const unknownMint = "4vw5mockUnknownMint9Ud9mockUnknownMint1234567";
+
+    vi.spyOn(solanaRpc, "callRpc").mockImplementation(async (_config, method) => {
+      if (method === "getBalance") return { context: { slot: 100 }, value: 1_000_000_000 };
+      if (method === "getTokenAccountsByOwner") {
+        return {
+          context: { slot: 100 },
+          value: [
+            {
+              pubkey: "tokenAccUnknown",
+              account: {
+                data: {
+                  program: "spl-token",
+                  parsed: {
+                    info: {
+                      mint: unknownMint,
+                      owner: MOCK_WALLET,
+                      tokenAmount: {
+                        amount: "23960000000000",
+                        decimals: 6,
+                        uiAmount: 23960000.0,
+                        uiAmountString: "23960000",
+                      },
+                    },
+                    type: "account",
+                  },
+                },
+              },
+            },
+          ],
+        };
+      }
+      throw new Error(`Unexpected method: ${method}`);
+    });
+
+    // Mock DexScreener having no price or unknown symbol
+    vi.spyOn(tokenIntelligence, "scanTokenSecurityAndMarket").mockResolvedValue({
+      [unknownMint]: {
+        mint: unknownMint,
+        symbol: null,
+        name: null,
+        logoUrl: null,
+        priceUsd: null,
+        liquidityUsd: null,
+        fdvUsd: null,
+        volume24hUsd: null,
+        dexId: null,
+        pairAddress: null,
+        isRegulatedStablecoin: false,
+        onChain: null,
+        riskScore: 0,
+        riskLevel: "low",
+        signals: [],
+        checkedAt: "2026-11-25T12:00:00.000Z",
+      },
+    });
+
+    const snapshot = await fetchWalletPortfolioSnapshot(MOCK_WALLET, {
+      rpcConfig: mockRpcConfig,
+    });
+
+    expect(snapshot.holdings).toHaveLength(1);
+    expect(snapshot.holdings[0]?.isSpamDust).toBe(true);
+    expect(snapshot.spamTokensCount).toBe(1);
+  });
+
   it("throws when all RPC balance/account calls reject instead of returning fake zero balances", async () => {
     const mockRpcConfig: solanaRpc.RpcConfig = {
       url: "https://solana-mock-rpc.com",

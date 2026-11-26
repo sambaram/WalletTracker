@@ -293,11 +293,25 @@ export async function fetchWalletPortfolioSnapshot(
     // A token is considered spam/dust if:
     // - value is known and < $0.05
     // - OR token is flagged with high rug risk (score >= 60)
-    // - OR has zero liquidity and unverified name
+    // - OR has zero market liquidity / unverified unknown token
+    // - OR NFT with 0 decimals
+    const hasSpamKeywords = Boolean(
+      (intel?.name && /(claim|airdrop|reward|\.com|\.io|\.org|\.xyz|t\.me|telegram|gift|winner|free|bonus|voucher)/i.test(intel.name)) ||
+      (intel?.symbol && /(claim|airdrop|\.com|\.io|\.org|\.xyz|t\.me|gift|free)/i.test(intel.symbol))
+    );
+
+    const isUnverifiedUnknown =
+      priceUsd === null &&
+      (!intel?.symbol ||
+        intel.symbol.trim() === "" ||
+        intel.symbol.toLowerCase() === "unknown" ||
+        intel.symbol.toLowerCase() === "unknown token" ||
+        hasSpamKeywords);
     const isSpamDust =
       (valueUsd !== null && valueUsd < 0.05) ||
       (intel !== undefined && intel.riskScore >= 60) ||
-      (priceUsd === null && token.uiAmount === 1 && token.decimals === 0);
+      (priceUsd === null && token.uiAmount === 1 && token.decimals === 0) ||
+      isUnverifiedUnknown;
 
     if (isSpamDust) {
       spamCount++;

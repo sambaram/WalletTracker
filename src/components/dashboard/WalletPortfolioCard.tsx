@@ -12,6 +12,8 @@ import {
   Filter,
   Eye,
   EyeOff,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { getWalletPortfolioFn } from "@/lib/portfolio.functions";
 import type { PortfolioTokenHolding, WalletPortfolioSnapshot } from "@/lib/portfolio.server";
@@ -51,6 +53,8 @@ export function WalletPortfolioCard({
   const getPortfolio = useServerFn(getWalletPortfolioFn);
   const [hideDust, setHideDust] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 8;
 
   const query = useQuery({
     queryKey: ["portfolio-snapshot", address],
@@ -80,10 +84,18 @@ export function WalletPortfolioCard({
     });
   }, [snapshot?.holdings, hideDust, searchQuery]);
 
+  React.useEffect(() => {
+    setCurrentPage(1);
+  }, [hideDust, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(holdings.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedHoldings = holdings.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   return (
     <div
       className={cn(
-        "rounded-2xl border border-white/[0.08] bg-black/40 backdrop-blur-xl p-5 sm:p-6 text-white shadow-2xl relative overflow-hidden",
+        "rounded-2xl border border-white/[0.08] bg-[#0a0a0c] p-5 sm:p-6 text-white shadow-xl relative overflow-hidden",
         className,
       )}
     >
@@ -219,160 +231,207 @@ export function WalletPortfolioCard({
           </div>
 
           {/* Holdings List */}
-          {holdings.length === 0 ? (
+          {holdings.length === 0 && searchQuery.trim() && !"solana sol".includes(searchQuery.toLowerCase()) ? (
             <div className="p-8 text-center text-xs text-zinc-500 border border-white/[0.06] rounded-xl bg-white/[0.01]">
-              {searchQuery
-                ? "No holdings match your search filter."
-                : "No token holdings detected for this wallet. Pure native SOL only."}
+              No holdings match your search filter "{searchQuery}".
             </div>
           ) : (
-            <div className="overflow-x-auto border border-white/[0.07] rounded-xl bg-black/20">
-              <table className="w-full text-left text-xs font-sans">
-                <thead>
-                  <tr className="border-b border-white/[0.06] text-[10px] uppercase tracking-wider text-zinc-500 bg-white/[0.01]">
-                    <th className="py-2.5 px-4 font-medium">Asset</th>
-                    <th className="py-2.5 px-4 font-medium text-right">Balance</th>
-                    <th className="py-2.5 px-4 font-medium text-right">Price</th>
-                    <th className="py-2.5 px-4 font-medium text-right">Value (USD)</th>
-                    <th className="py-2.5 px-4 font-medium text-right">Security Audit</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.04]">
-                  {/* Native SOL Row First */}
-                  <tr className="hover:bg-white/[0.02] transition-colors">
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-3">
-                        <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-purple-500 to-cyan-400 flex items-center justify-center text-[10px] font-bold text-black flex-shrink-0">
-                          SOL
-                        </div>
-                        <div className="min-w-0">
-                          <div className="font-medium text-white flex items-center gap-1.5">
-                            <span>Solana</span>
-                            <span className="text-[10px] font-mono text-zinc-500 uppercase">Native</span>
-                          </div>
-                          <div className="text-[11px] font-mono text-zinc-500 truncate">SOL</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono text-white">
-                      {formatCryptoAmount(snapshot.solBalance)}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono text-zinc-300">
-                      {snapshot.solPriceUsd ? `$${snapshot.solPriceUsd.toFixed(2)}` : "--"}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono font-semibold text-emerald-400">
-                      {formatUsd(snapshot.solValueUsd)}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
-                        <ShieldCheck className="w-3 h-3" />
-                        Native L1
-                      </span>
-                    </td>
-                  </tr>
-
-                  {/* SPL Tokens */}
-                  {holdings.map((token) => (
-                    <tr
-                      key={token.mint}
-                      className={cn(
-                        "hover:bg-white/[0.02] transition-colors",
-                        token.isSpamDust && "opacity-75 bg-amber-950/[0.03]",
-                      )}
-                    >
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-3">
-                          {token.logoUrl ? (
-                            <img
-                              src={token.logoUrl}
-                              alt={token.symbol || "Token"}
-                              className="w-7 h-7 rounded-full bg-zinc-900 object-cover flex-shrink-0 border border-white/10"
-                              onError={(e) => {
-                                (e.currentTarget as HTMLElement).style.display = "none";
-                              }}
-                            />
-                          ) : (
-                            <div className="w-7 h-7 rounded-full bg-white/[0.05] border border-white/10 flex items-center justify-center text-[10px] font-bold text-zinc-300 flex-shrink-0">
-                              {(token.symbol || "SPL").slice(0, 3)}
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <div className="font-medium text-white flex items-center gap-1.5 truncate">
-                              <span>{token.name || token.symbol || "Unknown Token"}</span>
-                              {token.symbol && (
-                                <span className="text-[10px] font-mono text-zinc-400 uppercase">
-                                  ${token.symbol}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-1 text-[10px] font-mono text-zinc-500">
-                              <span>{shortMint(token.mint)}</span>
-                              <a
-                                href={`https://solscan.io/token/${token.mint}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="hover:text-cyan-400 transition-colors"
-                                title="View on Solscan"
-                              >
-                                <ExternalLink className="w-2.5 h-2.5" />
-                              </a>
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-4 text-right font-mono text-white">
-                        {formatCryptoAmount(token.uiAmount)}
-                      </td>
-
-                      <td className="py-3 px-4 text-right font-mono text-zinc-400">
-                        {token.priceUsd ? formatUsd(token.priceUsd) : "--"}
-                      </td>
-
-                      <td className="py-3 px-4 text-right font-mono font-medium text-white">
-                        {token.valueUsd !== null ? (
-                          <span className={cn(token.valueUsd >= 50 && "text-emerald-400 font-semibold")}>
-                            {formatUsd(token.valueUsd)}
-                          </span>
-                        ) : (
-                          <span className="text-zinc-500">--</span>
-                        )}
-                      </td>
-
-                      <td className="py-3 px-4 text-right">
-                        {token.riskScore >= 60 ? (
-                          <span
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-red-500/15 text-red-300 border border-red-500/30"
-                            title={`Flagged high risk (Score: ${token.riskScore})`}
-                          >
-                            <AlertTriangle className="w-3 h-3" />
-                            Rug Risk
-                          </span>
-                        ) : token.onChain?.mintAuthority ? (
-                          <span
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                            title="Mint authority remains active (inflationary)"
-                          >
-                            <Flame className="w-3 h-3" />
-                            Mintable
-                          </span>
-                        ) : token.onChain?.freezeAuthority ? (
-                          <span
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-yellow-500/15 text-yellow-300 border border-yellow-500/30"
-                            title="Freeze authority remains active"
-                          >
-                            Freezeable
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-white/[0.04] text-zinc-400 border border-white/10">
-                            Clean
-                          </span>
-                        )}
-                      </td>
+            <div className="border border-white/[0.07] rounded-xl bg-black/30 overflow-hidden shadow-inner">
+              <div className="overflow-x-auto max-h-[380px] overflow-y-auto cadelyt-table-scroll">
+                <table className="w-full text-left text-xs font-sans">
+                  <thead className="sticky top-0 z-10 bg-[#0d0d10] border-b border-white/[0.08] shadow-sm">
+                    <tr className="text-[10px] uppercase tracking-wider text-zinc-400">
+                      <th className="py-2.5 px-4 font-medium">Asset</th>
+                      <th className="py-2.5 px-4 font-medium text-right">Balance</th>
+                      <th className="py-2.5 px-4 font-medium text-right">Price</th>
+                      <th className="py-2.5 px-4 font-medium text-right">Value (USD)</th>
+                      <th className="py-2.5 px-4 font-medium text-right">Security Audit</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.04]">
+                    {/* Native SOL Row on Page 1 */}
+                    {safePage === 1 && (!searchQuery.trim() || "solana sol".includes(searchQuery.toLowerCase())) && (
+                      <tr className="hover:bg-white/[0.02] transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-purple-500 to-cyan-400 flex items-center justify-center text-[10px] font-bold text-black flex-shrink-0">
+                              SOL
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-medium text-white flex items-center gap-1.5">
+                                <span>Solana</span>
+                                <span className="text-[10px] font-mono text-zinc-500 uppercase">Native</span>
+                              </div>
+                              <div className="text-[11px] font-mono text-zinc-500 truncate">SOL</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-white">
+                          {formatCryptoAmount(snapshot.solBalance)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-zinc-300">
+                          {snapshot.solPriceUsd ? `$${snapshot.solPriceUsd.toFixed(2)}` : "--"}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono font-semibold text-emerald-400">
+                          {formatUsd(snapshot.solValueUsd)}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                            <ShieldCheck className="w-3 h-3" />
+                            Native L1
+                          </span>
+                        </td>
+                      </tr>
+                    )}
+
+                    {/* Paginated SPL Tokens */}
+                    {paginatedHoldings.map((token) => (
+                      <tr
+                        key={token.mint}
+                        className={cn(
+                          "hover:bg-white/[0.02] transition-colors",
+                          token.isSpamDust && "opacity-75 bg-amber-950/[0.03]",
+                        )}
+                      >
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            {token.logoUrl ? (
+                              <img
+                                src={token.logoUrl}
+                                alt={token.symbol || "Token"}
+                                className="w-7 h-7 rounded-full bg-zinc-900 object-cover flex-shrink-0 border border-white/10"
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLElement).style.display = "none";
+                                }}
+                              />
+                            ) : (
+                              <div className="w-7 h-7 rounded-full bg-white/[0.05] border border-white/10 flex items-center justify-center text-[10px] font-bold text-zinc-300 flex-shrink-0">
+                                {(token.symbol || "SPL").slice(0, 3)}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-medium text-white flex items-center gap-1.5 truncate">
+                                <span>{token.name || token.symbol || "Unknown Token"}</span>
+                                {token.symbol && (
+                                  <span className="text-[10px] font-mono text-zinc-400 uppercase">
+                                    ${token.symbol}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 text-[10px] font-mono text-zinc-500">
+                                <span>{shortMint(token.mint)}</span>
+                                <a
+                                  href={`https://solscan.io/token/${token.mint}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="hover:text-cyan-400 transition-colors"
+                                  title="View on Solscan"
+                                >
+                                  <ExternalLink className="w-2.5 h-2.5" />
+                                </a>
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-4 text-right font-mono text-white">
+                          {formatCryptoAmount(token.uiAmount)}
+                        </td>
+
+                        <td className="py-3 px-4 text-right font-mono text-zinc-400">
+                          {token.priceUsd ? formatUsd(token.priceUsd) : "--"}
+                        </td>
+
+                        <td className="py-3 px-4 text-right font-mono font-medium text-white">
+                          {token.valueUsd !== null ? (
+                            <span className={cn(token.valueUsd >= 50 && "text-emerald-400 font-semibold")}>
+                              {formatUsd(token.valueUsd)}
+                            </span>
+                          ) : (
+                            <span className="text-zinc-500">--</span>
+                          )}
+                        </td>
+
+                        <td className="py-3 px-4 text-right">
+                          {token.riskScore >= 60 ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-red-500/15 text-red-300 border border-red-500/30"
+                              title={`Flagged high risk (Score: ${token.riskScore})`}
+                            >
+                              <AlertTriangle className="w-3 h-3" />
+                              Rug Risk
+                            </span>
+                          ) : token.onChain?.mintAuthority ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                              title="Mint authority remains active (inflationary)"
+                            >
+                              <Flame className="w-3 h-3" />
+                              Mintable
+                            </span>
+                          ) : token.onChain?.freezeAuthority ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-yellow-500/15 text-yellow-300 border border-yellow-500/30"
+                              title="Freeze authority remains active"
+                            >
+                              Freezeable
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-white/[0.04] text-zinc-400 border border-white/10">
+                              Clean
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+
+                    {/* Empty holdings on current filter */}
+                    {holdings.length === 0 && (
+                      <tr className="hover:bg-transparent">
+                        <td colSpan={5} className="py-8 text-center text-xs text-zinc-500">
+                          {searchQuery
+                            ? "No additional token holdings match your search."
+                            : "No other token holdings detected. Pure native SOL."}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination Controls */}
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between px-4 py-2.5 border-t border-white/[0.06] bg-black/40 text-[11px] text-zinc-400">
+                  <div>
+                    Showing <span className="font-mono text-zinc-200">{(safePage - 1) * pageSize + 1}</span>–
+                    <span className="font-mono text-zinc-200">{Math.min(safePage * pageSize, holdings.length)}</span> of{" "}
+                    <span className="font-mono text-zinc-200">{holdings.length}</span> assets
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      disabled={safePage <= 1}
+                      className="px-2.5 py-1 rounded-md border border-white/10 bg-white/[0.04] text-zinc-300 hover:text-white hover:bg-white/[0.08] disabled:opacity-30 disabled:pointer-events-none transition-colors flex items-center gap-1 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Prev</span>
+                    </button>
+                    <span className="px-2 font-mono text-zinc-400">
+                      {safePage} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      disabled={safePage >= totalPages}
+                      className="px-2.5 py-1 rounded-md border border-white/10 bg-white/[0.04] text-zinc-300 hover:text-white hover:bg-white/[0.08] disabled:opacity-30 disabled:pointer-events-none transition-colors flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
