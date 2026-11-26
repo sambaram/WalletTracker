@@ -737,3 +737,231 @@ export const submitPaymentSignature = createServerFn({ method: "POST" })
       message: "Payment signature received and recorded for on-chain settlement.",
     };
   });
+
+export const MAX_FOUNDING_PRO_SLOTS = 20;
+const FOUNDING_PRO_DAYS = 30;
+const FOUNDING_PROVIDER_TAG = "founding_20";
+const MIN_ANTI_SYBIL_LAMPORTS = 10_000_000; // 0.01 SOL
+
+export type FoundingPassStatus = {
+  totalSlots: number;
+  claimedSlots: number;
+  remainingSlots: number;
+  userAlreadyClaimed: boolean;
+  userIsAlreadyPro: boolean;
+};
+
+/**
+ * Returns remaining slots for the 20 Early-Bird Founding Trader Pro Passes.
+ */
+export const getFoundingPassStatusFn = createServerFn({ method: "GET" })
+  .middleware([optionalSupabaseAuth])
+  .handler(async ({ context }): Promise<{ ok: true; status: FoundingPassStatus } | { ok: false; error: string }> => {
+    try {
+      const { supabaseAdmin } = await import("../integrations/supabase/client.server");
+      if (!supabaseAdmin) {
+        return {
+          ok: true,
+          status: {
+            totalSlots: MAX_FOUNDING_PRO_SLOTS,
+            claimedSlots: 0,
+            remainingSlots: MAX_FOUNDING_PRO_SLOTS,
+            userAlreadyClaimed: false,
+            userIsAlreadyPro: false,
+          },
+        };
+      }
+
+      const { count } = await supabaseAdmin
+        .from("subscriptions")
+        .select("user_id", { count: "exact", head: true })
+        .eq("provider", FOUNDING_PROVIDER_TAG);
+
+      const claimedSlots = Math.min(MAX_FOUNDING_PRO_SLOTS, count ?? 0);
+      const remainingSlots = Math.max(0, MAX_FOUNDING_PRO_SLOTS - claimedSlots);
+
+      let userAlreadyClaimed = false;
+      let userIsAlreadyPro = false;
+
+      if (context.userId) {
+        const billingDb = createSupabaseBillingDb(supabaseAdmin);
+        const sub = await billingDb.getUserSubscription(context.userId);
+        if (sub) {
+          userIsAlreadyPro = evaluateUserEntitlement(sub).isActivePro;
+          const { data: rawSub } = await supabaseAdmin
+            .from("subscriptions")
+            .select("provider")
+            .eq("user_id", context.userId)
+            .maybeSingle();
+          userAlreadyClaimed = rawSub?.provider === FOUNDING_PROVIDER_TAG;
+        }
+      }
+
+      return {
+        ok: true,
+        status: {
+          totalSlots: MAX_FOUNDING_PRO_SLOTS,
+          claimedSlots,
+          remainingSlots,
+          userAlreadyClaimed,
+          userIsAlreadyPro,
+        },
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to load founding pass status.",
+      };
+    }
+  });
+
+/**
+ * Automatically grants a 30-day Pro trial to the first 20 traders who claim it.
+ * Includes OFAC/AML check and anti-sybil 0.01 SOL balance check for wallet auth.
+ */
+export const claimFoundingProPassFn = createServerFn({ method: "POST" })
+  .middleware([optionalSupabaseAuth])
+  .handler(
+    async ({
+      context,
+    }): Promise<
+      | { ok: true; slotNumber: number; remainingSlots: number; currentPeriodEnd: string }
+      | { ok: false; code: string; message: string }
+    > => {
+      if (!context.userId) {
+        return {
+          ok: false,
+          code: "unauthenticated",
+          message: "Connect your Solana wallet or sign in first to claim your free Founding Trader Pro pass.",
+        };
+      }
+
+      const walletAddress = (context as any).walletAddress as string | undefined;
+      if (walletAddress) {
+        const { screenSolanaAddressAml } = await import("./aml-screening.server");
+        const aml = await screenSolanaAddressAml(walletAddress, { context: "invoice_create" });
+        if (!aml.allowed) {
+          return {
+            ok: false,
+            code: "sanctioned",
+            message: aml.reason ?? "Wallet restricted under OFAC/AML sanctions policy.",
+          };
+        }
+
+        // Anti-sybil check: verify wallet holds >= 0.01 SOL to prevent 0-SOL bot farming
+        try {
+          const rpcConfig = readRpcConfig();
+          if (rpcConfig) {
+            const { callRpc } = await import("./solana-rpc.server");
+            const balRes = (await callRpc(
+              rpcConfig,
+              "getBalance",
+              [walletAddress, { commitment: "confirmed" }],
+              fetch,
+            )) as { value?: number } | null;
+            const lamports = balRes?.value ?? 0;
+            if (lamports < MIN_ANTI_SYBIL_LAMPORTS) {
+              return {
+                ok: false,
+                code: "sybil_guard",
+                message: "Anti-bot guard: connected wallet must hold at least 0.01 SOL to claim a Founding Trader Pass.",
+              };
+            }
+          }
+        } catch {
+          // Non-fatal if RPC temporarily unreachable; allow claim
+        }
+      }
+
+      try {
+        const { supabaseAdmin } = await import("../integrations/supabase/client.server");
+        if (!supabaseAdmin) {
+          return {
+            ok: false,
+            code: "db_unavailable",
+            message: "Database service unavailable.",
+          };
+        }
+
+        // Check existing subscription
+        const { data: existingSub } = await supabaseAdmin
+          .from("subscriptions")
+          .select("plan_id, status, provider, current_period_end")
+          .eq("user_id", context.userId)
+          .maybeSingle();
+
+        if (existingSub?.provider === FOUNDING_PROVIDER_TAG) {
+          return {
+            ok: false,
+            code: "already_claimed",
+            message: "You have already claimed your Founding Trader Pro pass.",
+          };
+        }
+
+        if (existingSub && evaluateUserEntitlement(existingSub as Parameters<typeof evaluateUserEntitlement>[0]).isActivePro) {
+          return {
+            ok: false,
+            code: "already_pro",
+            message: "Your account already has an active Pro subscription.",
+          };
+        }
+
+        // Count claimed slots
+        const { count } = await supabaseAdmin
+          .from("subscriptions")
+          .select("user_id", { count: "exact", head: true })
+          .eq("provider", FOUNDING_PROVIDER_TAG);
+
+        const claimed = count ?? 0;
+        if (claimed >= MAX_FOUNDING_PRO_SLOTS) {
+          return {
+            ok: false,
+            code: "sold_out",
+            message: "All 20 Founding Trader Pro passes have been claimed!",
+          };
+        }
+
+        const slotNumber = claimed + 1;
+        const currentPeriodEnd = new Date(
+          Date.now() + FOUNDING_PRO_DAYS * 24 * 60 * 60 * 1000,
+        ).toISOString();
+
+        const { error: upsertErr } = await supabaseAdmin
+          .from("subscriptions")
+          .upsert(
+            {
+              user_id: context.userId,
+              plan_id: "pro",
+              status: "trialing",
+              provider: FOUNDING_PROVIDER_TAG,
+              provider_subscription_id: `founding_slot_${slotNumber}_${context.userId.slice(0, 8)}`,
+              current_period_end: currentPeriodEnd,
+              environment: isProductionRuntime() ? "production" : "development",
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "user_id" },
+          );
+
+        if (upsertErr) {
+          return {
+            ok: false,
+            code: "claim_failed",
+            message: "Could not activate Founding Trader Pass. Please try again.",
+          };
+        }
+
+        return {
+          ok: true,
+          slotNumber,
+          remainingSlots: Math.max(0, MAX_FOUNDING_PRO_SLOTS - slotNumber),
+          currentPeriodEnd,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          code: "server_error",
+          message: err instanceof Error ? err.message : "Failed to claim Founding Trader Pass.",
+        };
+      }
+    },
+  );

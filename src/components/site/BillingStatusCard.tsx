@@ -21,6 +21,8 @@ import {
   createBillingInvoice,
   submitPaymentSignature,
   getSolanaRecentBlockhash,
+  getFoundingPassStatusFn,
+  claimFoundingProPassFn,
   type CreateInvoiceResult,
 } from "@/lib/billing.functions";
 import { Button } from "@/components/ui/button";
@@ -54,6 +56,8 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const createInvoice = useServerFn(createBillingInvoice);
   const submitPayment = useServerFn(submitPaymentSignature);
   const getBlockhash = useServerFn(getSolanaRecentBlockhash);
+  const getFoundingStatus = useServerFn(getFoundingPassStatusFn);
+  const claimFoundingPass = useServerFn(claimFoundingProPassFn);
 
   const [activeInvoice, setActiveInvoice] = useState<
     Extract<CreateInvoiceResult, { ok: true }>["invoice"] | null
@@ -62,10 +66,43 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const [isGeneratingInvoice, setIsGeneratingInvoice] = useState(false);
   const [isSettling, setIsSettling] = useState(false);
   const [isWalletPaying, setIsWalletPaying] = useState(false);
+  const [isClaimingFounding, setIsClaimingFounding] = useState(false);
   const [walletCheckoutMessage, setWalletCheckoutMessage] = useState("");
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [renewalMode, setRenewalMode] = useState<"manual" | "auto_renew">("manual");
+
+  const foundingQuery = useQuery({
+    queryKey: ["founding-pass-status"],
+    queryFn: async () => {
+      const res = await getFoundingStatus();
+      if (!res.ok) return null;
+      return res.status;
+    },
+    staleTime: 30_000,
+    retry: false,
+  });
+  const foundingStatus = foundingQuery.data;
+
+  async function handleClaimFoundingPass() {
+    setIsClaimingFounding(true);
+    try {
+      const res = await claimFoundingPass();
+      if (!res.ok) {
+        toast.error(res.message);
+        return;
+      }
+      toast.success(
+        `Welcome to Founding Trader #${res.slotNumber}! 30 days of Pro Pilot unlocked.`,
+      );
+      await qc.invalidateQueries({ queryKey: ["entitlement"] });
+      await qc.invalidateQueries({ queryKey: ["founding-pass-status"] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to claim Founding Trader Pass.");
+    } finally {
+      setIsClaimingFounding(false);
+    }
+  }
 
   useEffect(() => {
     if (typeof window === "undefined" || window.location.hash !== "#billing-checkout") {
@@ -406,6 +443,43 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
       </div>
 
       <div className="p-5 sm:p-6">
+        {/* Early-Bird 20 Free Pro Slots Banner */}
+        {!isLoading &&
+          !entitlement?.isActivePro &&
+          foundingStatus &&
+          !foundingStatus.userAlreadyClaimed &&
+          foundingStatus.remainingSlots > 0 && (
+            <div className="mb-6 rounded-2xl border border-amber-400/30 bg-gradient-to-r from-amber-500/10 via-emerald-500/5 to-transparent p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-amber-300" />
+                  <span className="text-xs font-semibold uppercase tracking-wider text-amber-200 font-sans">
+                    Founding Trader Pass · {foundingStatus.remainingSlots}/{foundingStatus.totalSlots} Free Slots Left
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-300 max-w-xl leading-relaxed">
+                  First 20 traders get <strong>30 days of Pro Pilot free</strong> (25 wallets, sub-second Telegram alerts, full AML &amp; Confluence Radar). Anti-bot guard: connected wallet requires &ge; 0.01 SOL.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={isClaimingFounding}
+                onClick={handleClaimFoundingPass}
+                className="rounded-full bg-amber-300 text-black hover:bg-amber-200 font-semibold text-xs px-5 h-9 shadow-[0_4px_16px_rgba(252,211,77,0.25)] transition-all cursor-pointer shrink-0"
+              >
+                {isClaimingFounding ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    Activating…
+                  </>
+                ) : (
+                  "Claim Free Pro (30 Days)"
+                )}
+              </Button>
+            </div>
+          )}
+
         <div className="grid gap-6 md:grid-cols-2">
           {/* Plan Overview */}
           <div className="space-y-4 text-sm">
