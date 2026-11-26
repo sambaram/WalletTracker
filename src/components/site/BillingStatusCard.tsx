@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import {
   AlertTriangle,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   CreditCard,
@@ -15,6 +16,7 @@ import {
   Sparkles,
   Wallet,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
   getUserEntitlement,
@@ -197,6 +199,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const showModeSkeleton = isProduction === undefined && isLoading;
   const resolvedIsProduction = isProduction ?? entitlement?.isProduction ?? false;
   const checkoutBusy = isGeneratingInvoice || isWalletPaying || isSettling;
+  const daysRemaining = entitlement?.currentPeriodEnd
+    ? Math.max(0, Math.ceil((new Date(entitlement.currentPeriodEnd).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+    : null;
 
   function syncActivatedEntitlement() {
     const cached = qc.getQueryData<EntitlementQueryData>(["user-entitlement"]);
@@ -565,17 +570,57 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
             <div>
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold text-white flex items-center gap-1.5 text-xs uppercase font-sans tracking-[0.14em]">
-                  <Sparkles className="h-3.5 w-3.5 text-white" />
-                  {entitlement?.isActivePro ? "Extend Pro Pilot" : "Activate Pro Pilot"}
+                  {entitlement?.isActivePro ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                      <span className="text-emerald-300">Active Pro Subscription</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5 text-white" />
+                      <span>Activate Pro Pilot</span>
+                    </>
+                  )}
                 </h3>
-                <span className="rounded-full bg-[rgba(255,255,255,0.12)] border border-white/[0.22] px-2.5 py-0.5 text-[11px] font-sans text-white">
-                  30 Days
+                <span
+                  className={cn(
+                    "rounded-full border px-2.5 py-0.5 text-[11px] font-sans font-medium",
+                    entitlement?.isActivePro
+                      ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
+                      : "bg-[rgba(255,255,255,0.12)] border-white/[0.22] text-white",
+                  )}
+                >
+                  {entitlement?.isActivePro && daysRemaining !== null
+                    ? `${daysRemaining} Days Left`
+                    : "30 Days"}
                 </span>
               </div>
 
-              <p className="mt-2.5 text-xs text-zinc-300 leading-relaxed font-light">
-                Unlock high-velocity telemetry: <strong className="text-white font-medium">Sub-340ms Telegram dispatch</strong>, <strong className="text-white font-medium">MEV noise quarantining</strong>, and deep address forensics across up to 25 priority targets. Pro Pilot: <strong className="text-white font-semibold">$49 / month</strong> (or $149 with Dedicated High-TPS Node).
-              </p>
+              {entitlement?.isActivePro ? (
+                <div className="mt-2.5 space-y-2.5">
+                  <p className="text-xs text-zinc-300 leading-relaxed font-light">
+                    Your account is actively running on <strong className="text-white font-medium">Pro Pilot Tier</strong> with all priority features unlocked. You can optionally stack +30 days anytime to extend your term.
+                  </p>
+                  <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 text-xs space-y-1.5">
+                    <div className="flex items-center gap-2 text-emerald-300 font-medium text-[11px]">
+                      <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      <span>25 Monitored Wallet Slots (Full Access)</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-emerald-300 font-medium text-[11px]">
+                      <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      <span>5-Minute High-Velocity Cadence &amp; Telemetry</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-emerald-300 font-medium text-[11px]">
+                      <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      <span>Instant Telegram Notifications &amp; Zero-Spam Filtering</span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-2.5 text-xs text-zinc-300 leading-relaxed font-light">
+                  Unlock high-velocity telemetry: <strong className="text-white font-medium">Sub-340ms Telegram dispatch</strong>, <strong className="text-white font-medium">MEV noise quarantining</strong>, and deep address forensics across up to 25 priority targets. Pro Pilot: <strong className="text-white font-semibold">$49 / month</strong> (or $149 with Dedicated High-TPS Node).
+                </p>
+              )}
 
               {/* Renewal Permissions & Model */}
               <div className="mt-3 pt-3 border-t border-white/[0.08] space-y-2">
@@ -833,13 +878,15 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   ) : entitlement?.billingEnabled === false ? (
                     "Payments Paused (Treasury Unconfigured)"
                   ) : entitlement?.isActivePro ? (
-                    "Extend Pro Pilot ($49 USD)"
+                    "Extend Pro Pilot (+30 Days · $49 USD)"
                   ) : (
                     "Upgrade to Pro Pilot ($49 USD)"
                   )}
                 </Button>
                 <p className="mt-2 text-center text-[10px] leading-relaxed text-zinc-500">
-                  Approve the exact server-issued SOL amount in Phantom or Solflare.
+                  {entitlement?.isActivePro
+                    ? "Optional: Extends your existing expiration date by another 30 days."
+                    : "Approve the exact server-issued SOL amount in Phantom or Solflare."}
                 </p>
                 <button
                   type="button"

@@ -135,9 +135,9 @@ export function WalletTrackerForm({
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/20 bg-zinc-900 p-4 text-xs text-zinc-200">
             <div className="flex items-center gap-2.5">
               <ShieldAlert className="h-4 w-4 shrink-0 text-white" />
-              <span>You have reached your {effectiveLimit}-wallet limit on the current tier.</span>
+              <span>You have reached your {effectiveLimit}-wallet limit on the {isPro ? "Pro" : "current"} tier.</span>
             </div>
-            {onUpgradeClick && (
+            {!isPro && onUpgradeClick && (
               <Button
                 size="sm"
                 variant="outline"

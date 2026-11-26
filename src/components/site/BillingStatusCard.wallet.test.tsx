@@ -32,6 +32,8 @@ vi.mock("@/lib/billing.functions", () => ({
   createBillingInvoice: (args: unknown) => mockCreateBillingInvoice(args),
   submitPaymentSignature: (args: unknown) => mockSubmitPaymentSignature(args),
   getSolanaRecentBlockhash: () => mockGetSolanaRecentBlockhash(),
+  getFoundingPassStatusFn: vi.fn().mockResolvedValue({ ok: true, status: { eligible: false, claimed: false } }),
+  claimFoundingProPassFn: vi.fn().mockResolvedValue({ ok: false, error: "Not eligible" }),
 }));
 
 describe("BillingStatusCard — Wallet-First & Renewal Flow", () => {
