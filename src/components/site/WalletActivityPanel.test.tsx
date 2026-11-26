@@ -911,4 +911,43 @@ describe("WalletActivityPanel Component", () => {
     expect(screen.getByText("DUST")).toBeInTheDocument();
     expect(screen.getByText("AML 100")).toBeInTheDocument();
   }, 20_000);
+
+  it("24. Renders compact mode with compact stream badge, capped rows and focus navigation", async () => {
+    const row = baseRow({
+      id: "compact-1",
+      signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+      classification: "swap",
+    });
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [row],
+      truncated: false,
+    });
+    const handleFocus = vi.fn();
+    const handleClose = vi.fn();
+
+    renderWithClient(
+      <WalletActivityPanel
+        walletId={WALLET_ID}
+        address={WALLET_ADDRESS}
+        compact={true}
+        onFocusFullScreen={handleFocus}
+        onClose={handleClose}
+      />,
+    );
+
+    expect(await screen.findByText("Compact Stream")).toBeInTheDocument();
+    expect(screen.getByText("Recent activity")).toBeInTheDocument();
+    expect(await screen.findByText("Clean Signals")).toBeInTheDocument();
+    expect(screen.getByText("Swaps Only")).toBeInTheDocument();
+    expect(screen.getByText("Open Full Live Activity Engine ↗")).toBeInTheDocument();
+
+    const focusBtn = screen.getByRole("button", { name: /Focus Full Screen/i });
+    fireEvent.click(focusBtn);
+    expect(handleFocus).toHaveBeenCalledTimes(1);
+
+    const closeBtn = screen.getByRole("button", { name: /Close activity preview/i });
+    fireEvent.click(closeBtn);
+    expect(handleClose).toHaveBeenCalledTimes(1);
+  });
 });

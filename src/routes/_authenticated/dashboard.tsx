@@ -351,7 +351,7 @@ function Dashboard() {
           isPro={isPro}
           selectedWallet={selectedWallet}
           onSignOut={handleSignOut}
-          className="fixed inset-y-0 left-0 w-72 z-30 border-r border-white/[0.08] bg-black/85 backdrop-blur-3xl shadow-[10px_0_30px_rgba(0,0,0,0.6)]"
+          className="fixed inset-y-0 left-0 w-72 z-30 border-r border-white/[0.08] bg-[#070709] shadow-xl"
         />
       </div>
 
@@ -359,7 +359,7 @@ function Dashboard() {
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent
           side="left"
-          className="p-0 w-80 bg-black/95 backdrop-blur-3xl border-r border-white/[0.12] shadow-[30px_0_60px_-15px_rgba(0,0,0,0.9)] text-white"
+          className="p-0 w-80 bg-[#070709] border-r border-white/[0.12] shadow-2xl text-white"
         >
           <DashboardSidebar
             activeTab={activeTab}
@@ -430,25 +430,17 @@ function Dashboard() {
                 onNavigateTab={setActiveTab}
               />
 
-              {/* Live Activity Stream for selected wallet */}
+              {/* Compact Activity Snapshot for selected wallet */}
               {selectedWallet && (
                 <div className="pt-2">
-                  <div className="flex items-center justify-between mb-3 px-1">
-                    <span className="text-[11px] font-sans uppercase tracking-[0.14em] text-zinc-400 font-medium">
-                      Active Stream // {selectedWallet.label || "Target"}
-                    </span>
-                    <button
-                      onClick={() => setActiveTab("activity")}
-                      className="text-xs font-sans text-zinc-400 hover:text-white underline underline-offset-4 transition-colors"
-                    >
-                      Focus Full Screen
-                    </button>
-                  </div>
                   <WalletActivityPanel
                     walletId={selectedWallet.id}
                     address={selectedWallet.address}
                     isPro={isPro}
                     initialNoiseFilter="clean"
+                    compact={true}
+                    onFocusFullScreen={() => setActiveTab("activity")}
+                    onClose={() => setSelectedWalletId(null)}
                   />
                 </div>
               )}

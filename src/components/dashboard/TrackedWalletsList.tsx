@@ -154,7 +154,7 @@ export function TrackedWalletsList({
   };
 
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-2xl overflow-hidden mt-6 shadow-[0_10px_35px_rgba(0,0,0,0.5)] transition-all">
+    <div className="rounded-2xl border border-white/[0.08] bg-[#0a0a0c] overflow-hidden mt-6 shadow-xl transition-all">
       {/* Header with Command Search */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 sm:px-6 py-4">
         <div>

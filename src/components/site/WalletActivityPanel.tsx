@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import React, { useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, Search, Terminal } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, Search, Terminal, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   CHECKPOINT_SAVE_FAILED_MESSAGE,
@@ -232,17 +232,532 @@ function LiveStatusIndicator({ status }: { status: LiveConnectionStatus }) {
   );
 }
 
+interface ActivityTableRowProps {
+  row: ActivityRow;
+  tokenMap: Record<string, TokenSecurityIntelligence>;
+  isExpanded: boolean;
+  onToggleExpand: (id: string) => void;
+  onOpenForensic: (row: ActivityRow) => void;
+  isNew: boolean;
+  compact?: boolean | undefined;
+}
+
+const ActivityTableRow = React.memo(function ActivityTableRow({
+  row,
+  tokenMap,
+  isExpanded,
+  onToggleExpand,
+  onOpenForensic,
+  isNew,
+  compact = false,
+}: ActivityTableRowProps) {
+  const status = statusLabel(row.status, row.involvement);
+  const isUnknownRole = !row.involvement || row.involvement === "UNKNOWN";
+  const tokenMetadataStatus =
+    row.token_metadata_status ?? row.intelligence?.token_metadata_status ?? null;
+  const isNonPayingWallet =
+    row.involvement === "OBSERVED_ONLY" || row.is_fee_payer === false;
+  const walletFeeLamports =
+    row.wallet_fee_lamports !== null && row.wallet_fee_lamports !== undefined
+      ? row.wallet_fee_lamports
+      : isUnknownRole
+        ? null
+        : isNonPayingWallet
+          ? 0
+          : row.fee_lamports;
+  const walletFee =
+    walletFeeLamports === null || walletFeeLamports === undefined
+      ? "—"
+      : walletFeeLamports === 0 && isNonPayingWallet
+        ? "0 SOL · Not fee payer"
+        : formatFee(walletFeeLamports);
+  const solDeltaLamports = resolveSolDeltaLamports(row);
+  const solDeltaRaw = parseIntegerBigInt(solDeltaLamports);
+  const formattedSolDelta = formatSignedLamportsToSol(solDeltaLamports);
+  const hasDetails =
+    row.token_deltas.length > 0 ||
+    row.slot !== null ||
+    row.involvement === "OBSERVED_ONLY" ||
+    row.status === "failed" ||
+    solDeltaLamports !== null ||
+    tokenMetadataStatus === "unavailable" ||
+    tokenMetadataStatus === "partial" ||
+    Boolean(row.mev_tip) ||
+    Boolean(row.failure_message) ||
+    Boolean(row.intelligence);
+
+  const cellPy = compact ? "py-2" : "py-2.5";
+
+  return (
+    <React.Fragment>
+      <tr
+        className={cn(
+          "transition-colors hover:bg-[rgba(255,255,255,0.035)] text-xs",
+          hasDetails && "cursor-pointer",
+          isExpanded && "bg-[rgba(255,255,255,0.06)]",
+          isNew && "bg-white/[0.08] border-l-2 border-l-white",
+        )}
+        onClick={() => {
+          if (hasDetails) {
+            onToggleExpand(row.id);
+          }
+        }}
+      >
+        <td className={cn("px-3 text-center text-zinc-500", cellPy)}>
+          {hasDetails &&
+            (isExpanded ? (
+              <ChevronDown className="h-3.5 w-3.5 mx-auto text-zinc-100" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 mx-auto text-zinc-500 hover:text-zinc-200" />
+            ))}
+        </td>
+        <td className={cn("px-4", cellPy)}>
+          <div className="flex items-center gap-2 whitespace-nowrap">
+            <span className="font-sans text-xs font-medium text-white">
+              {shortAddress(row.signature, 8)}
+            </span>
+            {row.token_deltas.length > 0 && (
+              <span className="text-[11px] font-sans text-zinc-300 bg-[rgba(255,255,255,0.05)] px-2 py-0.5 rounded-full border border-white/[0.09] whitespace-nowrap shrink-0">
+                ({row.token_deltas.length} token delta
+                {row.token_deltas.length === 1 ? "" : "s"})
+              </span>
+            )}
+            {row.token_deltas
+              .map((d) => tokenMap[d.mint])
+              .filter((m): m is TokenSecurityIntelligence => Boolean(m?.symbol))
+              .slice(0, 2)
+              .map((m) => (
+                <span
+                  key={m.mint}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono whitespace-nowrap shrink-0",
+                    m.riskScore >= 45
+                      ? "border-rose-400/35 bg-rose-500/15 text-rose-200"
+                      : "border-emerald-400/25 bg-emerald-500/10 text-emerald-200",
+                  )}
+                >
+                  {m.symbol}
+                  {m.riskScore >= 45 ? ` · RISK ${m.riskScore}` : ""}
+                </span>
+              ))}
+          </div>
+          {(() => {
+            const aml = resolveRowAml(row);
+            const badges = rowAmlBadges(row);
+            if (!aml || badges.length === 0) return null;
+            return (
+              <div className="mt-1 flex flex-wrap items-center gap-1">
+                {badges.map((badge) => (
+                  <span
+                    key={badge.code}
+                    title={badge.title}
+                    className={cn(
+                      "inline-flex items-center rounded-full border px-1.5 py-0 text-[9px] font-sans font-semibold uppercase tracking-wider",
+                      badge.className,
+                    )}
+                  >
+                    {badge.label}
+                  </span>
+                ))}
+                <span className="text-[9px] font-sans text-zinc-500 tabular-nums">
+                  AML {aml.score}
+                </span>
+              </div>
+            );
+          })()}
+        </td>
+        <td className={cn("tabular px-3 font-sans text-xs text-zinc-400", cellPy)}>
+          {formatTime(row.block_time)}
+        </td>
+        <td className={cn("px-3", cellPy)}>
+          <Badge
+            variant={status.variant}
+            className={cn(
+              "rounded-full text-[10px] font-sans uppercase tracking-wider font-medium px-2.5",
+              row.status === "success" &&
+                "bg-white/10 text-white border-white/20 hover:bg-white/10",
+              row.status === "failed" &&
+                "bg-white/[0.04] text-zinc-400 border-white/10 hover:bg-white/[0.04]",
+            )}
+          >
+            {status.text}
+          </Badge>
+        </td>
+        <td className={cn("hidden px-3 text-xs text-zinc-300 md:table-cell", cellPy)}>
+          <div className="font-medium text-zinc-200">
+            {formatClassificationLabel(row.classification)}
+          </div>
+          {row.involvement === "OBSERVED_ONLY" && (
+            <div className="mt-1">
+              <Badge
+                variant="outline"
+                className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-sans font-normal py-0"
+              >
+                Observed Only
+              </Badge>
+            </div>
+          )}
+          {row.involvement === "UNKNOWN" && (
+            <div className="mt-1">
+              <Badge
+                variant="outline"
+                className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-sans font-normal py-0"
+              >
+                Role Unknown
+              </Badge>
+            </div>
+          )}
+        </td>
+        <td className={cn("tabular hidden px-3 text-xs font-sans text-zinc-300 lg:table-cell", cellPy)}>
+          {walletFee ?? "—"}
+        </td>
+        <td
+          className={cn("px-5 text-right", cellPy)}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="inline-flex items-center justify-end gap-2.5">
+            <button
+              onClick={() => onOpenForensic(row)}
+              className="rounded-full px-2.5 py-1 bg-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.16)] border border-white/[0.22] text-[10px] font-sans text-zinc-100 hover:text-white uppercase tracking-wider transition-all cursor-pointer"
+              title="Open Full Forensic Inspection"
+            >
+              Inspect
+            </button>
+            <a
+              href={explorerTxUrl(row.signature)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center text-xs text-zinc-400 hover:text-white underline-offset-4 hover:underline"
+            >
+              <span>Solscan</span>
+              <ExternalLink className="ml-1 h-3 w-3" />
+            </a>
+          </div>
+        </td>
+      </tr>
+
+      {/* Expanded Diagnostic Row (Inline Detail) */}
+      {isExpanded && (
+        <tr className="border-b border-white/[0.07] bg-black/35 backdrop-blur-md last:border-0">
+          <td colSpan={7} className="px-6 py-4">
+            <div className="space-y-3.5 text-xs">
+              {row.involvement === "OBSERVED_ONLY" && (
+                <div className="rounded border border-zinc-800/80 bg-zinc-900/60 px-3.5 py-2.5 text-xs text-zinc-300">
+                  {tokenMetadataStatus === "complete"
+                    ? "Observed in transaction — no wallet action or balance impact."
+                    : "Observed in transaction — no wallet action detected; balance impact was not fully verified."}
+                </div>
+              )}
+              {row.involvement === "UNKNOWN" && (
+                <div className="rounded border border-zinc-800/80 bg-zinc-900/60 px-3.5 py-2.5 text-xs text-zinc-300">
+                  Wallet role unavailable — transaction metadata could not be resolved.
+                </div>
+              )}
+              {tokenMetadataStatus &&
+                tokenMetadataStatus !== "complete" && (
+                  <div className="rounded border border-amber-500/25 bg-amber-950/15 px-3.5 py-2.5 text-xs text-amber-200">
+                    {tokenMetadataStatus === "unavailable"
+                      ? "Token balance metadata unavailable for this transaction."
+                      : "Token balance metadata incomplete — some token accounts could not be attributed to this wallet."}
+                  </div>
+                )}
+
+              <div className="grid grid-cols-2 gap-4 border-b border-zinc-800/60 pb-3 md:grid-cols-4">
+                <div>
+                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
+                    Slot
+                  </span>
+                  <p className="font-sans text-zinc-200 mt-0.5">
+                    {row.slot?.toLocaleString() ?? "—"}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
+                    Operation Category
+                  </span>
+                  <p className="text-zinc-200 mt-0.5">
+                    {formatClassificationLabel(row.classification)}
+                    {row.status === "failed" ? " (Attempted / Failed)" : ""}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
+                    Native SOL Delta
+                  </span>
+                  <p
+                    className={cn(
+                      "font-sans mt-0.5 font-medium tabular-nums break-all",
+                      solDeltaRaw !== null && solDeltaRaw > 0n && "text-white font-semibold",
+                      solDeltaRaw !== null && solDeltaRaw < 0n && "text-zinc-400",
+                      (solDeltaRaw === null || solDeltaRaw === 0n) && "text-zinc-300",
+                    )}
+                  >
+                    {formattedSolDelta ?? "Unavailable"}
+                  </p>
+                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                    {solDeltaLamports === null
+                      ? "Raw pre/post balance metadata unavailable for this record."
+                      : describeSolDeltaSemantics(row)}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
+                    Fee Details
+                  </span>
+                  <div className="font-sans mt-0.5 space-y-0.5 text-xs text-zinc-200">
+                    {row.wallet_fee_lamports !== null &&
+                    row.wallet_fee_lamports !== undefined ? (
+                      <>
+                        <p>
+                          Tracked Wallet Fee: {formatFee(row.wallet_fee_lamports)}
+                        </p>
+                        <p className="text-zinc-500 text-[11px]">
+                          Transaction Network Fee:{" "}
+                          {formatFee(
+                            row.transaction_fee_lamports ?? row.fee_lamports,
+                          )}
+                        </p>
+                      </>
+                    ) : isUnknownRole ? (
+                      <>
+                        <p>Tracked Wallet Fee: —</p>
+                        <p className="text-zinc-500 text-[11px]">
+                          Transaction Network Fee:{" "}
+                          {formatFee(
+                            row.transaction_fee_lamports ?? row.fee_lamports,
+                          )}
+                        </p>
+                      </>
+                    ) : row.is_fee_payer === false ||
+                      row.involvement === "OBSERVED_ONLY" ? (
+                      <>
+                        <p>Tracked Wallet Fee: 0 SOL</p>
+                        <p className="text-zinc-500 text-[11px]">
+                          Transaction Network Fee:{" "}
+                          {formatFee(
+                            row.transaction_fee_lamports ?? row.fee_lamports,
+                          ) ?? "0 SOL"}
+                        </p>
+                      </>
+                    ) : row.transaction_fee_lamports !== undefined &&
+                      row.transaction_fee_lamports !== null ? (
+                      <>
+                        <p>
+                          Tracked Wallet Fee:{" "}
+                          {formatFee(row.wallet_fee_lamports ?? row.fee_lamports) ??
+                            "0 SOL"}
+                        </p>
+                        <p className="text-zinc-500 text-[11px]">
+                          Transaction Network Fee:{" "}
+                          {formatFee(row.transaction_fee_lamports) ?? "0 SOL"}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p>
+                          Tracked Wallet Fee:{" "}
+                          {formatFee(
+                            row.wallet_fee_lamports ?? row.fee_lamports,
+                          ) ?? "0 SOL"}
+                        </p>
+                        <p className="text-zinc-500 text-[11px]">
+                          Transaction Network Fee:{" "}
+                          {formatFee(row.fee_lamports) ?? "0 SOL"}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
+                    Full Signature
+                  </span>
+                  <p className="font-sans break-all mt-0.5 text-[11px] select-all text-zinc-300">
+                    {row.signature}
+                  </p>
+                </div>
+              </div>
+
+              {Boolean(
+                row.status === "failed" ||
+                  row.failure_message ||
+                  row.intelligence?.failure,
+              ) && (
+                <div className="rounded border border-rose-500/30 bg-rose-950/20 p-3 space-y-1 text-xs">
+                  <span className="text-rose-400 font-sans uppercase text-[10px] tracking-wider font-semibold block">
+                    Failure Details
+                  </span>
+                  {(row.failure_message || row.intelligence?.failure?.message) && (
+                    <p className="text-rose-300 font-medium font-sans">
+                      {row.failure_message || row.intelligence?.failure?.message}
+                    </p>
+                  )}
+                  {((row.failure_instruction_index !== null &&
+                    row.failure_instruction_index !== undefined) ||
+                    row.failure_program_id ||
+                    (row.intelligence?.failure?.instruction_index !== null &&
+                      row.intelligence?.failure?.instruction_index !==
+                        undefined) ||
+                    row.intelligence?.failure?.program_id) && (
+                    <div className="flex flex-wrap gap-4 text-zinc-400 font-sans text-[11px] pt-1">
+                      {(row.failure_instruction_index !== null &&
+                        row.failure_instruction_index !== undefined) ||
+                      (row.intelligence?.failure?.instruction_index !== null &&
+                        row.intelligence?.failure?.instruction_index !==
+                          undefined) ? (
+                        <span>
+                          Instruction index:{" "}
+                          {row.failure_instruction_index ??
+                            row.intelligence?.failure?.instruction_index}
+                        </span>
+                      ) : null}
+                      {row.failure_program_id ||
+                      row.intelligence?.failure?.program_id ? (
+                        <span>
+                          Program ID:{" "}
+                          {row.failure_program_id ??
+                            row.intelligence?.failure?.program_id}
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {row.mev_tip && (() => {
+                const tipPres = mapTipPresentation(row.status, row.mev_tip);
+                return (
+                  <div className="rounded border border-amber-500/30 bg-amber-950/20 p-2.5 font-sans text-xs">
+                    <span className="text-amber-400 font-sans uppercase text-[10px] tracking-wider block mb-1">
+                      MEV Tip Details
+                    </span>
+                    <p className={tipPres.className}>
+                      {tipPres.text}
+                    </p>
+                    <div className="pt-1 text-[11px] font-sans text-zinc-400 flex items-center justify-between">
+                      <span>Recipient: {shortAddress(row.mev_tip.recipient, 8)}</span>
+                      <span>Status: {tipPres.statusBadge}</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {row.token_deltas.length > 0 && (
+                <div>
+                  <h4 className="font-medium text-white mb-2 text-xs font-sans uppercase tracking-wider">
+                    Token Balance Deltas (Net)
+                  </h4>
+                  <div className="rounded-xl border border-white/[0.09] bg-black/45 overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead className="bg-[rgba(255,255,255,0.03)] text-zinc-400 text-[10px] font-sans uppercase tracking-wider border-b border-white/[0.07]">
+                        <tr>
+                          <th className="px-3 py-1.5 text-left font-normal">
+                            Token Mint
+                          </th>
+                          <th className="px-3 py-1.5 text-right font-normal">
+                            Net Amount Delta
+                          </th>
+                          <th className="px-3 py-1.5 text-right font-normal">
+                            Decimals
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-800/40">
+                        {row.token_deltas.map((delta, idx) => {
+                          const { formatted, isPositive, isNegative } =
+                            resolveTokenDeltaView(delta);
+                          const tMeta = tokenMap[delta.mint];
+                          const usdEst =
+                            tMeta?.priceUsd != null && delta.uiAmountDelta != null
+                              ? Math.abs(delta.uiAmountDelta) * tMeta.priceUsd
+                              : null;
+                          return (
+                            <tr key={idx} className="hover:bg-zinc-900/40">
+                              <td className="px-3 py-2 font-sans text-[11px] text-zinc-300">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {tMeta?.logoUrl && (
+                                    <img
+                                      src={tMeta.logoUrl}
+                                      alt={tMeta.symbol ?? delta.mint}
+                                      className="h-4 w-4 rounded-full object-cover"
+                                    />
+                                  )}
+                                  <span className="font-medium text-white">
+                                    {tMeta?.symbol ?? shortAddress(delta.mint, 6)}
+                                  </span>
+                                  {tMeta?.symbol && (
+                                    <span className="font-mono text-[10px] text-zinc-500">
+                                      {shortAddress(delta.mint, 4)}
+                                    </span>
+                                  )}
+                                  {tMeta && tMeta.riskScore >= 45 && (
+                                    <span
+                                      title={tMeta.signals.map((s) => s.label).join(" · ")}
+                                      className="rounded border border-rose-400/35 bg-rose-500/15 px-1.5 py-0 text-[9px] font-mono text-rose-200 uppercase"
+                                    >
+                                      Risk {tMeta.riskScore}
+                                    </span>
+                                  )}
+                                  {tMeta?.onChain?.isFreezable && !tMeta.isRegulatedStablecoin && (
+                                    <span className="rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-0 text-[9px] font-mono text-amber-200">
+                                      Freezeable
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td
+                                className={cn(
+                                  "tabular px-3 py-2 text-right font-sans font-medium",
+                                  isPositive && "text-white font-semibold",
+                                  isNegative && "text-zinc-400",
+                                  !isPositive && !isNegative && "text-zinc-400",
+                                )}
+                              >
+                                <div>{formatted}</div>
+                                {usdEst !== null && usdEst > 0.01 && (
+                                  <div className="text-[10px] text-zinc-500 font-mono">
+                                    ~${usdEst >= 1000 ? Math.round(usdEst).toLocaleString() : usdEst.toFixed(2)}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="tabular px-3 py-2 text-right text-zinc-500 font-sans">
+                                {delta.decimals}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          </td>
+        </tr>
+      )}
+    </React.Fragment>
+  );
+});
+
+export interface WalletActivityPanelProps {
+  walletId: string;
+  address: string;
+  isPro?: boolean | undefined;
+  initialNoiseFilter?: NoiseFilter | undefined;
+  compact?: boolean | undefined;
+  onFocusFullScreen?: (() => void) | undefined;
+  onClose?: (() => void) | undefined;
+}
+
 export function WalletActivityPanel({
   walletId,
   address,
   isPro = false,
   initialNoiseFilter = "all",
-}: {
-  walletId: string;
-  address: string;
-  isPro?: boolean;
-  initialNoiseFilter?: NoiseFilter | undefined;
-}) {
+  compact = false,
+  onFocusFullScreen,
+  onClose,
+}: WalletActivityPanelProps) {
   const qc = useQueryClient();
   const sync = useServerFn(syncWalletActivity);
   const list = useServerFn(listWalletActivity);
@@ -252,9 +767,9 @@ export function WalletActivityPanel({
   const [newlyReceivedIds, setNewlyReceivedIds] = useState<Set<string>>(new Set());
   const [forensicRow, setForensicRow] = useState<ActivityRow | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [noiseFilter, setNoiseFilter] = useState<NoiseFilter>(initialNoiseFilter);
+  const [noiseFilter, setNoiseFilter] = useState<NoiseFilter>(compact ? "clean" : initialNoiseFilter);
   const [statusFilter, setStatusFilter] = useState<"all" | "success" | "failed">("all");
-  const [pageSize, setPageSize] = useState<number>(10);
+  const [pageSize, setPageSize] = useState<number>(compact ? 5 : 10);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [signalFilters, setSignalFilters] = useState<SignalFilterSettings>(() => readSignalFilters());
 
@@ -474,6 +989,14 @@ export function WalletActivityPanel({
         filteredRows.filter((row) => isNoiseRow(row, signalFilters)).length
       : 0;
 
+  const handleToggleExpand = React.useCallback((id: string) => {
+    setExpandedRowId((prev) => (prev === id ? null : id));
+  }, []);
+
+  const handleOpenForensic = React.useCallback((r: ActivityRow) => {
+    setForensicRow(r);
+  }, []);
+
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const startIndex = (safeCurrentPage - 1) * pageSize;
@@ -481,13 +1004,18 @@ export function WalletActivityPanel({
   const paginatedRows = filteredRows.slice(startIndex, endIndex);
 
   return (
-    <section className="cadelyt-linear-panel cadelyt-enter rounded-[20px] overflow-hidden max-w-full mt-6">
+    <section className={cn("cadelyt-linear-panel cadelyt-enter rounded-[20px] overflow-hidden max-w-full", compact ? "mt-3" : "mt-6")}>
       {/* Panel Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] px-5 sm:px-6 py-4 bg-[rgba(255,255,255,0.02)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 sm:px-6 py-3.5 bg-[rgba(255,255,255,0.02)]">
         <div className="min-w-0">
           <div className="flex items-center gap-2.5">
             <h2 className="text-sm font-semibold tracking-tight text-white">Recent activity</h2>
             <LiveStatusIndicator status={liveStatus} />
+            {compact && (
+              <Badge className="rounded-full bg-white/10 text-white border border-white/20 text-[9px] font-sans uppercase py-0 px-2 h-4">
+                Compact Stream
+              </Badge>
+            )}
           </div>
           <div className="flex items-center gap-2 mt-1 flex-wrap">
             <span className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-500">
@@ -511,17 +1039,40 @@ export function WalletActivityPanel({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <Button
             size="sm"
             variant="outline"
             onClick={onRefresh}
             disabled={syncing}
-            className="h-8 rounded-full border-white/[0.13] bg-[rgba(255,255,255,0.05)] hover:bg-[rgba(255,255,255,0.11)] hover:border-white/[0.22] text-zinc-100 text-xs px-3.5 font-medium transition-all press cursor-pointer"
+            className="h-7 rounded-full border-white/[0.13] bg-[rgba(255,255,255,0.05)] hover:bg-[rgba(255,255,255,0.11)] hover:border-white/[0.22] text-zinc-100 text-xs px-3 font-medium transition-all press cursor-pointer"
           >
-            <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5 text-zinc-200", syncing && "animate-spin text-white")} />
+            <RefreshCw className={cn("mr-1.5 h-3 w-3 text-zinc-200", syncing && "animate-spin text-white")} />
             {syncing ? "Refreshing…" : "Refresh"}
           </Button>
+
+          {compact && onFocusFullScreen && (
+            <Button
+              size="sm"
+              onClick={onFocusFullScreen}
+              className="h-7 rounded-full bg-white text-black hover:bg-zinc-200 text-xs px-3 font-medium transition-all cursor-pointer shadow-sm"
+              title="Open full-screen Live Activity tab"
+            >
+              Focus Full Screen ↗
+            </Button>
+          )}
+
+          {compact && onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-7 w-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title="Close activity preview"
+              aria-label="Close activity preview"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -554,8 +1105,60 @@ export function WalletActivityPanel({
         </div>
       )}
 
-      {/* Search and Filters Command Bar (rendered when activity is loaded) */}
-      {!activity.isLoading && !activity.isError && allRows.length > 0 && (
+      {/* Compact Quick Filter Bar */}
+      {compact && !activity.isLoading && !activity.isError && allRows.length > 0 && (
+        <div className="border-b border-white/[0.07] px-5 sm:px-6 py-2 bg-black/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-500 font-medium">
+              Filter:
+            </span>
+            <div className="flex items-center bg-[rgba(255,255,255,0.04)] rounded-full border border-white/[0.09] p-0.5 text-[10px] font-sans">
+              <button
+                type="button"
+                onClick={() => setNoiseFilter("clean")}
+                className={cn(
+                  "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
+                  noiseFilter === "clean"
+                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium"
+                    : "text-zinc-400 hover:text-zinc-100",
+                )}
+              >
+                Clean Signals
+              </button>
+              <button
+                type="button"
+                onClick={() => setNoiseFilter("swap")}
+                className={cn(
+                  "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
+                  noiseFilter === "swap"
+                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium"
+                    : "text-zinc-400 hover:text-zinc-100",
+                )}
+              >
+                Swaps Only
+              </button>
+              <button
+                type="button"
+                onClick={() => setNoiseFilter("all")}
+                className={cn(
+                  "px-2.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer",
+                  noiseFilter === "all"
+                    ? "bg-[rgba(255,255,255,0.16)] text-white border border-white/[0.32] font-medium"
+                    : "text-zinc-400 hover:text-zinc-100",
+                )}
+              >
+                All
+              </button>
+            </div>
+          </div>
+          <span className="text-[10px] font-sans text-zinc-500 tabular-nums">
+            {hiddenNoiseCount > 0 ? `${hiddenNoiseCount} noise filtered` : `${filteredRows.length} activities`}
+          </span>
+        </div>
+      )}
+
+      {/* Search and Filters Command Bar (rendered when activity is loaded in full mode) */}
+      {!compact && !activity.isLoading && !activity.isError && allRows.length > 0 && (
         <div className="border-b border-white/[0.07] px-5 sm:px-6 py-3 bg-black/25 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2.5 flex-1 min-w-[200px] max-w-sm">
             <Search className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
@@ -617,8 +1220,8 @@ export function WalletActivityPanel({
         </div>
       )}
 
-      {/* Noise & Threat Filter Bar (directly above the transaction table) */}
-      {!activity.isLoading && !activity.isError && allRows.length > 0 && (
+      {/* Noise & Threat Filter Bar (directly above the transaction table in full mode) */}
+      {!compact && !activity.isLoading && !activity.isError && allRows.length > 0 && (
         <div className="border-b border-white/[0.07] px-5 sm:px-6 py-2.5 bg-[rgba(255,255,255,0.02)] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-500">
@@ -726,532 +1329,75 @@ export function WalletActivityPanel({
         </div>
       ) : (
         <>
-          <div className="overflow-x-auto w-full max-h-[640px] overflow-y-auto">
+          <div className={cn("overflow-x-auto w-full overflow-y-auto cadelyt-table-scroll", compact ? "max-h-[260px]" : "max-h-[500px]")}>
             <table className="w-full text-sm tabular-nums">
               <thead className="sticky top-0 z-10 text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-400 bg-zinc-950/90 backdrop-blur-md border-b border-white/[0.08]">
                 <tr>
-                  <th scope="col" className="w-8 px-3 py-2.5 text-center"></th>
-                  <th scope="col" className="px-4 py-2.5 text-left font-normal">
+                  <th scope="col" className="w-8 px-3 py-2 text-center"></th>
+                  <th scope="col" className="px-4 py-2 text-left font-normal">
                     Signature
                   </th>
-                  <th scope="col" className="px-3 py-2.5 text-left font-normal">
+                  <th scope="col" className="px-3 py-2 text-left font-normal">
                     Time
                   </th>
-                  <th scope="col" className="px-3 py-2.5 text-left font-normal">
+                  <th scope="col" className="px-3 py-2 text-left font-normal">
                     Status
                   </th>
                   <th
                     scope="col"
-                    className="hidden px-3 py-2.5 text-left font-normal md:table-cell"
+                    className="hidden px-3 py-2 text-left font-normal md:table-cell"
                   >
                     Type
                   </th>
                   <th
                     scope="col"
-                    className="hidden px-3 py-2.5 text-left font-normal lg:table-cell"
+                    className="hidden px-3 py-2 text-left font-normal lg:table-cell"
                   >
                     Wallet Fee
                   </th>
-                  <th scope="col" className="px-5 py-2.5 text-right font-normal">
+                  <th scope="col" className="px-5 py-2 text-right font-normal">
                     Explorer
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
-                {paginatedRows.map((row) => {
-                  const status = statusLabel(row.status, row.involvement);
-                  const isUnknownRole = !row.involvement || row.involvement === "UNKNOWN";
-                  const tokenMetadataStatus =
-                    row.token_metadata_status ?? row.intelligence?.token_metadata_status ?? null;
-                  const isNonPayingWallet =
-                    row.involvement === "OBSERVED_ONLY" || row.is_fee_payer === false;
-                  const walletFeeLamports =
-                    row.wallet_fee_lamports !== null && row.wallet_fee_lamports !== undefined
-                      ? row.wallet_fee_lamports
-                      : isUnknownRole
-                        ? null
-                        : isNonPayingWallet
-                          ? 0
-                          : row.fee_lamports;
-                  const walletFee =
-                    walletFeeLamports === null || walletFeeLamports === undefined
-                      ? "—"
-                      : walletFeeLamports === 0 && isNonPayingWallet
-                        ? "0 SOL · Not fee payer"
-                        : formatFee(walletFeeLamports);
-                  const isExpanded = expandedRowId === row.id;
-                  const solDeltaLamports = resolveSolDeltaLamports(row);
-                  const solDeltaRaw = parseIntegerBigInt(solDeltaLamports);
-                  const formattedSolDelta = formatSignedLamportsToSol(solDeltaLamports);
-                  const hasDetails =
-                    row.token_deltas.length > 0 ||
-                    row.slot !== null ||
-                    row.involvement === "OBSERVED_ONLY" ||
-                    row.status === "failed" ||
-                    solDeltaLamports !== null ||
-                    tokenMetadataStatus === "unavailable" ||
-                    tokenMetadataStatus === "partial" ||
-                    Boolean(row.mev_tip) ||
-                    Boolean(row.failure_message) ||
-                    Boolean(row.intelligence);
-
-                  return (
-                    <React.Fragment key={row.id}>
-                      <tr
-                        className={cn(
-                          "transition-colors hover:bg-[rgba(255,255,255,0.035)] text-xs",
-                          hasDetails && "cursor-pointer",
-                          isExpanded && "bg-[rgba(255,255,255,0.06)]",
-                          newlyReceivedIds.has(row.id) &&
-                            "bg-white/[0.08] border-l-2 border-l-white",
-                        )}
-                        onClick={() => {
-                          if (hasDetails) {
-                            setExpandedRowId((prev) => (prev === row.id ? null : row.id));
-                          }
-                        }}
-                      >
-                        <td className="px-3 py-3.5 text-center text-zinc-500">
-                          {hasDetails &&
-                            (isExpanded ? (
-                              <ChevronDown className="h-3.5 w-3.5 mx-auto text-zinc-100" />
-                            ) : (
-                              <ChevronRight className="h-3.5 w-3.5 mx-auto text-zinc-500 hover:text-zinc-200" />
-                            ))}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-2 whitespace-nowrap">
-                            <span className="font-sans text-xs font-medium text-white">
-                              {shortAddress(row.signature, 8)}
-                            </span>
-                            {row.token_deltas.length > 0 && (
-                              <span className="text-[11px] font-sans text-zinc-300 bg-[rgba(255,255,255,0.05)] px-2 py-0.5 rounded-full border border-white/[0.09] whitespace-nowrap shrink-0">
-                                ({row.token_deltas.length} token delta
-                                {row.token_deltas.length === 1 ? "" : "s"})
-                              </span>
-                            )}
-                            {row.token_deltas
-                              .map((d) => tokenMap[d.mint])
-                              .filter((m): m is TokenSecurityIntelligence => Boolean(m?.symbol))
-                              .slice(0, 2)
-                              .map((m) => (
-                                <span
-                                  key={m.mint}
-                                  className={cn(
-                                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono whitespace-nowrap shrink-0",
-                                    m.riskScore >= 45
-                                      ? "border-rose-400/35 bg-rose-500/15 text-rose-200"
-                                      : "border-emerald-400/25 bg-emerald-500/10 text-emerald-200",
-                                  )}
-                                >
-                                  {m.symbol}
-                                  {m.riskScore >= 45 ? ` · RISK ${m.riskScore}` : ""}
-                                </span>
-                              ))}
-                          </div>
-                          {(() => {
-                            const aml = resolveRowAml(row);
-                            const badges = rowAmlBadges(row);
-                            if (!aml || badges.length === 0) return null;
-                            return (
-                              <div className="mt-1 flex flex-wrap items-center gap-1">
-                                {badges.map((badge) => (
-                                  <span
-                                    key={badge.code}
-                                    title={badge.title}
-                                    className={cn(
-                                      "inline-flex items-center rounded-full border px-1.5 py-0 text-[9px] font-sans font-semibold uppercase tracking-wider",
-                                      badge.className,
-                                    )}
-                                  >
-                                    {badge.label}
-                                  </span>
-                                ))}
-                                <span className="text-[9px] font-sans text-zinc-500 tabular-nums">
-                                  AML {aml.score}
-                                </span>
-                              </div>
-                            );
-                          })()}
-                        </td>
-                        <td className="tabular px-3 py-3.5 font-sans text-xs text-zinc-400">
-                          {formatTime(row.block_time)}
-                        </td>
-                        <td className="px-3 py-3.5">
-                          <Badge
-                            variant={status.variant}
-                            className={cn(
-                              "rounded-full text-[10px] font-sans uppercase tracking-wider font-medium px-2.5",
-                              row.status === "success" &&
-                                "bg-white/10 text-white border-white/20 hover:bg-white/10",
-                              row.status === "failed" &&
-                                "bg-white/[0.04] text-zinc-400 border-white/10 hover:bg-white/[0.04]",
-                            )}
-                          >
-                            {status.text}
-                          </Badge>
-                        </td>
-                        <td className="hidden px-3 py-3.5 text-xs text-zinc-300 md:table-cell">
-                          <div className="font-medium text-zinc-200">
-                            {formatClassificationLabel(row.classification)}
-                          </div>
-                          {row.involvement === "OBSERVED_ONLY" && (
-                            <div className="mt-1">
-                              <Badge
-                                variant="outline"
-                                className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-sans font-normal py-0"
-                              >
-                                Observed Only
-                              </Badge>
-                            </div>
-                          )}
-                          {row.involvement === "UNKNOWN" && (
-                            <div className="mt-1">
-                              <Badge
-                                variant="outline"
-                                className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-sans font-normal py-0"
-                              >
-                                Role Unknown
-                              </Badge>
-                            </div>
-                          )}
-                        </td>
-                        <td className="tabular hidden px-3 py-3.5 text-xs font-sans text-zinc-300 lg:table-cell">
-                          {walletFee ?? "—"}
-                        </td>
-                        <td
-                          className="px-5 py-3.5 text-right"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="inline-flex items-center justify-end gap-2.5">
-                            <button
-                              onClick={() => setForensicRow(row)}
-                              className="rounded-full px-2.5 py-1 bg-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.16)] border border-white/[0.22] text-[10px] font-sans text-zinc-100 hover:text-white uppercase tracking-wider transition-all cursor-pointer"
-                              title="Open Full Forensic Inspection"
-                            >
-                              Inspect
-                            </button>
-                            <a
-                              href={explorerTxUrl(row.signature)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center text-xs text-zinc-400 hover:text-white underline-offset-4 hover:underline"
-                            >
-                              <span>Solscan</span>
-                              <ExternalLink className="ml-1 h-3 w-3" />
-                            </a>
-                          </div>
-                        </td>
-                      </tr>
-
-                      {/* Expanded Diagnostic Row (Inline Detail) */}
-                      {isExpanded && (
-                        <tr className="border-b border-white/[0.07] bg-black/35 backdrop-blur-md last:border-0">
-                          <td colSpan={7} className="px-6 py-4">
-                            <div className="space-y-3.5 text-xs">
-                              {row.involvement === "OBSERVED_ONLY" && (
-                                <div className="rounded border border-zinc-800/80 bg-zinc-900/60 px-3.5 py-2.5 text-xs text-zinc-300">
-                                  {tokenMetadataStatus === "complete"
-                                    ? "Observed in transaction — no wallet action or balance impact."
-                                    : "Observed in transaction — no wallet action detected; balance impact was not fully verified."}
-                                </div>
-                              )}
-                              {row.involvement === "UNKNOWN" && (
-                                <div className="rounded border border-zinc-800/80 bg-zinc-900/60 px-3.5 py-2.5 text-xs text-zinc-300">
-                                  Wallet role unavailable — transaction metadata could not be resolved.
-                                </div>
-                              )}
-                              {tokenMetadataStatus &&
-                                tokenMetadataStatus !== "complete" && (
-                                  <div className="rounded border border-amber-500/25 bg-amber-950/15 px-3.5 py-2.5 text-xs text-amber-200">
-                                    {tokenMetadataStatus === "unavailable"
-                                      ? "Token balance metadata unavailable for this transaction."
-                                      : "Token balance metadata incomplete — some token accounts could not be attributed to this wallet."}
-                                  </div>
-                                )}
-
-                              <div className="grid grid-cols-2 gap-4 border-b border-zinc-800/60 pb-3 md:grid-cols-4">
-                                <div>
-                                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
-                                    Slot
-                                  </span>
-                                  <p className="font-sans text-zinc-200 mt-0.5">
-                                    {row.slot?.toLocaleString() ?? "—"}
-                                  </p>
-                                </div>
-                                <div>
-                                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
-                                    Operation Category
-                                  </span>
-                                  <p className="text-zinc-200 mt-0.5">
-                                    {formatClassificationLabel(row.classification)}
-                                    {row.status === "failed" ? " (Attempted / Failed)" : ""}
-                                  </p>
-                                </div>
-                                <div>
-                                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
-                                    Native SOL Delta
-                                  </span>
-                                  <p
-                                    className={cn(
-                                      "font-sans mt-0.5 font-medium tabular-nums break-all",
-                                      solDeltaRaw !== null && solDeltaRaw > 0n && "text-white font-semibold",
-                                      solDeltaRaw !== null && solDeltaRaw < 0n && "text-zinc-400",
-                                      (solDeltaRaw === null || solDeltaRaw === 0n) && "text-zinc-300",
-                                    )}
-                                  >
-                                    {formattedSolDelta ?? "Unavailable"}
-                                  </p>
-                                  <p className="text-[11px] text-zinc-500 mt-0.5">
-                                    {solDeltaLamports === null
-                                      ? "Raw pre/post balance metadata unavailable for this record."
-                                      : describeSolDeltaSemantics(row)}
-                                  </p>
-                                </div>
-                                <div>
-                                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
-                                    Fee Details
-                                  </span>
-                                  <div className="font-sans mt-0.5 space-y-0.5 text-xs text-zinc-200">
-                                    {row.wallet_fee_lamports !== null &&
-                                    row.wallet_fee_lamports !== undefined ? (
-                                      <>
-                                        <p>
-                                          Tracked Wallet Fee: {formatFee(row.wallet_fee_lamports)}
-                                        </p>
-                                        <p className="text-zinc-500 text-[11px]">
-                                          Transaction Network Fee:{" "}
-                                          {formatFee(
-                                            row.transaction_fee_lamports ?? row.fee_lamports,
-                                          )}
-                                        </p>
-                                      </>
-                                    ) : isUnknownRole ? (
-                                      <>
-                                        <p>Tracked Wallet Fee: —</p>
-                                        <p className="text-zinc-500 text-[11px]">
-                                          Transaction Network Fee:{" "}
-                                          {formatFee(
-                                            row.transaction_fee_lamports ?? row.fee_lamports,
-                                          )}
-                                        </p>
-                                      </>
-                                    ) : row.is_fee_payer === false ||
-                                      row.involvement === "OBSERVED_ONLY" ? (
-                                      <>
-                                        <p>Tracked Wallet Fee: 0 SOL</p>
-                                        <p className="text-zinc-500 text-[11px]">
-                                          Transaction Network Fee:{" "}
-                                          {formatFee(
-                                            row.transaction_fee_lamports ?? row.fee_lamports,
-                                          ) ?? "0 SOL"}
-                                        </p>
-                                      </>
-                                    ) : row.transaction_fee_lamports !== undefined &&
-                                      row.transaction_fee_lamports !== null ? (
-                                      <>
-                                        <p>
-                                          Tracked Wallet Fee:{" "}
-                                          {formatFee(row.wallet_fee_lamports ?? row.fee_lamports) ??
-                                            "0 SOL"}
-                                        </p>
-                                        <p className="text-zinc-500 text-[11px]">
-                                          Transaction Network Fee:{" "}
-                                          {formatFee(row.transaction_fee_lamports) ?? "0 SOL"}
-                                        </p>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <p>
-                                          Tracked Wallet Fee:{" "}
-                                          {formatFee(
-                                            row.wallet_fee_lamports ?? row.fee_lamports,
-                                          ) ?? "0 SOL"}
-                                        </p>
-                                        <p className="text-zinc-500 text-[11px]">
-                                          Transaction Network Fee:{" "}
-                                          {formatFee(row.fee_lamports) ?? "0 SOL"}
-                                        </p>
-                                      </>
-                                    )}
-                                  </div>
-                                </div>
-                                <div>
-                                  <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
-                                    Full Signature
-                                  </span>
-                                  <p className="font-sans break-all mt-0.5 text-[11px] select-all text-zinc-300">
-                                    {row.signature}
-                                  </p>
-                                </div>
-                              </div>
-
-                              {Boolean(
-                                row.status === "failed" ||
-                                  row.failure_message ||
-                                  row.intelligence?.failure,
-                              ) && (
-                                <div className="rounded border border-rose-500/30 bg-rose-950/20 p-3 space-y-1 text-xs">
-                                  <span className="text-rose-400 font-sans uppercase text-[10px] tracking-wider font-semibold block">
-                                    Failure Details
-                                  </span>
-                                  {(row.failure_message || row.intelligence?.failure?.message) && (
-                                    <p className="text-rose-300 font-medium font-sans">
-                                      {row.failure_message || row.intelligence?.failure?.message}
-                                    </p>
-                                  )}
-                                  {((row.failure_instruction_index !== null &&
-                                    row.failure_instruction_index !== undefined) ||
-                                    row.failure_program_id ||
-                                    (row.intelligence?.failure?.instruction_index !== null &&
-                                      row.intelligence?.failure?.instruction_index !==
-                                        undefined) ||
-                                    row.intelligence?.failure?.program_id) && (
-                                    <div className="flex flex-wrap gap-4 text-zinc-400 font-sans text-[11px] pt-1">
-                                      {(row.failure_instruction_index !== null &&
-                                        row.failure_instruction_index !== undefined) ||
-                                      (row.intelligence?.failure?.instruction_index !== null &&
-                                        row.intelligence?.failure?.instruction_index !==
-                                          undefined) ? (
-                                        <span>
-                                          Instruction index:{" "}
-                                          {row.failure_instruction_index ??
-                                            row.intelligence?.failure?.instruction_index}
-                                        </span>
-                                      ) : null}
-                                      {row.failure_program_id ||
-                                      row.intelligence?.failure?.program_id ? (
-                                        <span>
-                                          Program ID:{" "}
-                                          {row.failure_program_id ??
-                                            row.intelligence?.failure?.program_id}
-                                        </span>
-                                      ) : null}
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-
-                              {row.mev_tip && (() => {
-                                const tipPres = mapTipPresentation(row.status, row.mev_tip);
-                                return (
-                                  <div className="rounded border border-amber-500/30 bg-amber-950/20 p-2.5 font-sans text-xs">
-                                    <span className="text-amber-400 font-sans uppercase text-[10px] tracking-wider block mb-1">
-                                      MEV Tip Details
-                                    </span>
-                                    <p className={tipPres.className}>
-                                      {tipPres.text}
-                                    </p>
-                                    <div className="pt-1 text-[11px] font-sans text-zinc-400 flex items-center justify-between">
-                                      <span>Recipient: {shortAddress(row.mev_tip.recipient, 8)}</span>
-                                      <span>Status: {tipPres.statusBadge}</span>
-                                    </div>
-                                  </div>
-                                );
-                              })()}
-
-                              {row.token_deltas.length > 0 && (
-                                <div>
-                                  <h4 className="font-medium text-white mb-2 text-xs font-sans uppercase tracking-wider">
-                                    Token Balance Deltas (Net)
-                                  </h4>
-                                  <div className="rounded-xl border border-white/[0.09] bg-black/45 overflow-x-auto">
-                                    <table className="w-full text-xs">
-                                      <thead className="bg-[rgba(255,255,255,0.03)] text-zinc-400 text-[10px] font-sans uppercase tracking-wider border-b border-white/[0.07]">
-                                        <tr>
-                                          <th className="px-3 py-1.5 text-left font-normal">
-                                            Token Mint
-                                          </th>
-                                          <th className="px-3 py-1.5 text-right font-normal">
-                                            Net Amount Delta
-                                          </th>
-                                          <th className="px-3 py-1.5 text-right font-normal">
-                                            Decimals
-                                          </th>
-                                        </tr>
-                                      </thead>
-                                      <tbody className="divide-y divide-zinc-800/40">
-                                        {row.token_deltas.map((delta, idx) => {
-                                          const { formatted, isPositive, isNegative } =
-                                            resolveTokenDeltaView(delta);
-                                          const tMeta = tokenMap[delta.mint];
-                                          const usdEst =
-                                            tMeta?.priceUsd != null && delta.uiAmountDelta != null
-                                              ? Math.abs(delta.uiAmountDelta) * tMeta.priceUsd
-                                              : null;
-                                          return (
-                                            <tr key={idx} className="hover:bg-zinc-900/40">
-                                              <td className="px-3 py-2 font-sans text-[11px] text-zinc-300">
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                  {tMeta?.logoUrl && (
-                                                    <img
-                                                      src={tMeta.logoUrl}
-                                                      alt={tMeta.symbol ?? delta.mint}
-                                                      className="h-4 w-4 rounded-full object-cover"
-                                                    />
-                                                  )}
-                                                  <span className="font-medium text-white">
-                                                    {tMeta?.symbol ?? shortAddress(delta.mint, 6)}
-                                                  </span>
-                                                  {tMeta?.symbol && (
-                                                    <span className="font-mono text-[10px] text-zinc-500">
-                                                      {shortAddress(delta.mint, 4)}
-                                                    </span>
-                                                  )}
-                                                  {tMeta && tMeta.riskScore >= 45 && (
-                                                    <span
-                                                      title={tMeta.signals.map((s) => s.label).join(" · ")}
-                                                      className="rounded border border-rose-400/35 bg-rose-500/15 px-1.5 py-0 text-[9px] font-mono text-rose-200 uppercase"
-                                                    >
-                                                      Risk {tMeta.riskScore}
-                                                    </span>
-                                                  )}
-                                                  {tMeta?.onChain?.isFreezable && !tMeta.isRegulatedStablecoin && (
-                                                    <span className="rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-0 text-[9px] font-mono text-amber-200">
-                                                      Freezeable
-                                                    </span>
-                                                  )}
-                                                </div>
-                                              </td>
-                                              <td
-                                                className={cn(
-                                                  "tabular px-3 py-2 text-right font-sans font-medium",
-                                                  isPositive && "text-white font-semibold",
-                                                  isNegative && "text-zinc-400",
-                                                  !isPositive && !isNegative && "text-zinc-400",
-                                                )}
-                                              >
-                                                <div>{formatted}</div>
-                                                {usdEst !== null && usdEst > 0.01 && (
-                                                  <div className="text-[10px] text-zinc-500 font-mono">
-                                                    ~${usdEst >= 1000 ? Math.round(usdEst).toLocaleString() : usdEst.toFixed(2)}
-                                                  </div>
-                                                )}
-                                              </td>
-                                              <td className="tabular px-3 py-2 text-right text-zinc-500 font-sans">
-                                                {delta.decimals}
-                                              </td>
-                                            </tr>
-                                          );
-                                        })}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })}
+                {paginatedRows.map((row) => (
+                  <ActivityTableRow
+                    key={row.id}
+                    row={row}
+                    tokenMap={tokenMap}
+                    isExpanded={expandedRowId === row.id}
+                    onToggleExpand={handleToggleExpand}
+                    onOpenForensic={handleOpenForensic}
+                    isNew={newlyReceivedIds.has(row.id)}
+                    compact={compact}
+                  />
+                ))}
               </tbody>
             </table>
           </div>
 
-          {/* Compact Pagination Controls */}
-          {filteredRows.length > 0 && (
+          {/* Compact Snapshot Footer */}
+          {compact && filteredRows.length > 0 && (
+            <div className="border-t border-white/[0.08] px-5 sm:px-6 py-2.5 bg-[rgba(255,255,255,0.02)] flex flex-wrap items-center justify-between gap-2 text-xs font-sans text-zinc-400">
+              <span className="text-[11px]">
+                Showing <span className="font-mono text-white font-medium">{Math.min(filteredRows.length, pageSize)}</span> of{" "}
+                <span className="font-mono text-white font-medium">{filteredRows.length}</span> clean activities
+              </span>
+              {onFocusFullScreen && (
+                <button
+                  type="button"
+                  onClick={onFocusFullScreen}
+                  className="text-xs text-white hover:underline transition-colors flex items-center gap-1 cursor-pointer font-medium"
+                >
+                  Open Full Live Activity Engine ↗
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Full Pagination Controls */}
+          {!compact && filteredRows.length > 0 && (
             <div className="border-t border-white/[0.08] px-5 sm:px-6 py-2.5 bg-[rgba(255,255,255,0.02)] flex flex-wrap items-center justify-between gap-3 text-xs font-sans text-zinc-400">
               <div className="flex items-center gap-2">
                 <span>

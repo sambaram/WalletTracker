@@ -98,11 +98,11 @@ export function LusionExperience() {
     camera.position.set(0, 0, 6.2);
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false,
       alpha: true,
       powerPreference: "high-performance",
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     renderer.setSize(width, height);
     renderer.setClearColor(0x000000, 0); // Transparent background
     container.appendChild(renderer.domElement);
@@ -112,8 +112,8 @@ export function LusionExperience() {
     masterGroup.position.set(width > 768 ? 1.2 : 0, 0, 0);
     scene.add(masterGroup);
 
-    // 2. Solana Curl-Noise Particle Swarm (2,200 particles)
-    const particleCount = 2200;
+    // 2. Solana Curl-Noise Particle Swarm (1,400 optimized particles)
+    const particleCount = 1400;
     const particlePositions = new Float32Array(particleCount * 3);
     const particleScales = new Float32Array(particleCount);
     const particleRandomness = new Float32Array(particleCount * 3);
@@ -222,10 +222,11 @@ export function LusionExperience() {
       );
     });
 
-    // 5. Animation Render Loop with Page Visibility Optimization
+    // 5. Animation Render Loop with Viewport & Page Visibility Optimization
     const clock = new THREE.Clock();
     let animId = 0;
     let isVisible = true;
+    let inView = true;
 
     function onVisibilityChange() {
       isVisible = document.visibilityState === "visible";
@@ -235,9 +236,20 @@ export function LusionExperience() {
     }
     document.addEventListener("visibilitychange", onVisibilityChange);
 
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(
+        ([entry]) => {
+          inView = entry ? entry.isIntersecting : true;
+        },
+        { rootMargin: "150px" }
+      );
+      observer.observe(container);
+    }
+
     function animate() {
       animId = requestAnimationFrame(animate);
-      if (!isVisible) return;
+      if (!isVisible || !inView) return;
 
       const elapsedTime = clock.getElapsedTime();
 
@@ -267,7 +279,7 @@ export function LusionExperience() {
       camera.updateProjectionMatrix();
 
       renderer.setSize(width, height);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 
       if (window.scrollY < 100) {
         masterGroup.position.x = width > 768 ? 1.2 : 0;
@@ -277,6 +289,7 @@ export function LusionExperience() {
 
     return () => {
       cancelAnimationFrame(animId);
+      observer?.disconnect();
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onVisibilityChange);

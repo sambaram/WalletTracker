@@ -96,7 +96,8 @@ export function DashboardOverview({
         return res;
       },
       retry: false,
-      staleTime: 30_000,
+      staleTime: 60_000,
+      gcTime: 300_000,
     })),
   });
 
@@ -497,7 +498,7 @@ export function DashboardOverview({
         </div>
 
         {wallets.length === 0 ? (
-          <div className="py-16 text-center border border-white/[0.08] rounded-2xl bg-black/60 backdrop-blur-xl shadow-[0_10px_35px_rgba(0,0,0,0.5)]">
+          <div className="py-16 text-center border border-white/[0.08] rounded-2xl bg-[#0a0a0c] shadow-xl">
             <p className="text-xs text-zinc-400">No targets monitored currently.</p>
             <Button
               size="sm"
@@ -508,7 +509,7 @@ export function DashboardOverview({
             </Button>
           </div>
         ) : (
-          <div className="border border-white/[0.08] rounded-2xl bg-black/60 backdrop-blur-xl divide-y divide-white/[0.06] shadow-[0_10px_35px_rgba(0,0,0,0.5)] overflow-hidden">
+          <div className="border border-white/[0.08] rounded-2xl bg-[#0a0a0c] divide-y divide-white/[0.06] shadow-xl overflow-hidden">
             {wallets.slice(0, 5).map((wallet) => {
               const sanction = checkLocalOfacSanction(wallet.address);
               const group = resolveWalletGroup(wallet.tags);
