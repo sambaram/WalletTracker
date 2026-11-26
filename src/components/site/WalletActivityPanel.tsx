@@ -54,9 +54,17 @@ function hasDustSignal(row: ActivityRow) {
   );
 }
 
-/** Noise rows: externally observed mentions and unsolicited micro-SOL dust. */
+function isSignedByTrackedWallet(row: ActivityRow) {
+  return (
+    row.is_signer === true ||
+    row.involvement === "SIGNER_FEE_PAYER" ||
+    row.involvement === "SIGNER_NON_PAYER"
+  );
+}
+
+/** Noise rows: anything NOT signed by the tracked wallet, failed/reverted spam, or unsolicited dust. */
 function isNoiseRow(row: ActivityRow) {
-  return row.involvement === "OBSERVED_ONLY" || hasDustSignal(row);
+  return !isSignedByTrackedWallet(row) || row.status === "failed" || hasDustSignal(row);
 }
 
 /** A genuine execution failure by the tracked wallet, not an externally observed revert. */
@@ -299,7 +307,7 @@ export function WalletActivityPanel({
   const activity = useQuery({
     queryKey: ["activity", walletId, address],
     queryFn: async () => {
-      const res = await list({ data: { walletId, address } });
+      const res = await list({ data: { walletId, address, limit: 100 } });
       if (!res.ok) throw new Error(res.error);
       return res;
     },
@@ -397,9 +405,9 @@ export function WalletActivityPanel({
       case "clean":
         return !isNoiseRow(row);
       case "swap":
-        return row.classification === "swap";
+        return !isNoiseRow(row) && row.classification === "swap";
       case "transfer":
-        return row.classification === "transfer";
+        return !isNoiseRow(row) && row.classification === "transfer";
       case "threats":
         return isThreatRow(row, address);
       default:

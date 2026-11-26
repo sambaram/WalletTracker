@@ -343,12 +343,12 @@ export async function handleLiveActivityStreamRequest(
             ),
           )
             .then((res) => {
-              if (
-                !closed &&
+              const isSignedByWallet =
                 res.ok &&
-                res.row.status !== "failed" &&
-                res.row.involvement !== "OBSERVED_ONLY"
-              ) {
+                (res.row.is_signer === true ||
+                  res.row.involvement === "SIGNER_FEE_PAYER" ||
+                  res.row.involvement === "SIGNER_NON_PAYER");
+              if (!closed && res.ok && res.row.status !== "failed" && isSignedByWallet) {
                 sendEvent("activity", res.row);
               }
             })
