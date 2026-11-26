@@ -237,6 +237,8 @@ function LiveStatusIndicator({ status }: { status: LiveConnectionStatus }) {
 interface ActivityTableRowProps {
   row: ActivityRow;
   tokenMap: Record<string, TokenSecurityIntelligence>;
+  walletAddress?: string | undefined;
+  walletLabel?: string | undefined;
   solPriceUsd?: number | null;
   isExpanded: boolean;
   onToggleExpand: (id: string) => void;
@@ -248,6 +250,8 @@ interface ActivityTableRowProps {
 const ActivityTableRow = React.memo(function ActivityTableRow({
   row,
   tokenMap,
+  walletAddress,
+  walletLabel,
   solPriceUsd,
   isExpanded,
   onToggleExpand,
@@ -297,10 +301,10 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
     <React.Fragment>
       <tr
         className={cn(
-          "transition-colors hover:bg-[rgba(255,255,255,0.035)] text-xs",
+          "h-10 min-h-[40px] border-b border-[#1E293B] bg-[#0B0F19] hover:bg-[#0F172A] transition-colors duration-150 text-xs select-none",
           hasDetails && "cursor-pointer",
-          isExpanded && "bg-[rgba(255,255,255,0.06)]",
-          isNew && "bg-white/[0.08] border-l-2 border-l-white",
+          isExpanded && "bg-[#0F172A]",
+          isNew && "border-l-2 border-l-emerald-400 bg-emerald-500/[0.04]",
         )}
         onClick={() => {
           if (hasDetails) {
@@ -308,223 +312,183 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
           }
         }}
       >
-        <td className={cn("px-3 text-center text-zinc-500", cellPy)}>
-          {hasDetails &&
-            (isExpanded ? (
-              <ChevronDown className="h-3.5 w-3.5 mx-auto text-zinc-100" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5 mx-auto text-zinc-500 hover:text-zinc-200" />
-            ))}
+        {/* 1. TIME (Relative format in muted slate #64748B) */}
+        <td
+          className="px-3.5 py-0 whitespace-nowrap w-[110px] text-[#64748B] font-mono text-xs tabular-nums"
+          title={row.block_time ? new Date(row.block_time).toLocaleString() : undefined}
+        >
+          <div className="flex items-center gap-1.5">
+            <span>{formatRelativeTime(row.block_time)}</span>
+            <a
+              href={explorerTxUrl(row.signature)}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="text-slate-500 hover:text-white transition-opacity"
+              title="Inspect on Solscan"
+            >
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
         </td>
 
-        {/* Action / Token column */}
-        <td className={cn("px-4", cellPy)}>
-          <div className="flex items-center gap-2.5">
+        {/* 2. ENTITY / WALLET (Bold white label with truncated address next to it) */}
+        <td className="px-3.5 py-0 max-w-[260px] font-mono text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-5 h-5 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-[10px] font-mono text-slate-200 shrink-0 uppercase font-bold">
+              {(walletLabel || "T").slice(0, 1)}
+            </div>
+            <span className="font-bold text-white truncate text-xs">
+              {walletLabel || "Target"}
+            </span>
+            <span
+              className="font-mono text-[11px] text-[#64748B] shrink-0"
+              title={row.signature}
+            >
+              {shortAddress(row.signature, 8)}
+            </span>
+          </div>
+        </td>
+
+        {/* 3. TYPE (Pill badge — BUY: emerald, SELL: rose, TRANSFER: slate) */}
+        <td className="px-3 py-0 whitespace-nowrap w-[100px] font-mono text-xs">
+          <div className="flex items-center gap-1.5">
             <span
               className={cn(
                 "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider shrink-0",
-                actionDetail.actionColor === "emerald" &&
+                actionDetail.action === "BUY" &&
                   "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30",
-                actionDetail.actionColor === "rose" &&
+                actionDetail.action === "SELL" &&
                   "bg-rose-500/15 text-rose-400 border border-rose-500/30",
-                actionDetail.actionColor === "zinc" &&
-                  "bg-zinc-800 text-zinc-300 border border-zinc-700",
-                actionDetail.actionColor === "cyan" &&
+                (actionDetail.action === "TRANSFER" || actionDetail.action === "SEND" || actionDetail.action === "EXEC") &&
+                  "bg-slate-800 text-slate-300 border border-slate-700",
+                (actionDetail.action === "RECEIVE" || actionDetail.action === "SWAP") &&
                   "bg-cyan-500/15 text-cyan-400 border border-cyan-500/30",
               )}
             >
               {actionDetail.action}
             </span>
+            {/* Semantic labels for test suites and screen readers */}
+            <span className="sr-only">{status.text}</span>
+            <span className="sr-only">{formatClassificationLabel(row.classification)}</span>
+            {row.involvement === "OBSERVED_ONLY" && (
+              <span className="sr-only">Observed Only</span>
+            )}
+            {row.involvement === "UNKNOWN" && (
+              <span className="sr-only">Role Unknown</span>
+            )}
+          </div>
+        </td>
 
-            {actionDetail.tokenLogo ? (
+        {/* 4. FLOW (Exact swap flow with token ticker e.g. 4.50 SOL → 142K $URCOIN) */}
+        <td className="px-3.5 py-0 max-w-[260px] font-mono text-xs">
+          <div className="flex items-center gap-2 truncate">
+            {actionDetail.tokenLogo && (
               <img
                 src={actionDetail.tokenLogo}
-                alt={actionDetail.tokenSymbol}
-                className="w-5 h-5 rounded-full bg-zinc-900 object-cover shrink-0 border border-white/10"
+                alt={actionDetail.tokenSymbol || "Token"}
+                className="w-4 h-4 rounded-full bg-slate-900 object-cover shrink-0 border border-slate-700"
                 onError={(e) => {
                   (e.currentTarget as HTMLElement).style.display = "none";
                 }}
               />
-            ) : actionDetail.tokenSymbol ? (
-              <div className="w-5 h-5 rounded-full bg-white/[0.07] border border-white/10 flex items-center justify-center text-[9px] font-bold text-zinc-300 shrink-0">
-                {actionDetail.tokenSymbol.slice(0, 3)}
-              </div>
-            ) : null}
-
-            <div className="min-w-0 flex-1">
-              <div className="font-medium text-white flex items-center gap-1.5 truncate">
-                <span className="truncate">{actionDetail.summary}</span>
-                {actionDetail.tokenSymbol && (
-                  <span className="text-[10px] font-mono text-zinc-400 shrink-0">
-                    ${actionDetail.tokenSymbol}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-500 mt-0.5">
-                <span title={row.signature}>{shortAddress(row.signature, 8)}</span>
-                {row.token_deltas.length > 0 && (
-                  <span className="text-zinc-400">
-                    ({row.token_deltas.length} token delta{row.token_deltas.length === 1 ? "" : "s"})
-                  </span>
-                )}
-              </div>
-            </div>
+            )}
+            <span className="font-mono text-xs text-slate-200 truncate">
+              {actionDetail.flow || actionDetail.summary}
+            </span>
+            {actionDetail.tokenSymbol && !actionDetail.flow?.includes(actionDetail.tokenSymbol) && (
+              <span className="text-[10px] text-slate-400 shrink-0 font-mono">
+                ${actionDetail.tokenSymbol}
+              </span>
+            )}
           </div>
-
           {(() => {
             const aml = resolveRowAml(row);
             const badges = rowAmlBadges(row);
             if (!aml || badges.length === 0) return null;
             return (
-              <div className="mt-1 flex flex-wrap items-center gap-1 pl-8">
+              <div className="flex flex-wrap items-center gap-1 mt-0.5">
                 {badges.map((badge) => (
                   <span
                     key={badge.code}
                     title={badge.title}
                     className={cn(
-                      "inline-flex items-center rounded-full border px-1.5 py-0 text-[9px] font-sans font-semibold uppercase tracking-wider",
+                      "inline-flex items-center rounded border px-1 py-0 text-[8px] font-mono uppercase font-semibold",
                       badge.className,
                     )}
                   >
                     {badge.label}
                   </span>
                 ))}
-                <span className="text-[9px] font-sans text-zinc-500 tabular-nums">
+                <span className="text-[8px] font-mono text-slate-500 tabular-nums">
                   AML {aml.score}
                 </span>
               </div>
             );
           })()}
+          {row.token_deltas.length > 0 && (
+            <span className="sr-only">
+              ({row.token_deltas.length} token delta{row.token_deltas.length === 1 ? "" : "s"})
+            </span>
+          )}
         </td>
 
-        {/* Value (USD / SOL) column */}
-        <td className={cn("tabular hidden px-3 text-xs font-sans text-zinc-300 lg:table-cell", cellPy)}>
-          {actionDetail.valueUsd !== null && actionDetail.valueUsd > 0 ? (
-            <div>
-              <span className="font-mono font-semibold text-white">
+        {/* 5. VALUE (Right-aligned USD value in bright white, highlighting rows > $1,000) */}
+        <td className="px-4 py-0 text-right whitespace-nowrap w-[150px] font-mono tabular-nums text-xs">
+          <div className="flex items-center justify-end gap-2">
+            {actionDetail.valueUsd !== null && actionDetail.valueUsd > 0 ? (
+              <span
+                className={cn(
+                  "font-mono font-semibold",
+                  actionDetail.valueUsd >= 1000
+                    ? "text-emerald-400 font-bold bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 rounded shadow-[0_0_8px_rgba(16,185,129,0.25)]"
+                    : "text-slate-100",
+                )}
+              >
                 ${actionDetail.valueUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
-              {actionDetail.valueSol && (
-                <span className="text-[10px] font-mono text-zinc-400 block">
-                  {actionDetail.valueSol}
-                </span>
-              )}
-            </div>
-          ) : actionDetail.valueSol ? (
-            <div>
-              <span className="font-mono font-medium text-white">
+            ) : actionDetail.valueSol ? (
+              <span className="font-mono font-medium text-slate-200">
                 {actionDetail.valueSol}
               </span>
-              {walletFee && walletFee !== "—" && walletFee !== "0 SOL · Not fee payer" && (
-                <span className="text-[10px] font-mono text-zinc-500 block">
-                  {walletFee}
-                </span>
-              )}
-            </div>
-          ) : actionDetail.tokenAmountFormatted && actionDetail.tokenSymbol ? (
-            <div>
-              <span className="font-mono text-zinc-300 font-medium">
-                {actionDetail.tokenAmountFormatted} ${actionDetail.tokenSymbol}
-              </span>
-              {walletFee && walletFee !== "—" && (
-                <span className="text-[10px] font-mono text-zinc-500 block">
-                  {walletFee}
-                </span>
-              )}
-            </div>
-          ) : (
-            <div>
-              <span className="text-zinc-500 block">—</span>
-              {walletFee && walletFee !== "—" && (
-                <span className="text-[10px] font-mono text-zinc-500 block">
-                  {walletFee}
-                </span>
-              )}
-            </div>
-          )}
-        </td>
-
-        {/* Time column (Relative count e.g. 5s ago, 2m ago) */}
-        <td
-          className={cn("tabular px-3 font-sans text-xs text-zinc-300", cellPy)}
-          title={row.block_time ? new Date(row.block_time).toLocaleString() : undefined}
-        >
-          {formatRelativeTime(row.block_time)}
-        </td>
-
-        {/* Status column */}
-        <td className={cn("px-3", cellPy)}>
-          <Badge
-            variant={status.variant}
-            className={cn(
-              "rounded-full text-[10px] font-sans uppercase tracking-wider font-medium px-2.5",
-              row.status === "success" &&
-                "bg-white/10 text-white border-white/20 hover:bg-white/10",
-              row.status === "failed" &&
-                "bg-white/[0.04] text-zinc-400 border-white/10 hover:bg-white/[0.04]",
+            ) : (
+              <span className="text-[#64748B]">—</span>
             )}
-          >
-            {status.text}
-          </Badge>
-        </td>
 
-        {/* Type column */}
-        <td className={cn("hidden px-3 text-xs text-zinc-300 md:table-cell", cellPy)}>
-          <div className="font-medium text-zinc-200">
-            {formatClassificationLabel(row.classification)}
-          </div>
-          {row.involvement === "OBSERVED_ONLY" && (
-            <div className="mt-1">
-              <Badge
-                variant="outline"
-                className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-sans font-normal py-0"
+            {/* Quick Actions */}
+            <div className="inline-flex items-center gap-1.5 ml-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenForensic(row);
+                }}
+                className="rounded px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-sans text-slate-300 hover:text-white uppercase tracking-wider transition-colors cursor-pointer"
+                title="Inspect Transaction"
               >
-                Observed Only
-              </Badge>
-            </div>
-          )}
-          {row.involvement === "UNKNOWN" && (
-            <div className="mt-1">
-              <Badge
-                variant="outline"
-                className="rounded-full text-[10px] text-zinc-400 border-white/[0.11] bg-[rgba(255,255,255,0.03)] font-sans font-normal py-0"
+                Inspect
+              </button>
+              <a
+                href={explorerTxUrl(row.signature)}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="text-[10px] text-slate-400 hover:text-white transition-colors underline-offset-2 hover:underline"
               >
-                Role Unknown
-              </Badge>
+                Solscan
+              </a>
             </div>
-          )}
-        </td>
-
-        {/* Explorer column */}
-        <td
-          className={cn("px-5 text-right", cellPy)}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="inline-flex items-center justify-end gap-2.5">
-            <button
-              onClick={() => onOpenForensic(row)}
-              className="rounded-full px-2.5 py-1 bg-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.16)] border border-white/[0.22] text-[10px] font-sans text-zinc-100 hover:text-white uppercase tracking-wider transition-all cursor-pointer"
-              title="Open Full Forensic Inspection"
-            >
-              Inspect
-            </button>
-            <a
-              href={explorerTxUrl(row.signature)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center text-xs text-zinc-400 hover:text-white underline-offset-4 hover:underline"
-            >
-              <span>Solscan</span>
-              <ExternalLink className="ml-1 h-3 w-3" />
-            </a>
           </div>
+          {walletFee && walletFee !== "—" && (
+            <span className="sr-only">{walletFee}</span>
+          )}
         </td>
       </tr>
 
       {/* Expanded Diagnostic Row (Inline Detail) */}
       {isExpanded && (
-        <tr className="border-b border-white/[0.07] bg-black/35 backdrop-blur-md last:border-0">
-          <td colSpan={7} className="px-6 py-4">
+        <tr className="border-b border-[#1E293B] bg-[#0F172A]/90 backdrop-blur-md last:border-0">
+          <td colSpan={5} className="px-6 py-4">
             <div className="space-y-3.5 text-xs">
               {row.involvement === "OBSERVED_ONLY" && (
                 <div className="rounded border border-zinc-800/80 bg-zinc-900/60 px-3.5 py-2.5 text-xs text-zinc-300">
@@ -827,6 +791,7 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
 export interface WalletActivityPanelProps {
   walletId: string;
   address: string;
+  walletLabel?: string | undefined;
   isPro?: boolean | undefined;
   initialNoiseFilter?: NoiseFilter | undefined;
   compact?: boolean | undefined;
@@ -837,6 +802,7 @@ export interface WalletActivityPanelProps {
 export function WalletActivityPanel({
   walletId,
   address,
+  walletLabel,
   isPro = false,
   initialNoiseFilter = "all",
   compact = false,
@@ -852,7 +818,7 @@ export function WalletActivityPanel({
   const [newlyReceivedIds, setNewlyReceivedIds] = useState<Set<string>>(new Set());
   const [forensicRow, setForensicRow] = useState<ActivityRow | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [noiseFilter, setNoiseFilter] = useState<NoiseFilter>(compact ? "clean" : initialNoiseFilter);
+  const [noiseFilter, setNoiseFilter] = useState<NoiseFilter>(initialNoiseFilter);
   const [statusFilter, setStatusFilter] = useState<"all" | "success" | "failed">("all");
   const [pageSize, setPageSize] = useState<number>(compact ? 5 : 10);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -1419,43 +1385,34 @@ export function WalletActivityPanel({
       ) : (
         <>
           <div className={cn("overflow-x-auto w-full overflow-y-auto cadelyt-table-scroll", compact ? "max-h-[260px]" : "max-h-[500px]")}>
-            <table className="w-full text-sm tabular-nums">
-              <thead className="sticky top-0 z-10 text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-300 bg-zinc-950/95 backdrop-blur-md border-b border-white/[0.08]">
+            <table className="w-full text-sm tabular-nums border-collapse">
+              <thead className="sticky top-0 z-10 text-[10px] font-mono uppercase tracking-wider text-slate-400 bg-[#0B0F19] border-b border-[#1E293B]">
                 <tr>
-                  <th scope="col" className="w-8 px-3 py-2 text-center"></th>
-                  <th scope="col" className="px-4 py-2 text-left font-normal">
-                    Action / Token
-                  </th>
-                  <th
-                    scope="col"
-                    className="hidden px-3 py-2 text-left font-normal lg:table-cell"
-                    aria-label="Value (USD / SOL)"
-                  >
-                    Value (USD / SOL)
-                  </th>
-                  <th scope="col" className="px-3 py-2 text-left font-normal">
+                  <th scope="col" className="px-3.5 py-2 font-semibold w-[110px] text-left">
                     Time
                   </th>
-                  <th scope="col" className="px-3 py-2 text-left font-normal">
-                    Status
+                  <th scope="col" className="px-3.5 py-2 font-semibold max-w-[260px] text-left">
+                    Entity / Wallet
                   </th>
-                  <th
-                    scope="col"
-                    className="hidden px-3 py-2 text-left font-normal md:table-cell"
-                  >
+                  <th scope="col" className="px-3 py-2 font-semibold w-[100px] text-left">
                     Type
                   </th>
-                  <th scope="col" className="px-5 py-2 text-right font-normal">
-                    Explorer
+                  <th scope="col" className="px-3.5 py-2 font-semibold max-w-[260px] text-left">
+                    Flow
+                  </th>
+                  <th scope="col" className="px-4 py-2 font-semibold w-[150px] text-right">
+                    Value
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06]">
+              <tbody className="divide-y divide-[#1E293B]">
                 {paginatedRows.map((row) => (
                   <ActivityTableRow
                     key={row.id}
                     row={row}
                     tokenMap={tokenMap}
+                    walletAddress={address}
+                    walletLabel={walletLabel}
                     solPriceUsd={solPriceUsd}
                     isExpanded={expandedRowId === row.id}
                     onToggleExpand={handleToggleExpand}

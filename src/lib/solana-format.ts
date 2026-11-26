@@ -242,6 +242,7 @@ export interface ActivityActionDetail {
   tokenLogo?: string | null | undefined;
   tokenMint?: string | undefined;
   summary: string;
+  flow?: string | undefined;
   valueUsd: number | null;
   valueSol: string | null;
   tokenAmountFormatted?: string | undefined;
@@ -350,6 +351,7 @@ export function resolveActivityAction(
         tokenMint: positiveDelta.mint,
         tokenAmountFormatted: positiveDelta.formattedAmount,
         summary: `BUY ${solFormatted ? `${solFormatted} → ` : ""}${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
+        flow: `${solFormatted ? `${solFormatted} → ` : ""}${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
         valueUsd: valUsd,
         valueSol: solFormatted,
       };
@@ -373,6 +375,7 @@ export function resolveActivityAction(
         tokenMint: negativeDelta.mint,
         tokenAmountFormatted: negativeDelta.formattedAmount,
         summary: `SELL ${negativeDelta.formattedAmount} $${negativeDelta.symbol}${solFormatted ? ` → ${solFormatted}` : ""}`,
+        flow: `${negativeDelta.formattedAmount} $${negativeDelta.symbol}${solFormatted ? ` → ${solFormatted}` : ""}`,
         valueUsd: valUsd,
         valueSol: solFormatted,
       };
@@ -395,6 +398,7 @@ export function resolveActivityAction(
         tokenMint: positiveDelta.mint,
         tokenAmountFormatted: positiveDelta.formattedAmount,
         summary: `${negativeDelta.symbol} → ${positiveDelta.symbol} (${positiveDelta.formattedAmount})`,
+        flow: `${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
         valueUsd: valUsd,
         valueSol: solFormatted,
       };
@@ -411,6 +415,7 @@ export function resolveActivityAction(
         tokenMint: positiveDelta.mint,
         tokenAmountFormatted: positiveDelta.formattedAmount,
         summary: `+${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
+        flow: `+${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
         valueUsd: positiveDelta.priceUsd ? positiveDelta.absUi * positiveDelta.priceUsd : null,
         valueSol: solFormatted,
       };
@@ -426,6 +431,7 @@ export function resolveActivityAction(
         tokenMint: negativeDelta.mint,
         tokenAmountFormatted: negativeDelta.formattedAmount,
         summary: `-${negativeDelta.formattedAmount} $${negativeDelta.symbol}`,
+        flow: `-${negativeDelta.formattedAmount} $${negativeDelta.symbol}`,
         valueUsd: negativeDelta.priceUsd ? negativeDelta.absUi * negativeDelta.priceUsd : null,
         valueSol: solFormatted,
       };
@@ -436,6 +442,7 @@ export function resolveActivityAction(
       actionColor: "emerald",
       tokenSymbol: "DEX",
       summary: "Token Swap",
+      flow: "Token Swap",
       valueUsd: solPriceUsd && absSol > 0 ? absSol * solPriceUsd : null,
       valueSol: solFormatted,
     };
@@ -453,6 +460,7 @@ export function resolveActivityAction(
         tokenMint: positiveDelta.mint,
         tokenAmountFormatted: positiveDelta.formattedAmount,
         summary: `Receive +${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
+        flow: `+${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
         valueUsd: positiveDelta.priceUsd ? positiveDelta.absUi * positiveDelta.priceUsd : null,
         valueSol: solFormatted,
       };
@@ -468,6 +476,7 @@ export function resolveActivityAction(
         tokenMint: negativeDelta.mint,
         tokenAmountFormatted: negativeDelta.formattedAmount,
         summary: `Send -${negativeDelta.formattedAmount} $${negativeDelta.symbol}`,
+        flow: `-${negativeDelta.formattedAmount} $${negativeDelta.symbol}`,
         valueUsd: negativeDelta.priceUsd ? negativeDelta.absUi * negativeDelta.priceUsd : null,
         valueSol: solFormatted,
       };
@@ -479,6 +488,7 @@ export function resolveActivityAction(
         actionColor: "emerald",
         tokenSymbol: "SOL",
         summary: `Receive +${solFormatted}`,
+        flow: `+${solFormatted}`,
         valueUsd: solPriceUsd && absSol > 0 ? absSol * solPriceUsd : null,
         valueSol: solFormatted,
       };
@@ -490,6 +500,7 @@ export function resolveActivityAction(
         actionColor: "zinc",
         tokenSymbol: "SOL",
         summary: `Send -${solFormatted}`,
+        flow: `-${solFormatted}`,
         valueUsd: solPriceUsd && absSol > 0 ? absSol * solPriceUsd : null,
         valueSol: solFormatted,
       };
@@ -501,6 +512,7 @@ export function resolveActivityAction(
         actionColor: "zinc",
         tokenSymbol: "",
         summary: "Observed Transfer",
+        flow: "Observed Transfer",
         valueUsd: null,
         valueSol: null,
       };
@@ -511,6 +523,7 @@ export function resolveActivityAction(
       actionColor: "zinc",
       tokenSymbol: "SOL",
       summary: "Account Transfer",
+      flow: "Account Transfer",
       valueUsd: null,
       valueSol: null,
     };
@@ -523,6 +536,7 @@ export function resolveActivityAction(
       actionColor: "zinc",
       tokenSymbol: "",
       summary: "Observed Interaction",
+      flow: "Observed Interaction",
       valueUsd: null,
       valueSol: null,
     };
@@ -533,6 +547,7 @@ export function resolveActivityAction(
     actionColor: "zinc",
     tokenSymbol: "",
     summary: "Contract Execution",
+    flow: "Contract Execution",
     valueUsd: null,
     valueSol: null,
   };

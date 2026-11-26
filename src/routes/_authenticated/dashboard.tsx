@@ -522,6 +522,7 @@ function Dashboard() {
                   <WalletActivityPanel
                     walletId={selectedWallet.id}
                     address={selectedWallet.address}
+                    walletLabel={selectedWallet.label || undefined}
                     isPro={isPro}
                     initialNoiseFilter="swap"
                     compact={true}
@@ -580,6 +581,7 @@ function Dashboard() {
                   <WalletActivityPanel
                     walletId={selectedWallet.id}
                     address={selectedWallet.address}
+                    walletLabel={selectedWallet.label || undefined}
                     isPro={isPro}
                     initialNoiseFilter="swap"
                   />

@@ -311,7 +311,7 @@ export function WalletPortfolioCard({
                             )}
                             <div className="min-w-0">
                               <div className="font-medium text-white flex items-center gap-1.5 truncate">
-                                <span>{token.name || token.symbol || "Unknown Token"}</span>
+                                <span>{token.name || token.symbol || `Unlisted Asset (${shortMint(token.mint)})`}</span>
                                 {token.symbol && (
                                   <span className="text-[10px] font-mono text-zinc-400 uppercase">
                                     ${token.symbol}
@@ -376,9 +376,17 @@ export function WalletPortfolioCard({
                             >
                               Freezeable
                             </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-white/[0.04] text-zinc-400 border border-white/10">
+                          ) : token.onChain ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/25" title="No critical rug indicators detected">
+                              <ShieldCheck className="w-3 h-3 text-emerald-400" />
                               Clean
+                            </span>
+                          ) : (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono text-zinc-500 bg-white/[0.02] border border-white/[0.07]"
+                              title="No active DEX liquidity pool detected"
+                            >
+                              Unlisted
                             </span>
                           )}
                         </td>

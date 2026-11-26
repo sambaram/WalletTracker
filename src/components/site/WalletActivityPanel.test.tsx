@@ -506,9 +506,9 @@ describe("WalletActivityPanel Component", () => {
 
     renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
 
-    // Table header must be 'Value (USD / SOL)' and 'Action / Token'
-    expect(await screen.findByRole("columnheader", { name: "Value (USD / SOL)" })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Action / Token" })).toBeInTheDocument();
+    // Table header must be 'Value' and 'Entity / Wallet'
+    expect(await screen.findByRole("columnheader", { name: "Value" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Entity / Wallet" })).toBeInTheDocument();
 
     // Expand details
     const statusBadge = await screen.findByText("Success");
