@@ -576,6 +576,10 @@ export async function runSync(
       detailFailures += 1;
       break;
     }
+    // Skip failed/reverted transactions entirely — they are spam from MEV bots,
+    // airdrop attempts, or externally-observed reverts that the tracked wallet
+    // did NOT sign. Storing them wastes DB space and pollutes every UI view.
+    if (res.info.err !== null && res.info.err !== undefined) continue;
     if (res.detailFailed) {
       detailFailures += 1;
       unavailable += 1;
@@ -583,7 +587,12 @@ export async function runSync(
       unavailable += 1;
     }
     const row = normalizeActivity(res.info, res.tx, wallet.address);
-    if (row) normalized.push(row);
+    // Only keep rows where the tracked wallet is an actual signer (or metadata is unavailable).
+    // OBSERVED_ONLY / THIRD_PARTY = dust, airdrops, spam → drop entirely.
+    if (!row) continue;
+    const inv = row.intelligence?.involvement;
+    if (inv === "OBSERVED_ONLY" || inv === "THIRD_PARTY") continue;
+    normalized.push(row);
   }
 
   // The checkpoint may only advance over activity that was fully processed.

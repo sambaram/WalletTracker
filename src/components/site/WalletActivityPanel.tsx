@@ -202,7 +202,7 @@ export function WalletActivityPanel({
   walletId,
   address,
   isPro = false,
-  initialNoiseFilter = "all",
+  initialNoiseFilter = "clean",
 }: {
   walletId: string;
   address: string;
