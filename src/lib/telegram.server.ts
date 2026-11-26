@@ -41,6 +41,7 @@ export type TelegramInlineKeyboardMarkup = {
 export type TelegramSendOptions = {
   reply_markup?: TelegramInlineKeyboardMarkup | undefined;
   parse_mode?: "HTML" | "Markdown" | "MarkdownV2" | undefined;
+  disable_web_page_preview?: boolean | undefined;
 };
 
 export type TelegramSendResult =
@@ -167,6 +168,9 @@ export async function sendTelegramMessage(
     }
     if (options?.parse_mode) {
       payload["parse_mode"] = options.parse_mode;
+    }
+    if (options?.disable_web_page_preview !== undefined) {
+      payload["disable_web_page_preview"] = options.disable_web_page_preview;
     }
 
     const res = await fetchFn(endpoint, {

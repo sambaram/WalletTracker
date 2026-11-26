@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import React, { useState } from "react";
-import { ChevronDown, ChevronRight, ExternalLink, RefreshCw, Search, Terminal } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, Search, Terminal } from "lucide-react";
 import { toast } from "sonner";
 import {
   CHECKPOINT_SAVE_FAILED_MESSAGE,
@@ -212,6 +212,12 @@ export function WalletActivityPanel({
   const [searchQuery, setSearchQuery] = useState("");
   const [noiseFilter, setNoiseFilter] = useState<NoiseFilter>(initialNoiseFilter);
   const [statusFilter, setStatusFilter] = useState<"all" | "success" | "failed">("all");
+  const [pageSize, setPageSize] = useState<number>(10);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+
+  React.useEffect(() => {
+    setCurrentPage(1);
+  }, [noiseFilter, statusFilter, searchQuery]);
 
   const handleNewActivity = React.useCallback(
     (newRow: ActivityRow) => {
@@ -406,6 +412,12 @@ export function WalletActivityPanel({
     noiseFilter === "clean" || noiseFilter === "threats"
       ? rowsBeforeNoiseFilter.filter(isNoiseRow).length - filteredRows.filter(isNoiseRow).length
       : 0;
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const startIndex = (safeCurrentPage - 1) * pageSize;
+  const endIndex = Math.min(startIndex + pageSize, filteredRows.length);
+  const paginatedRows = filteredRows.slice(startIndex, endIndex);
 
   return (
     <section className="cadelyt-linear-panel cadelyt-enter rounded-[20px] overflow-hidden max-w-full mt-6">
@@ -631,9 +643,9 @@ export function WalletActivityPanel({
         </div>
       ) : (
         <>
-          <div className="overflow-x-auto w-full">
+          <div className="overflow-x-auto w-full max-h-[640px] overflow-y-auto">
             <table className="w-full text-sm tabular-nums">
-              <thead className="text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-400 bg-[rgba(255,255,255,0.025)] border-b border-white/[0.07]">
+              <thead className="sticky top-0 z-10 text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-400 bg-zinc-950/90 backdrop-blur-md border-b border-white/[0.08]">
                 <tr>
                   <th scope="col" className="w-8 px-3 py-2.5 text-center"></th>
                   <th scope="col" className="px-4 py-2.5 text-left font-normal">
@@ -663,7 +675,7 @@ export function WalletActivityPanel({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
-                {filteredRows.map((row) => {
+                {paginatedRows.map((row) => {
                   const status = statusLabel(row.status, row.involvement);
                   const isUnknownRole = !row.involvement || row.involvement === "UNKNOWN";
                   const tokenMetadataStatus =
@@ -1154,6 +1166,76 @@ export function WalletActivityPanel({
               </tbody>
             </table>
           </div>
+
+          {/* Compact Pagination Controls */}
+          {filteredRows.length > 0 && (
+            <div className="border-t border-white/[0.08] px-5 sm:px-6 py-2.5 bg-[rgba(255,255,255,0.02)] flex flex-wrap items-center justify-between gap-3 text-xs font-sans text-zinc-400">
+              <div className="flex items-center gap-2">
+                <span>
+                  Showing <span className="font-mono text-white font-medium">{filteredRows.length > 0 ? startIndex + 1 : 0}</span>–<span className="font-mono text-white font-medium">{endIndex}</span> of <span className="font-mono text-white font-medium">{filteredRows.length}</span> activities
+                </span>
+                {hiddenNoiseCount > 0 && (
+                  <span className="text-[11px] text-zinc-500 font-mono">
+                    ({hiddenNoiseCount} noise filtered)
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3">
+                {/* Page Size Toggle */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-medium">Per Page:</span>
+                  <div className="flex items-center bg-white/[0.03] rounded-lg border border-white/10 p-0.5 text-[11px]">
+                    {[10, 25, 50].map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => {
+                          setPageSize(size);
+                          setCurrentPage(1);
+                        }}
+                        className={cn(
+                          "px-2 py-0.5 rounded cursor-pointer transition-all",
+                          pageSize === size
+                            ? "bg-white/20 text-white font-medium shadow-sm"
+                            : "text-zinc-400 hover:text-white"
+                        )}
+                      >
+                        {size}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Page Navigation */}
+                {totalPages > 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safeCurrentPage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer text-xs flex items-center gap-1"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Prev</span>
+                    </button>
+                    <span className="px-2 font-mono text-[11px] text-zinc-300">
+                      {safeCurrentPage} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeCurrentPage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      className="px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer text-xs flex items-center gap-1"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {activity.data?.ok && activity.data.truncated && (
             <p className="border-t border-white/[0.07] px-5 sm:px-6 py-2.5 text-xs font-sans text-zinc-500 bg-[rgba(255,255,255,0.015)]">
