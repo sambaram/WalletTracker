@@ -795,6 +795,46 @@ export async function callRpcWithRetry(
   throw lastError;
 }
 
+// Bounded in-memory RPC caches (immutable finalized/confirmed txs & short-TTL signatures)
+const TX_CACHE_MAX_ENTRIES = 800;
+const TX_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const SIG_CACHE_MAX_ENTRIES = 250;
+const SIG_CACHE_TTL_MS = 12 * 1000; // 12 seconds
+
+const txCache = new Map<string, { value: RawTransaction; expiresAt: number }>();
+const txInFlight = new Map<string, Promise<RawTransaction | null>>();
+const sigCache = new Map<string, { value: SignatureInfo[]; expiresAt: number }>();
+const sigInFlight = new Map<string, Promise<SignatureInfo[]>>();
+
+/** Clears RPC response caches (useful in tests). */
+export function clearRpcCaches(): void {
+  txCache.clear();
+  txInFlight.clear();
+  sigCache.clear();
+  sigInFlight.clear();
+}
+
+function shouldUseRpcCache(fetchImpl: typeof fetch): boolean {
+  const isVitest = typeof process !== "undefined" && Boolean(process.env["VITEST"]);
+  return fetchImpl === fetch && !isVitest;
+}
+
+function setBoundedCache<T>(
+  cache: Map<string, { value: T; expiresAt: number }>,
+  key: string,
+  value: T,
+  ttlMs: number,
+  maxEntries: number,
+): void {
+  if (cache.size >= maxEntries) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
 /**
  * Fetches recent confirmed signatures for one address, newest first.
  * `limit` is clamped; the RPC call supports backward pagination via `options.before` and checkpoint stop via `options.until`.
@@ -811,18 +851,48 @@ export async function getSignaturesForAddress(
   if (options?.before) rpcOptions["before"] = options.before;
   if (options?.until) rpcOptions["until"] = options.until;
 
-  const result = await callRpcWithRetry(
-    config,
-    "getSignaturesForAddress",
-    [address, rpcOptions],
-    fetchImpl,
-  );
+  const useCache = shouldUseRpcCache(fetchImpl);
+  const cacheKey = `${address}:${bounded}:${options?.before ?? ""}:${options?.until ?? ""}`;
 
-  const parsed = signaturesResultSchema.safeParse(result);
-  if (!parsed.success) {
-    throw new SolanaRpcError("malformed", "getSignaturesForAddress returned an unexpected shape.");
+  if (useCache) {
+    const cached = sigCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+    const existing = sigInFlight.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
   }
-  return parsed.data;
+
+  const promise = (async () => {
+    const result = await callRpcWithRetry(
+      config,
+      "getSignaturesForAddress",
+      [address, rpcOptions],
+      fetchImpl,
+    );
+
+    const parsed = signaturesResultSchema.safeParse(result);
+    if (!parsed.success) {
+      throw new SolanaRpcError("malformed", "getSignaturesForAddress returned an unexpected shape.");
+    }
+    if (useCache) {
+      setBoundedCache(sigCache, cacheKey, parsed.data, SIG_CACHE_TTL_MS, SIG_CACHE_MAX_ENTRIES);
+    }
+    return parsed.data;
+  })();
+
+  if (useCache) {
+    sigInFlight.set(cacheKey, promise);
+    try {
+      return await promise;
+    } finally {
+      sigInFlight.delete(cacheKey);
+    }
+  }
+
+  return promise;
 }
 
 /**
@@ -836,20 +906,50 @@ export async function getTransaction(
   options?: { commitment?: "confirmed" | "finalized" },
 ): Promise<RawTransaction | null> {
   const commitment = options?.commitment ?? "confirmed";
-  const result = await callRpcWithRetry(
-    config,
-    "getTransaction",
-    [signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment }],
-    fetchImpl,
-  );
+  const useCache = shouldUseRpcCache(fetchImpl);
+  const cacheKey = `${commitment}:${signature}`;
 
-  if (result === null || result === undefined) return null;
-
-  const parsed = transactionResultSchema.safeParse(result);
-  if (!parsed.success) {
-    throw new SolanaRpcError("malformed", "getTransaction returned an unexpected shape.");
+  if (useCache) {
+    const cached = txCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+    const existing = txInFlight.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
   }
-  return parsed.data;
+
+  const promise = (async () => {
+    const result = await callRpcWithRetry(
+      config,
+      "getTransaction",
+      [signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment }],
+      fetchImpl,
+    );
+
+    if (result === null || result === undefined) return null;
+
+    const parsed = transactionResultSchema.safeParse(result);
+    if (!parsed.success) {
+      throw new SolanaRpcError("malformed", "getTransaction returned an unexpected shape.");
+    }
+    if (useCache) {
+      setBoundedCache(txCache, cacheKey, parsed.data, TX_CACHE_TTL_MS, TX_CACHE_MAX_ENTRIES);
+    }
+    return parsed.data;
+  })();
+
+  if (useCache) {
+    txInFlight.set(cacheKey, promise);
+    try {
+      return await promise;
+    } finally {
+      txInFlight.delete(cacheKey);
+    }
+  }
+
+  return promise;
 }
 
 // ===========================================================================

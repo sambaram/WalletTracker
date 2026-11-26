@@ -38,6 +38,8 @@ import {
 } from "@/components/dashboard/DashboardSettingsView";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
+const autoSyncCooldownMap = new Map<string, number>();
+const AUTO_SYNC_COOLDOWN_MS = 45_000;
 
 type NoiseFilter = "all" | "clean" | "swap" | "transfer" | "threats";
 
@@ -327,10 +329,20 @@ export function WalletActivityPanel({
     onGapRecovery: handleGapRecovery,
   });
 
-  // Auto-sync on-chain activity when panel opens
+  // Auto-sync on-chain activity when panel opens (with 45s cooldown per wallet to save RPC credits)
   React.useEffect(() => {
     let active = true;
     if (walletId && address) {
+      const isTestEnv = typeof process !== "undefined" && Boolean(process.env["VITEST"]);
+      const cacheKey = `${walletId}:${address}`;
+      if (!isTestEnv) {
+        const lastSynced = autoSyncCooldownMap.get(cacheKey) ?? 0;
+        if (Date.now() - lastSynced < AUTO_SYNC_COOLDOWN_MS) {
+          return;
+        }
+        autoSyncCooldownMap.set(cacheKey, Date.now());
+      }
+
       Promise.resolve(sync({ data: { walletId, address } }))
         .then((res) => {
           if (active && res && res.ok && res.inserted > 0) {

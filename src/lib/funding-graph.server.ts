@@ -299,9 +299,10 @@ export async function buildAlgorithmicFundingGraph(
     try {
       rpcRequestsUsed += 1;
       const sigs = await getSignaturesForAddress(rpcConfig as RpcConfig, addr, limit, fetchImpl);
+      const nonFailedSigs = sigs.filter((s) => s.err === null || s.err === undefined);
       const out: Array<{ signature: string; blockTime: number | null; tx: RawTransaction | null }> = [];
-      for (let i = 0; i < sigs.length; i += RPC_BATCH_SIZE) {
-        const chunk = sigs.slice(i, i + RPC_BATCH_SIZE);
+      for (let i = 0; i < nonFailedSigs.length; i += RPC_BATCH_SIZE) {
+        const chunk = nonFailedSigs.slice(i, i + RPC_BATCH_SIZE);
         const batch = await Promise.all(
           chunk.map(async (s) => {
             try {
