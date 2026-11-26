@@ -1326,4 +1326,29 @@ describe("runSync - bounded backfill safety", () => {
       sync_status: "ok",
     });
   });
+
+  it("advances checkpoint past all-failed spam batches without calling getTransaction", async () => {
+    const { client, calls } = makeClient({ wallet: { checkpoint_signature: "sig-old" } });
+    const services = makeServices({
+      getSignaturesForAddress: vi.fn(async () => [
+        { signature: "sig-spam-2", slot: 102, blockTime: 1_700_000_002, err: { InstructionError: [0, "Custom"] } },
+        { signature: "sig-spam-1", slot: 101, blockTime: 1_700_000_001, err: { InstructionError: [0, "Custom"] } },
+        { signature: "sig-old", slot: 100, blockTime: 1_700_000_000, err: null },
+      ]),
+    });
+
+    const res = await run(client, services);
+
+    expect(res).toMatchObject({
+      ok: true,
+      inserted: 0,
+      partial: false,
+      checkpoint_saved: true,
+    });
+    expect(services.getTransaction).not.toHaveBeenCalled();
+    expect(firstUpdate(calls).patch).toMatchObject({
+      checkpoint_signature: "sig-spam-1",
+      sync_status: "ok",
+    });
+  });
 });

@@ -5,10 +5,14 @@ import type { ActivityRow } from "@/lib/activity.functions";
 
 export type LiveConnectionStatus = "connecting" | "live" | "reconnecting" | "polling" | "offline";
 
+const DEFAULT_POLL_INTERVAL_MS = 60_000;
+const SSE_RECOVERY_RETRY_MS = 180_000;
+
 export interface UseLiveActivityOptions {
   walletId: string;
   address: string;
   enabled?: boolean;
+  pollIntervalMs?: number;
   onNewActivity: (row: ActivityRow) => void;
   onGapRecovery: () => Promise<void>;
 }
@@ -17,6 +21,7 @@ export function useLiveActivity({
   walletId,
   address,
   enabled = true,
+  pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
   onNewActivity,
   onGapRecovery,
 }: UseLiveActivityOptions) {
@@ -161,7 +166,8 @@ export function useLiveActivity({
     };
   }, [enabled, walletId, onNewActivity, onGapRecovery, broadcastActivity]);
 
-  // Foreground polling fallback (60s interval while tab is visible to protect RPC credits)
+  // Foreground polling fallback (60s default interval while tab is visible to protect RPC credits)
+  // Plus periodic SSE re-upgrade attempt every 3 minutes in case serverless SSE hit maxDuration.
   useEffect(() => {
     if (status !== "polling" || !enabled) {
       if (pollingTimerRef.current) {
@@ -177,15 +183,23 @@ export function useLiveActivity({
       }
     }
 
-    pollingTimerRef.current = setInterval(pollIfVisible, 60_000);
+    pollingTimerRef.current = setInterval(pollIfVisible, pollIntervalMs);
+
+    const sseUpgradeTimer = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        reconnectAttemptsRef.current = 0;
+        connectSSE();
+      }
+    }, SSE_RECOVERY_RETRY_MS);
 
     return () => {
       if (pollingTimerRef.current) {
         clearInterval(pollingTimerRef.current);
         pollingTimerRef.current = null;
       }
+      clearInterval(sseUpgradeTimer);
     };
-  }, [status, enabled, onGapRecovery]);
+  }, [status, enabled, pollIntervalMs, onGapRecovery, connectSSE]);
 
   // Handle visibility changes: pause polling when hidden, reconnect SSE when visible
   useEffect(() => {

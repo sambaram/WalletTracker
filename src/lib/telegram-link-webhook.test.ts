@@ -176,7 +176,7 @@ describe("parseTelegramActionUpdate", () => {
       command: "/referral",
     });
 
-    for (const command of ["/help", "/status@CadelytBot"]) {
+    for (const command of ["/help", "/status@CadelytBot", "/wallets", "/wallets@CADELYTbot"]) {
       expect(
         parseTelegramActionUpdate({
           ...cmdPayload,

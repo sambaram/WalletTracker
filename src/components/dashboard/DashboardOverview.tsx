@@ -40,6 +40,7 @@ import { WalletPortfolioCard } from "./WalletPortfolioCard";
 
 interface DashboardOverviewProps {
   wallets: TrackedWalletItem[];
+  selectedWalletId?: string | null | undefined;
   walletLimit: number;
   isPro?: boolean | undefined;
   onNavigateTab: (tab: DashboardTab) => void;
@@ -51,6 +52,7 @@ const CLEAN_INVOLVEMENTS = new Set(["SIGNER_FEE_PAYER", "SIGNER_NON_PAYER", "WRI
 
 export function DashboardOverview({
   wallets,
+  selectedWalletId,
   walletLimit,
   isPro,
   onNavigateTab,
@@ -58,6 +60,10 @@ export function DashboardOverview({
 }: DashboardOverviewProps) {
   const effectiveLimit = isPro ? 25 : walletLimit;
   const activeCount = wallets.filter((w) => !w.is_paused).length;
+  const featuredWallet =
+    (selectedWalletId ? wallets.find((w) => w.id === selectedWalletId) : undefined) ??
+    wallets[0] ??
+    null;
 
   const [filters, setFilters] = useState<SignalFilterSettings>(() => readSignalFilters());
 
@@ -315,8 +321,8 @@ export function DashboardOverview({
       <ConfluenceRadarCard />
 
       {/* Live On-Chain Portfolio Holdings (Active Tracked Target) */}
-      {wallets.length > 0 && wallets[0] && (
-        <WalletPortfolioCard address={wallets[0].address} />
+      {featuredWallet && (
+        <WalletPortfolioCard address={featuredWallet.address} />
       )}
 
       {/* Algorithmic Behavior Profile & Net Token Flow Ledger */}

@@ -523,6 +523,7 @@ export async function runSync(
       : 5;
   const CONCURRENCY = Math.max(1, Math.min(5, params.concurrency ?? defaultConcurrency));
   const normalized: NormalizedActivity[] = [];
+  const processedSignatures: Array<{ signature: string }> = [];
   let unavailable = 0;
   let detailFailures = 0;
   let stoppedOnRateLimit = false;
@@ -579,7 +580,11 @@ export async function runSync(
     // Skip failed/reverted transactions entirely — they are spam from MEV bots,
     // airdrop attempts, or externally-observed reverts that the tracked wallet
     // did NOT sign. Storing them wastes DB space and pollutes every UI view.
-    if (res.info.err !== null && res.info.err !== undefined) continue;
+    // Still count the signature as processed so the checkpoint advances past spam.
+    if (res.info.err !== null && res.info.err !== undefined) {
+      processedSignatures.push({ signature: res.info.signature });
+      continue;
+    }
     if (res.detailFailed) {
       detailFailures += 1;
       unavailable += 1;
@@ -587,6 +592,7 @@ export async function runSync(
       unavailable += 1;
     }
     const row = normalizeActivity(res.info, res.tx, wallet.address);
+    processedSignatures.push({ signature: res.info.signature });
     // Only keep rows where the tracked wallet is an actual signer (or metadata is unavailable).
     // OBSERVED_ONLY / THIRD_PARTY = dust, airdrops, spam → drop entirely.
     if (!row) continue;
@@ -599,7 +605,7 @@ export async function runSync(
   // If we stopped early (rate limit) or hit the page ceiling before the stored
   // checkpoint, we must NOT move it, or unprocessed transactions would be
   // skipped forever on the next sync.
-  const checkpointToStore = nextCheckpoint(normalized, { stoppedEarly: stoppedOnRateLimit });
+  const checkpointToStore = nextCheckpoint(processedSignatures, { stoppedEarly: stoppedOnRateLimit });
   const partial = stoppedOnRateLimit || unavailable > 0 || detailFailures > 0 || backfillIncomplete;
 
   // State this run must persist: always the sync markers, plus the checkpoint
@@ -896,6 +902,22 @@ export async function runSync(
  * Thin wrapper: the flow lives in `runSync` so it can be tested without a
  * database or network. The services default to the real implementations.
  */
+const inFlightWalletSyncs = new Map<string, Promise<SyncResult>>();
+
+function coalesceWalletSync(
+  syncKey: string,
+  executor: () => Promise<SyncResult>,
+): Promise<SyncResult> {
+  const existing = inFlightWalletSyncs.get(syncKey);
+  if (existing) return existing;
+
+  const promise = executor().finally(() => {
+    inFlightWalletSyncs.delete(syncKey);
+  });
+  inFlightWalletSyncs.set(syncKey, promise);
+  return promise;
+}
+
 export const syncWalletActivity = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => syncSchema.parse(d))
@@ -911,32 +933,35 @@ export const syncWalletActivity = createServerFn({ method: "POST" })
     }
 
     const targetUserId = formatWalletUuid((context as any).walletAddress || context.userId);
-    let isPro = false;
-    try {
-      const { data: sub } = await (db as any)
-        .from("subscriptions")
-        .select("plan_id, status, current_period_end")
-        .eq("user_id", targetUserId)
-        .maybeSingle();
-      if (
-        sub &&
-        (sub.status === "active" || sub.status === "trialing") &&
-        sub.plan_id === "pro" &&
-        (!sub.current_period_end || new Date(sub.current_period_end).getTime() > Date.now())
-      ) {
-        isPro = true;
+    const syncKey = `${targetUserId}:${data.walletId}`;
+    return coalesceWalletSync(syncKey, async () => {
+      let isPro = false;
+      try {
+        const { data: sub } = await (db as any)
+          .from("subscriptions")
+          .select("plan_id, status, current_period_end")
+          .eq("user_id", targetUserId)
+          .maybeSingle();
+        if (
+          sub &&
+          (sub.status === "active" || sub.status === "trialing") &&
+          sub.plan_id === "pro" &&
+          (!sub.current_period_end || new Date(sub.current_period_end).getTime() > Date.now())
+        ) {
+          isPro = true;
+        }
+      } catch {
+        // fallback
       }
-    } catch {
-      // fallback
-    }
 
-    return runSync({
-      walletId: data.walletId,
-      address: data.address,
-      limit: data.limit,
-      userId: targetUserId,
-      isPro,
-      supabase: db,
+      return runSync({
+        walletId: data.walletId,
+        address: data.address,
+        limit: data.limit,
+        userId: targetUserId,
+        isPro,
+        supabase: db,
+      });
     });
   });
 
@@ -1164,13 +1189,16 @@ export async function executeListWalletActivity(
   // If still no rows and we have a valid Solana address, attempt auto-sync from Solana RPC
   if ((!rows || rows.length === 0) && address && isValidSolanaAddress(address)) {
     try {
-      const syncResult = await runSync({
-        walletId,
-        address,
-        limit,
-        userId: callerUserId || formatWalletUuid(address),
-        supabase: supabase as any,
-      });
+      const resolvedUserId = callerUserId || formatWalletUuid(address);
+      const syncResult = await coalesceWalletSync(`${resolvedUserId}:${walletId}`, () =>
+        runSync({
+          walletId,
+          address,
+          limit,
+          userId: resolvedUserId,
+          supabase: supabase as any,
+        }),
+      );
       if (syncResult && syncResult.ok) {
         const res = await supabase
           .from(ACTIVITY_TABLE)

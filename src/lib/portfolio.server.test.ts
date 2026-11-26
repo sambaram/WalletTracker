@@ -248,4 +248,18 @@ describe("portfolio.server (Algorithmic On-Chain Portfolio Engine)", () => {
     expect(snapshot.spamTokensCount).toBe(1);
     expect(snapshot.holdings[0]?.riskScore).toBe(85);
   });
+
+  it("throws when all RPC balance/account calls reject instead of returning fake zero balances", async () => {
+    const mockRpcConfig: solanaRpc.RpcConfig = {
+      url: "https://solana-mock-rpc.com",
+      host: "solana-mock-rpc.com",
+      timeoutMs: 5000,
+    };
+
+    vi.spyOn(solanaRpc, "callRpc").mockRejectedValue(new Error("RPC timeout"));
+
+    await expect(
+      fetchWalletPortfolioSnapshot(MOCK_WALLET, { rpcConfig: mockRpcConfig }),
+    ).rejects.toThrow("Solana RPC failed to respond");
+  });
 });

@@ -21,9 +21,11 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import {
   generateTelegramLinkToken,
+  getTelegramAlertPreferences,
   getTelegramLinkStatus,
   sendTelegramTestAlert,
   unlinkTelegram,
+  updateTelegramAlertPreferences,
 } from "@/lib/telegram-settings.functions";
 
 export const SIGNAL_FILTERS_STORAGE_KEY = "cadelyt_signal_filters_v1";
@@ -115,18 +117,15 @@ export function DashboardSettingsView({
   const [signalFilters, setSignalFilters] = useState<SignalFilterSettings>(() =>
     readSignalFilters(),
   );
-
-  const updateSignalFilter = (key: keyof SignalFilterSettings, value: boolean) => {
-    const next = { ...signalFilters, [key]: value };
-    setSignalFilters(next);
-    writeSignalFilters(next);
-    toast.success("Signal filters updated");
-  };
+  const [minSolThreshold, setMinSolThreshold] = useState<number>(0);
+  const [isSyncedWithTelegram, setIsSyncedWithTelegram] = useState(false);
 
   const getStatus = useServerFn(getTelegramLinkStatus);
   const generateLink = useServerFn(generateTelegramLinkToken);
   const sendTestAlert = useServerFn(sendTelegramTestAlert);
   const disconnectTelegram = useServerFn(unlinkTelegram);
+  const loadAlertPreferences = useServerFn(getTelegramAlertPreferences);
+  const saveAlertPreferences = useServerFn(updateTelegramAlertPreferences);
 
   const statusQuery = useQuery({
     queryKey: ["telegram-link-status", userId],
@@ -136,6 +135,71 @@ export function DashboardSettingsView({
   });
 
   const telegramStatus = statusQuery.data;
+
+  const alertPrefsQuery = useQuery({
+    queryKey: ["telegram-alert-preferences", userId, Boolean(telegramStatus?.isLinked)],
+    queryFn: async () => {
+      if (typeof loadAlertPreferences !== "function") return null;
+      return (await loadAlertPreferences()) ?? null;
+    },
+    enabled: Boolean(userId && telegramStatus?.isLinked && typeof loadAlertPreferences === "function"),
+    retry: false,
+  });
+
+  useEffect(() => {
+    const res = alertPrefsQuery.data;
+    if (!res?.ok || !res.durable) return;
+    const synced: SignalFilterSettings = {
+      hideObservedOnly: res.preferences.hideObservedOnly,
+      hideMicroDust: res.preferences.hideMicroDust,
+      alertOnScammerOfac: res.preferences.alertOnAmlThreat,
+    };
+    setSignalFilters(synced);
+    writeSignalFilters(synced);
+    setMinSolThreshold(res.preferences.minSolThreshold);
+    setIsSyncedWithTelegram(true);
+  }, [alertPrefsQuery.data]);
+
+  const persistTelegramPrefs = async (patch: {
+    hideObservedOnly?: boolean;
+    hideMicroDust?: boolean;
+    alertOnAmlThreat?: boolean;
+    minSolThreshold?: number;
+  }) => {
+    if (!telegramStatus?.isLinked || typeof saveAlertPreferences !== "function") return;
+    try {
+      const res = await saveAlertPreferences({ data: patch });
+      if (res?.ok && res.durable) {
+        setIsSyncedWithTelegram(true);
+      }
+    } catch {
+      // keep local changes functional even if remote preference update is unavailable
+    }
+  };
+
+  const updateSignalFilter = (key: keyof SignalFilterSettings, value: boolean) => {
+    const next = { ...signalFilters, [key]: value };
+    setSignalFilters(next);
+    writeSignalFilters(next);
+    toast.success("Signal filters updated");
+    const patch =
+      key === "alertOnScammerOfac"
+        ? { alertOnAmlThreat: value }
+        : key === "hideObservedOnly"
+          ? { hideObservedOnly: value }
+          : { hideMicroDust: value };
+    void persistTelegramPrefs(patch);
+  };
+
+  const updateMinSolThreshold = (value: number) => {
+    setMinSolThreshold(value);
+    toast.success(
+      value > 0
+        ? `Telegram alerts filtered to >= ${value} SOL`
+        : "Telegram SOL size filter set to all signed alerts",
+    );
+    void persistTelegramPrefs({ minSolThreshold: value });
+  };
   const statusTokenLink =
     telegramStatus?.activeToken && telegramStatus.botUsername
       ? `https://t.me/${encodeURIComponent(telegramStatus.botUsername)}?start=${telegramStatus.activeToken}`
@@ -476,7 +540,7 @@ export function DashboardSettingsView({
             variant="outline"
             className="rounded-full border-white/[0.12] bg-white/[0.04] px-2.5 text-[10px] text-zinc-300"
           >
-            Saved locally
+            {isSyncedWithTelegram ? "Synced with Telegram" : "Saved locally"}
           </Badge>
         </div>
 
@@ -540,9 +604,35 @@ export function DashboardSettingsView({
           })}
         </div>
 
+        {telegramStatus?.isLinked && (
+          <div className="mt-3 cadelyt-linear-row flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-white">Minimum Telegram Alert Size (SOL)</div>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                Suppress small signed transactions below this SOL threshold in Telegram push alerts.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[0, 0.05, 0.1, 0.5, 1, 5].map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => updateMinSolThreshold(val)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-mono transition-all cursor-pointer border ${
+                    minSolThreshold === val
+                      ? "bg-white text-black border-white font-semibold"
+                      : "bg-white/[0.04] text-zinc-300 border-white/10 hover:border-white/25 hover:text-white"
+                  }`}
+                >
+                  {val === 0 ? "All" : `${val} SOL`}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <p className="mt-4 text-[11px] leading-relaxed text-zinc-500">
-          Preferences are stored in this browser. The Overview aggregates apply the observed-only
-          and dust filters immediately and update as soon as a switch changes.
+          Preferences are stored in this browser{telegramStatus?.isLinked ? " and synced to your Telegram push filter" : ""}. Overview and Live Activity apply observed-only and dust filters immediately.
         </p>
       </div>
 

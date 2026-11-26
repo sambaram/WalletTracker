@@ -7,11 +7,13 @@ import {
   Eye,
   Gem,
   Pause,
+  Pencil,
   Play,
   Radar,
   Search,
   Trash2,
   Waves,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -72,6 +74,7 @@ interface TrackedWalletsListProps {
   selectedWalletId: string | null;
   onSelectWallet: (id: string | null) => void;
   onTogglePause: (id: string, currentPaused: boolean) => Promise<void>;
+  onRenameWallet?: ((id: string, label: string) => Promise<void>) | undefined;
   onRemoveWallet: (id: string) => Promise<void>;
   /** Optional quick action: open the Intelligence tab for this wallet. */
   onSecurityScan?: ((id: string) => void) | undefined;
@@ -85,12 +88,40 @@ export function TrackedWalletsList({
   selectedWalletId,
   onSelectWallet,
   onTogglePause,
+  onRenameWallet,
   onRemoveWallet,
   onSecurityScan,
   onNavigateTab,
 }: TrackedWalletsListProps) {
   const [search, setSearch] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftLabel, setDraftLabel] = useState("");
+  const [savingLabelId, setSavingLabelId] = useState<string | null>(null);
+
+  const beginRename = (w: TrackedWalletItem) => {
+    setEditingId(w.id);
+    setDraftLabel(w.label ?? "");
+  };
+
+  const commitRename = async (w: TrackedWalletItem) => {
+    if (!onRenameWallet) {
+      setEditingId(null);
+      return;
+    }
+    const trimmed = draftLabel.trim();
+    if (trimmed === (w.label ?? "")) {
+      setEditingId(null);
+      return;
+    }
+    setSavingLabelId(w.id);
+    try {
+      await onRenameWallet(w.id, trimmed);
+      setEditingId(null);
+    } finally {
+      setSavingLabelId(null);
+    }
+  };
 
   const filteredWallets = wallets.filter((w) =>
     [w.address, w.label ?? "", ...w.tags].join(" ").toLowerCase().includes(search.toLowerCase()),
@@ -193,9 +224,58 @@ export function TrackedWalletsList({
                     {/* Wallet Identity */}
                     <td className="block md:table-cell md:px-6 md:py-3.5 pb-2">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-white text-[13px] whitespace-nowrap">
-                          {w.label || "Unlabeled"}
-                        </span>
+                        {editingId === w.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={draftLabel}
+                              maxLength={60}
+                              onChange={(e) => setDraftLabel(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") void commitRename(w);
+                                if (e.key === "Escape") setEditingId(null);
+                              }}
+                              placeholder="Wallet label..."
+                              aria-label="Edit wallet label"
+                              autoFocus
+                              className="h-7 w-36 rounded-lg border border-white/25 bg-black/70 px-2 text-xs text-white focus:outline-none focus:border-white/50"
+                            />
+                            <button
+                              type="button"
+                              disabled={savingLabelId === w.id}
+                              onClick={() => void commitRename(w)}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+                              aria-label="Save label"
+                            >
+                              <Check className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingId(null)}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-400 hover:text-white cursor-pointer"
+                              aria-label="Cancel rename"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <span className="font-semibold text-white text-[13px] whitespace-nowrap">
+                              {w.label || "Unlabeled"}
+                            </span>
+                            {onRenameWallet && (
+                              <button
+                                type="button"
+                                onClick={() => beginRename(w)}
+                                className="text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer"
+                                title="Rename wallet"
+                                aria-label={`Rename ${w.label || shortAddress(w.address)}`}
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                            )}
+                          </>
+                        )}
                         {isSelected && (
                           <Badge className="rounded-full bg-white/10 text-white border border-white/20 text-[9px] font-sans uppercase py-0 px-2 h-4">
                             Active Stream

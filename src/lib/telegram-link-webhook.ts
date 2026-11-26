@@ -219,7 +219,12 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
         return { kind: "points_command", chatId };
       }
 
-      if (text.startsWith("/help") || text.startsWith("/status") || text.startsWith("/start")) {
+      if (
+        text.startsWith("/help") ||
+        text.startsWith("/status") ||
+        text.startsWith("/start") ||
+        text.startsWith("/wallets")
+      ) {
         return { kind: "command", chatId, command: text.split(" ")[0]?.split("@")[0] ?? "/help" };
       }
     }

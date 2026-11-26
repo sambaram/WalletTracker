@@ -31,6 +31,11 @@ import {
   mapTipPresentation,
 } from "@/components/dashboard/TransactionForensicsDrawer";
 import { classifyTrackingNoiseLevel } from "@/lib/scam-detector";
+import {
+  readSignalFilters,
+  SIGNAL_FILTERS_EVENT,
+  type SignalFilterSettings,
+} from "@/components/dashboard/DashboardSettingsView";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 
@@ -48,23 +53,50 @@ function resolveRowAml(row: ActivityRow) {
   return row.aml ?? row.intelligence?.aml ?? null;
 }
 
+function hasCriticalAmlThreat(row: ActivityRow) {
+  const aml = resolveRowAml(row);
+  if (!aml) return false;
+  if ((aml.sanctioned_counterparties?.length ?? 0) > 0) return true;
+  if ((aml.flagged_programs?.length ?? 0) > 0) return true;
+  return Boolean(
+    aml.signals?.some(
+      (s) =>
+        s.code === "OFAC_COUNTERPARTY" ||
+        s.code === "PRIVACY_MIXER_PROGRAM" ||
+        s.code === "CROSS_CHAIN_BRIDGE",
+    ),
+  );
+}
+
 function hasDustSignal(row: ActivityRow) {
   return Boolean(
     resolveRowAml(row)?.signals?.some((signal) => signal.code === "DUSTING_INBOUND_MICRO_SOL"),
   );
 }
 
-function isSignedByTrackedWallet(row: ActivityRow) {
+function isKnownNonSigner(row: ActivityRow) {
   return (
-    row.is_signer === true ||
-    row.involvement === "SIGNER_FEE_PAYER" ||
-    row.involvement === "SIGNER_NON_PAYER"
+    row.is_signer === false ||
+    row.involvement === "OBSERVED_ONLY" ||
+    row.involvement === "THIRD_PARTY" ||
+    row.involvement === "WRITABLE_TARGET"
   );
 }
 
-/** Noise rows: anything NOT signed by the tracked wallet, failed/reverted spam, or unsolicited dust. */
-function isNoiseRow(row: ActivityRow) {
-  return !isSignedByTrackedWallet(row) || row.status === "failed" || hasDustSignal(row);
+/** Noise rows: anything NOT signed by the tracked wallet, failed/reverted spam, or unsolicited dust (unless carrying a critical AML threat). */
+function isNoiseRow(
+  row: ActivityRow,
+  filters: SignalFilterSettings = {
+    hideObservedOnly: true,
+    hideMicroDust: true,
+    alertOnScammerOfac: true,
+  },
+) {
+  if (hasCriticalAmlThreat(row)) return false;
+  if (row.status === "failed") return true;
+  if (filters.hideObservedOnly && isKnownNonSigner(row)) return true;
+  if (filters.hideMicroDust && hasDustSignal(row)) return true;
+  return false;
 }
 
 /** A genuine execution failure by the tracked wallet, not an externally observed revert. */
@@ -202,7 +234,7 @@ export function WalletActivityPanel({
   walletId,
   address,
   isPro = false,
-  initialNoiseFilter = "clean",
+  initialNoiseFilter = "all",
 }: {
   walletId: string;
   address: string;
@@ -222,6 +254,17 @@ export function WalletActivityPanel({
   const [statusFilter, setStatusFilter] = useState<"all" | "success" | "failed">("all");
   const [pageSize, setPageSize] = useState<number>(10);
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [signalFilters, setSignalFilters] = useState<SignalFilterSettings>(() => readSignalFilters());
+
+  React.useEffect(() => {
+    const syncFilters = () => setSignalFilters(readSignalFilters());
+    window.addEventListener(SIGNAL_FILTERS_EVENT, syncFilters);
+    window.addEventListener("storage", syncFilters);
+    return () => {
+      window.removeEventListener(SIGNAL_FILTERS_EVENT, syncFilters);
+      window.removeEventListener("storage", syncFilters);
+    };
+  }, []);
 
   React.useEffect(() => {
     setCurrentPage(1);
@@ -242,10 +285,7 @@ export function WalletActivityPanel({
       qc.setQueryData(["activity", walletId, address], prependRow);
       qc.setQueryData(["activity", walletId], prependRow);
 
-      const isNoiseOrObserved =
-        isNoiseRow(newRow) ||
-        newRow.status === "failed" ||
-        (newRow.is_signer === false && newRow.is_fee_payer === false);
+      const isNoiseOrObserved = isNoiseRow(newRow, signalFilters);
       if (!isNoiseOrObserved) {
         setNewlyReceivedIds((prev) => new Set(prev).add(newRow.id));
         toast.info(
@@ -261,7 +301,7 @@ export function WalletActivityPanel({
         }, 6000);
       }
     },
-    [qc, walletId, address],
+    [qc, walletId, address, signalFilters],
   );
 
   const lastGapSyncAtRef = React.useRef<number>(0);
@@ -403,11 +443,11 @@ export function WalletActivityPanel({
   const filteredRows = rowsBeforeNoiseFilter.filter((row) => {
     switch (noiseFilter) {
       case "clean":
-        return !isNoiseRow(row);
+        return !isNoiseRow(row, signalFilters);
       case "swap":
-        return !isNoiseRow(row) && row.classification === "swap";
+        return !isNoiseRow(row, signalFilters) && row.classification === "swap";
       case "transfer":
-        return !isNoiseRow(row) && row.classification === "transfer";
+        return !isNoiseRow(row, signalFilters) && row.classification === "transfer";
       case "threats":
         return isThreatRow(row, address);
       default:
@@ -415,10 +455,11 @@ export function WalletActivityPanel({
     }
   });
 
-  const noiseRowCount = allRows.filter(isNoiseRow).length;
+  const noiseRowCount = allRows.filter((row) => isNoiseRow(row, signalFilters)).length;
   const hiddenNoiseCount =
     noiseFilter === "clean" || noiseFilter === "threats"
-      ? rowsBeforeNoiseFilter.filter(isNoiseRow).length - filteredRows.filter(isNoiseRow).length
+      ? rowsBeforeNoiseFilter.filter((row) => isNoiseRow(row, signalFilters)).length -
+        filteredRows.filter((row) => isNoiseRow(row, signalFilters)).length
       : 0;
 
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
@@ -646,8 +687,30 @@ export function WalletActivityPanel({
           </p>
         </div>
       ) : filteredRows.length === 0 ? (
-        <div className="p-10 text-center text-xs text-zinc-500 font-sans">
-          No transactions match your search filter criteria.
+        <div className="p-10 text-center space-y-3 font-sans">
+          {!searchQuery.trim() && statusFilter === "all" && noiseFilter !== "all" ? (
+            <>
+              <p className="text-xs text-zinc-400">
+                All {allRows.length} recorded transaction{allRows.length === 1 ? " was" : "s were"} filtered out in{" "}
+                <span className="text-white font-medium">
+                  {NOISE_FILTER_OPTIONS.find((o) => o.id === noiseFilter)?.label ?? noiseFilter}
+                </span>{" "}
+                mode (no signed clean signals matched).
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setNoiseFilter("all")}
+                className="h-8 rounded-full border-white/15 bg-white/[0.04] hover:bg-white/[0.1] px-4 text-xs text-zinc-200 cursor-pointer"
+              >
+                Show All Activity ({allRows.length})
+              </Button>
+            </>
+          ) : (
+            <p className="text-xs text-zinc-500">
+              No transactions match your search filter criteria.
+            </p>
+          )}
         </div>
       ) : (
         <>

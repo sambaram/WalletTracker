@@ -31,6 +31,12 @@ import {
   type PublicChannelDispatchServices,
 } from "./telegram-public.server";
 import type { TokenDelta } from "./solana-activity";
+import {
+  classifyTrackingNoiseLevel,
+  shouldDeliverTrackingActivity,
+  type TrackingAlertPreferences,
+} from "./scam-detector";
+import { executeLoadTelegramAlertPreferences } from "./telegram-settings.functions";
 
 export const MAX_ALERT_ATTEMPTS = 3;
 export const DEFAULT_LEASE_SECONDS = 120;
@@ -103,6 +109,7 @@ export interface TelegramOutboxDb {
   getActivityDetailsForAlerts?: (
     activityIds: string[],
   ) => Promise<{ activities: AlertActivityItem[]; error: unknown }>;
+  getUserAlertPreferences?: (userId: string) => Promise<TrackingAlertPreferences | null>;
 }
 
 export type AlertActivityItem = FormattableActivity & {
@@ -180,6 +187,11 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
       } catch (err) {
         return { chatId: null, error: err };
       }
+    },
+
+    async getUserAlertPreferences(userId: string) {
+      const res = await executeLoadTelegramAlertPreferences(userId, supabase);
+      return res.durable ? res.preferences : null;
     },
 
     async enqueuePendingAlerts(records: AlertDeliveryRecord[]) {
@@ -476,10 +488,37 @@ export async function processOutboxAlerts(
     walletLabel,
     newActivities: requestedActivities = [],
   } = params;
-  const newActivities = requestedActivities.filter(
-    (activity) => !shouldSkipTelegramAlert(activity).skip,
-  );
   const { db } = services;
+
+  let userAlertPrefs: TrackingAlertPreferences | null = null;
+  if (typeof db.getUserAlertPreferences === "function") {
+    try {
+      userAlertPrefs = await db.getUserAlertPreferences(userId);
+    } catch {
+      userAlertPrefs = null;
+    }
+  }
+
+  const shouldDeliverItem = (activity: AlertActivityItem): boolean => {
+    if (shouldSkipTelegramAlert(activity).skip) return false;
+    if (!userAlertPrefs) return true;
+    const scamLike = {
+      id: activity.id,
+      signature: activity.signature,
+      status: activity.status,
+      classification: activity.classification,
+      involvement: activity.involvement ?? null,
+      is_signer: activity.is_signer ?? null,
+      is_fee_payer: activity.is_fee_payer ?? null,
+      sol_delta_lamports: activity.sol_delta_lamports ?? null,
+      token_deltas: activity.token_deltas ?? null,
+      aml: (activity.intelligence?.aml as never) ?? null,
+    };
+    const level = classifyTrackingNoiseLevel(scamLike, { trackedAddress: walletAddress });
+    return shouldDeliverTrackingActivity(scamLike, level, userAlertPrefs);
+  };
+
+  const newActivities = requestedActivities.filter(shouldDeliverItem);
 
   let publicAlertsSent = 0;
   if (newActivities.length > 0) {
@@ -655,7 +694,7 @@ export async function processOutboxAlerts(
       return;
     }
 
-    if (shouldSkipTelegramAlert(act).skip) {
+    if (!shouldDeliverItem(act)) {
       // Noise is terminal, not retryable. Mark it delivered so old/reconciled
       // records cannot keep re-entering the push queue.
       await db.markAlertDelivered(item.activity_id, claimVersion);
@@ -680,6 +719,7 @@ export async function processOutboxAlerts(
       token_mint: act.token_mint ?? null,
       token_symbol: act.token_symbol ?? null,
       swap_direction: act.swap_direction ?? null,
+      sol_delta_lamports: act.sol_delta_lamports ?? null,
       intelligence: act.intelligence ?? null,
     });
 

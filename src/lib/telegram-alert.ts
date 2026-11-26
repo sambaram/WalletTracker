@@ -33,6 +33,7 @@ export type FormattableActivity = {
   token_mint?: string | null;
   token_symbol?: string | null;
   swap_direction?: "buy" | "sell" | null;
+  sol_delta_lamports?: string | number | bigint | null;
   intelligence?: {
     aml?: FormattableAmlRisk | null;
   } | null;
@@ -84,6 +85,22 @@ function formatLamportsToSol(lamports: number | null | undefined): string | null
   const sol = lamports / LAMPORTS_PER_SOL;
   const formatted = sol.toFixed(9).replace(/\.?0+$/, "");
   return `${formatted} SOL`;
+}
+
+function formatSignedLamports(value: string | number | bigint | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  let bi: bigint;
+  try {
+    bi = typeof value === "bigint" ? value : BigInt(String(value).trim());
+  } catch {
+    return null;
+  }
+  if (bi === 0n) return "0 SOL";
+  const sign = bi > 0n ? "+" : "-";
+  const abs = bi < 0n ? -bi : bi;
+  const whole = abs / 1_000_000_000n;
+  const frac = (abs % 1_000_000_000n).toString().padStart(9, "0").replace(/0+$/, "");
+  return frac ? `${sign}${whole.toString()}.${frac} SOL` : `${sign}${whole.toString()} SOL`;
 }
 
 /**
@@ -286,6 +303,10 @@ export function formatTelegramAlert(
 
   if (activity.swap_direction) {
     lines.push(`Action: ${activity.swap_direction === "buy" ? "🟢 BUY" : "🔴 SELL"}`);
+  }
+  const formattedSolDelta = formatSignedLamports(activity.sol_delta_lamports);
+  if (formattedSolDelta && formattedSolDelta !== "0 SOL") {
+    lines.push(`SOL Delta: ${formattedSolDelta}`);
   }
   if (activity.token_mint) {
     const mintStr = sanitizeField(activity.token_mint);

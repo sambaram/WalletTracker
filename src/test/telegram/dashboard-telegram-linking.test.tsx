@@ -14,6 +14,8 @@ vi.mock("@/lib/telegram-settings.functions", () => ({
   generateTelegramLinkToken: vi.fn(),
   sendTelegramTestAlert: vi.fn(),
   unlinkTelegram: vi.fn(),
+  getTelegramAlertPreferences: vi.fn(),
+  updateTelegramAlertPreferences: vi.fn(),
 }));
 
 const unlinkedStatus = {

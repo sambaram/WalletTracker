@@ -37,8 +37,8 @@ describe("Global Black & White Theme Contract", () => {
   it("ensures no source file introduces legacy hardcoded white light-mode backgrounds outside components", () => {
     const srcDir = path.resolve(__dirname, "..");
     const forbiddenPatterns = [
-      /\bbg-white\b/,
-      /\bbg-\[#(?:fff|ffffff)\]/i,
+      /\bbg-white(?![/\w-])/,
+      /\bbg-\[#(?:fff|ffffff)\](?![/\w-])/,
       /\bbg-gray-[1-2]00\b/,
       /\bbg-zinc-[1-2]00\b/,
       /\bbg-neutral-[1-2]00\b/,

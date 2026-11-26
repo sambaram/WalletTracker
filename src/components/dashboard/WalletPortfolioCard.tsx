@@ -97,9 +97,19 @@ export function WalletPortfolioCard({
             <Wallet className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-sm font-semibold tracking-tight text-white">Live On-Chain Holdings</h3>
               <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" title="Live RPC state" />
+              <a
+                href={`https://solscan.io/account/${address}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-zinc-300 hover:border-white/25 hover:text-white transition-colors"
+                title="View wallet on Solscan"
+              >
+                {shortMint(address)}
+                <ExternalLink className="h-2.5 w-2.5" />
+              </a>
             </div>
             <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
               Verified Solana RPC · SPL &amp; Token-2022 Accounts · DexScreener Pricing
@@ -128,9 +138,16 @@ export function WalletPortfolioCard({
           <Skeleton className="h-5 w-64 bg-zinc-900/80" />
         </div>
       ) : query.isError ? (
-        <div className="py-8 text-center text-xs text-zinc-400">
-          <p className="text-red-400 font-medium mb-1">Failed to query on-chain balances</p>
+        <div className="py-8 text-center text-xs text-zinc-400 space-y-2.5">
+          <p className="text-red-400 font-medium">Failed to query on-chain balances</p>
           <p className="text-[11px] text-zinc-500 max-w-sm mx-auto">{query.error?.message}</p>
+          <button
+            type="button"
+            onClick={() => query.refetch()}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.05] hover:bg-white/[0.1] px-3.5 py-1 text-[11px] text-white transition-colors cursor-pointer"
+          >
+            <RefreshCw className="w-3 h-3" /> Retry
+          </button>
         </div>
       ) : snapshot ? (
         <div className="py-5">

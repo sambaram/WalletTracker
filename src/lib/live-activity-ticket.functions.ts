@@ -45,6 +45,7 @@ export const issueLiveActivityTicket = createServerFn({ method: "POST" })
         .from("tracked_wallets")
         .select("id, is_paused")
         .eq("id", data.walletId)
+        .eq("user_id", context.userId)
         .maybeSingle();
       wallet = w;
     }
@@ -54,6 +55,8 @@ export const issueLiveActivityTicket = createServerFn({ method: "POST" })
         .from("tracked_wallets")
         .select("id, is_paused")
         .eq("address", data.walletId)
+        .eq("user_id", context.userId)
+        .limit(1)
         .maybeSingle();
       wallet = w;
     }

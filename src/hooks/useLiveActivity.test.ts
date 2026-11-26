@@ -240,7 +240,7 @@ describe("useLiveActivity Hook (useLiveActivity.ts)", () => {
       delete (document as unknown as { visibilityState?: unknown }).visibilityState;
     });
 
-    it("switches to foreground polling after the SSE retry budget and polls every 12s", async () => {
+    it("switches to foreground polling after the SSE retry budget and polls every 60s", async () => {
       const onGapRecovery = vi.fn().mockResolvedValue(undefined);
       const { result } = renderLive(onGapRecovery);
 
@@ -266,14 +266,14 @@ describe("useLiveActivity Hook (useLiveActivity.ts)", () => {
 
       expect(result.current.status).toBe("polling");
 
-      // While visible, the UI is served by a 12s HTTP poll, not a frozen socket.
+      // While visible, the UI is served by a 60s HTTP poll to protect RPC credits.
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(12_000);
+        await vi.advanceTimersByTimeAsync(60_000);
       });
       expect(onGapRecovery).toHaveBeenCalledTimes(1);
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(12_000);
+        await vi.advanceTimersByTimeAsync(60_000);
       });
       expect(onGapRecovery).toHaveBeenCalledTimes(2);
 
@@ -302,7 +302,7 @@ describe("useLiveActivity Hook (useLiveActivity.ts)", () => {
       expect(MockEventSource.instances).toHaveLength(0);
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(12_000);
+        await vi.advanceTimersByTimeAsync(60_000);
       });
       expect(onGapRecovery).toHaveBeenCalledTimes(1);
     }, 20_000);
@@ -317,13 +317,13 @@ describe("useLiveActivity Hook (useLiveActivity.ts)", () => {
       expect(result.current.status).toBe("polling");
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(36_000);
+        await vi.advanceTimersByTimeAsync(120_000);
       });
       expect(onGapRecovery).not.toHaveBeenCalled();
 
       setVisibility("visible");
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(12_000);
+        await vi.advanceTimersByTimeAsync(60_000);
       });
       expect(onGapRecovery).toHaveBeenCalledTimes(1);
     }, 20_000);

@@ -443,4 +443,17 @@ describe("formatTelegramAlert AML warnings", () => {
     expect(out).toContain("Sanctioned Counterparty: OFAC match");
     expect(out).toContain("Flagged Program: Privacy Pool / privacy_mixer");
   });
+
+  it("includes formatted SOL Delta when sol_delta_lamports is provided", () => {
+    const out = formatTelegramAlert({
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+      swap_direction: "buy",
+      sol_delta_lamports: "-1500000000",
+    });
+
+    expect(out).toContain("Action: 🟢 BUY");
+    expect(out).toContain("SOL Delta: -1.5 SOL");
+  });
 });

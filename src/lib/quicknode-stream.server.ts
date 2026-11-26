@@ -655,11 +655,16 @@ export class PureSwapDebouncer {
 
 const defaultSwapDebouncer = new PureSwapDebouncer(SWAP_DEBOUNCE_MS);
 
+function escapeTelegramHtml(raw: string): string {
+  return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 export function formatPureSwapTelegramAlert(grouped: GroupedSwapAlert): string {
   const isBuy = grouped.side === "BUY";
   const badge = isBuy ? `🟢 <b>BUY SWAP · ${grouped.dexName}</b>` : `🔴 <b>SELL SWAP · ${grouped.dexName}</b>`;
-  const walletTitle = grouped.walletLabel?.trim()
-    ? `${grouped.walletLabel.trim()} (<code>${shortAddress(grouped.walletAddress, 4)}</code>)`
+  const cleanLabel = grouped.walletLabel?.trim();
+  const walletTitle = cleanLabel
+    ? `${escapeTelegramHtml(cleanLabel)} (<code>${shortAddress(grouped.walletAddress, 4)}</code>)`
     : `<code>${shortAddress(grouped.walletAddress, 4)}</code>`;
   const quoteDecimals = grouped.quoteAsset === "USDC" ? 2 : 4;
   const quoteSign = grouped.totalQuoteDelta >= 0 ? "+" : "";
@@ -677,7 +682,7 @@ export function formatPureSwapTelegramAlert(grouped: GroupedSwapAlert): string {
     `<b>${grouped.quoteAsset} Delta:</b> <code>${quoteSign}${grouped.totalQuoteDelta.toFixed(quoteDecimals)} ${grouped.quoteAsset}</code>`,
     `<b>Token Delta:</b> <code>${tokenSign}${grouped.totalTokenDelta >= 0 ? formattedTokenAmount : `-${formattedTokenAmount}`}</code>`,
     "",
-    `<a href="https://solscan.io/tx/${grouped.latestSignature}">Solscan Tx</a> · <a href="https://dexscreener.com/solana/${grouped.tokenMint}">DexScreener</a>`,
+    `<a href="https://cadelyt.com/wallet-intelligence?wallet=${encodeURIComponent(grouped.walletAddress)}">Inspect Forensics</a> · <a href="https://solscan.io/tx/${grouped.latestSignature}">Solscan Tx</a> · <a href="https://dexscreener.com/solana/${grouped.tokenMint}">DexScreener</a>`,
   ].join("\n");
 }
 
@@ -688,6 +693,18 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
   const outboxDb = createSupabaseOutboxDb(supabaseAdmin);
   const { chatId, error } = await outboxDb.getUserLinkedChat(grouped.userId);
   if (error || !chatId) return;
+
+  if (typeof outboxDb.getUserAlertPreferences === "function") {
+    const prefs = await outboxDb.getUserAlertPreferences(grouped.userId).catch(() => null);
+    if (
+      prefs &&
+      grouped.quoteAsset === "SOL" &&
+      prefs.minSolThreshold > 0 &&
+      Math.abs(grouped.totalQuoteDelta) < prefs.minSolThreshold
+    ) {
+      return;
+    }
+  }
 
   const message = formatPureSwapTelegramAlert(grouped);
   await sendTelegramMessage(

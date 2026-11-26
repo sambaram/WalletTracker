@@ -194,6 +194,15 @@ export async function fetchWalletPortfolioSnapshot(
     ),
   ]);
 
+  // Fail honestly if every upstream RPC account query failed rather than rendering $0 balances
+  if (
+    solBalanceResult.status === "rejected" &&
+    splResult.status === "rejected" &&
+    token2022Result.status === "rejected"
+  ) {
+    throw new Error("Solana RPC failed to respond for wallet balances. Please try again.");
+  }
+
   // Extract SOL balance
   let solLamports = 0;
   if (solBalanceResult.status === "fulfilled") {

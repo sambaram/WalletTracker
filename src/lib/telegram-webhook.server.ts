@@ -106,6 +106,7 @@ export function formatTelegramHelpMessage(): string {
     "",
     "<b>Available commands:</b>",
     "/start - Open the bot guide",
+    "/wallets - List monitored wallets and sync state",
     "/link &lt;wallet_address&gt; - Activate alerts for your Telegram chat",
     "/status - Check tracking, noise-filter, and security status",
     "/points - View tracking activity and Season 1 points",
@@ -116,20 +117,38 @@ export function formatTelegramHelpMessage(): string {
   ].join("\n");
 }
 
-export function formatTelegramStatusMessage(input: { linked: boolean }): string {
-  return [
+export function formatTelegramStatusMessage(input: {
+  linked: boolean;
+  activeWallets?: number | undefined;
+  pausedWallets?: number | undefined;
+}): string {
+  const lines = [
     "<b>CADELYT Wallet Intelligence &amp; Security</b>",
     "",
     "<b>System status:</b> Operational",
     `<b>Telegram tracking:</b> ${input.linked ? "Linked and receiving alerts" : "Not linked"}`,
+  ];
+  if (input.linked && typeof input.activeWallets === "number") {
+    const paused = input.pausedWallets ?? 0;
+    lines.push(`<b>Monitored wallets:</b> ${input.activeWallets} active · ${paused} paused`);
+  }
+  lines.push(
     "<b>Zero-Noise filter:</b> Enabled",
     "<b>AML / Scam screening:</b> Enabled",
     "<b>Forensics controls:</b> Read-only",
     "",
     input.linked
-      ? "Your alerts are active. Use /help to review commands."
-      : "Use /link &lt;wallet_address&gt; to activate tracking alerts.",
-  ].join("\n");
+      ? "Your alerts are active. Use /wallets to list targets or /help to review commands."
+      : "Connect in Settings at https://cadelyt.com/dashboard or use /link &lt;wallet_address&gt;.",
+  );
+  return lines.join("\n");
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
 export async function resolveTelegramLinkedStatus(
@@ -189,6 +208,7 @@ export async function handleTelegramWebhookRequest(
 
   const parsed = parseTelegramActionUpdate(body);
   const botToken = process.env["TELEGRAM_BOT_TOKEN"]?.trim() || null;
+  const botUsername = process.env["TELEGRAM_BOT_USERNAME"]?.trim() || "CADELYTbot";
 
   // Only tracking/security commands remain active below.
   // 2. Handle Referral Onboarding via /start ref_<code_or_wallet>
@@ -203,7 +223,7 @@ export async function handleTelegramWebhookRequest(
         "Invite traders and receive 35% of all 1% platform fees they generate in pure SOL.",
         "",
         `🔗 <b>Your Referral Link:</b>`,
-        `<code>https://t.me/cadelyt_bot?start=ref_${parsed.chatId}</code>`,
+        `<code>https://t.me/${botUsername}?start=ref_${parsed.chatId}</code>`,
         "",
         "Type /help for command list or link your dashboard at https://cadelyt.com",
       ].join("\n");
@@ -309,10 +329,85 @@ export async function handleTelegramWebhookRequest(
           "",
           "🌐 <b>Web App:</b> https://cadelyt.com",
         ].join("\n");
+      } else if (parsed.command === "/wallets") {
+        try {
+          const { data: linkRow } = await supabaseAdmin
+            .from("telegram_links")
+            .select("user_id")
+            .eq("chat_id", parsed.chatId)
+            .maybeSingle();
+          if (!linkRow?.user_id) {
+            text = [
+              "<b>Monitored Wallets</b>",
+              "",
+              "Your Telegram chat is not linked yet.",
+              "Open https://cadelyt.com/dashboard → Settings to link your account, or use /link &lt;wallet_address&gt;.",
+            ].join("\n");
+          } else {
+            const { data: walletRows } = await supabaseAdmin
+              .from("tracked_wallets")
+              .select("address, label, is_paused")
+              .eq("user_id", linkRow.user_id)
+              .order("created_at", { ascending: false })
+              .limit(25);
+            const list = (walletRows ?? []) as Array<{
+              address: string;
+              label: string | null;
+              is_paused: boolean;
+            }>;
+            if (list.length === 0) {
+              text = [
+                "<b>Monitored Wallets</b>",
+                "",
+                "No wallets in your watchlist yet.",
+                "Add a Solana address at https://cadelyt.com/dashboard.",
+              ].join("\n");
+            } else {
+              const formatted = list.map((w, idx) => {
+                const name = w.label ? escapeHtml(w.label) : "Target Wallet";
+                const shortAddr = `${w.address.slice(0, 4)}…${w.address.slice(-4)}`;
+                const badge = w.is_paused ? "⏸ Paused" : "🟢 Active";
+                return `${idx + 1}. <b>${name}</b> (<code>${shortAddr}</code>) — ${badge}`;
+              });
+              text = [
+                `<b>Monitored Wallets (${list.length})</b>`,
+                "",
+                ...formatted,
+                "",
+                "Manage targets: https://cadelyt.com/dashboard",
+              ].join("\n");
+            }
+          }
+        } catch {
+          text = "Unable to load wallets right now. Please check https://cadelyt.com/dashboard.";
+        }
       } else if (parsed.command === "/status") {
         const statusDb = supabaseAdmin as unknown as TelegramCallbackDb;
         const linked = await resolveTelegramLinkedStatus(parsed.chatId, statusDb);
-        text = formatTelegramStatusMessage({ linked });
+        let activeWallets: number | undefined;
+        let pausedWallets: number | undefined;
+        if (linked) {
+          try {
+            const { data: linkRow } = await supabaseAdmin
+              .from("telegram_links")
+              .select("user_id")
+              .eq("chat_id", parsed.chatId)
+              .maybeSingle();
+            if (linkRow?.user_id) {
+              const { data: walletRows } = await supabaseAdmin
+                .from("tracked_wallets")
+                .select("is_paused")
+                .eq("user_id", linkRow.user_id);
+              if (Array.isArray(walletRows)) {
+                activeWallets = walletRows.filter((w: { is_paused?: boolean }) => !w.is_paused).length;
+                pausedWallets = walletRows.filter((w: { is_paused?: boolean }) => Boolean(w.is_paused)).length;
+              }
+            }
+          } catch {
+            // graceful fallback to status without counts
+          }
+        }
+        text = formatTelegramStatusMessage({ linked, activeWallets, pausedWallets });
       } else {
         text = formatTelegramHelpMessage();
       }
@@ -358,6 +453,16 @@ export async function handleTelegramWebhookRequest(
       );
     }
 
+    if (botToken) {
+      const errorText =
+        result.code === "chat_already_claimed"
+          ? "⚠️ This Telegram account is already linked to another CADELYT account. Disconnect it from your old account first."
+          : "⚠️ This connection link has expired or was already used. Open Settings at https://cadelyt.com/dashboard to generate a fresh link.";
+      await sendTelegramMessage(errorText, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch).catch(
+        () => {},
+      );
+    }
+
     // Definitive business outcomes (e.g. invalid chat ID, expired or already-consumed token):
     // Return HTTP 200 so Telegram acknowledges and does NOT retry unrecoverable updates.
     return new Response(
@@ -371,6 +476,21 @@ export async function handleTelegramWebhookRequest(
         headers: { "content-type": "application/json" },
       },
     );
+  }
+
+  if (botToken) {
+    const confirmText = [
+      "✅ <b>CADELYT Telegram Alerts Connected!</b>",
+      "",
+      "🛡 <b>Zero-Spam &amp; AML Shield:</b> Active (signed transactions &amp; high-signal swaps only).",
+      "⚡ <b>Live Notifications:</b> You will receive instant alerts here whenever your monitored wallets execute moves.",
+      "",
+      "Commands: /wallets · /status · /help",
+      "Dashboard: https://cadelyt.com/dashboard",
+    ].join("\n");
+    await sendTelegramMessage(confirmText, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch, {
+      parse_mode: "HTML",
+    }).catch(() => {});
   }
 
   return new Response(

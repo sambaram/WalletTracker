@@ -154,6 +154,7 @@ async function authenticateRequestAndWallet(
       .from("tracked_wallets")
       .select("id, address, checkpoint_signature, is_paused, user_id, label")
       .eq("id", walletId)
+      .eq("user_id", binding.userId)
       .maybeSingle();
 
     if (!wallet) {
@@ -161,6 +162,8 @@ async function authenticateRequestAndWallet(
         .from("tracked_wallets")
         .select("id, address, checkpoint_signature, is_paused, user_id, label")
         .eq("address", walletId)
+        .eq("user_id", binding.userId)
+        .limit(1)
         .maybeSingle();
       wallet = wByAddr;
     }

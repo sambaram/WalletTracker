@@ -244,9 +244,36 @@ function Dashboard() {
         const updated = [newItem, ...existing.filter((w) => w.address !== data.address)];
         localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(updated));
       }
+      setSelectedWalletId(res.id);
       await qc.invalidateQueries({ queryKey: ["wallets"] });
     }
     return res;
+  }
+
+  async function handleRenameWallet(id: string, label: string) {
+    try {
+      const res = await update({ data: { id, label: label || null } });
+      if (res && !res.ok) {
+        toast.error(res.error || "Could not rename wallet");
+        return;
+      }
+      if (typeof window !== "undefined") {
+        const local = localStorage.getItem("cadelyt_local_tracked_wallets");
+        if (local) {
+          try {
+            const list: TrackedWalletItem[] = JSON.parse(local);
+            const updated = list.map((w) => (w.id === id ? { ...w, label: label || null } : w));
+            localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(updated));
+          } catch {
+            // ignore
+          }
+        }
+      }
+      toast.success("Wallet label updated");
+      await qc.invalidateQueries({ queryKey: ["wallets"] });
+    } catch {
+      toast.error("Could not rename wallet");
+    }
   }
 
   async function handleTogglePause(id: string, currentPaused: boolean) {
@@ -366,6 +393,7 @@ function Dashboard() {
           {activeTab === "overview" && (
             <DashboardOverview
               wallets={wallets}
+              selectedWalletId={selectedWallet?.id}
               walletLimit={walletLimit}
               isPro={isPro}
               onNavigateTab={setActiveTab}
@@ -393,7 +421,13 @@ function Dashboard() {
                 selectedWalletId={selectedWalletId}
                 onSelectWallet={setSelectedWalletId}
                 onTogglePause={handleTogglePause}
+                onRenameWallet={handleRenameWallet}
                 onRemoveWallet={handleRemoveWallet}
+                onSecurityScan={(id) => {
+                  setSelectedWalletId(id);
+                  setActiveTab("intelligence");
+                }}
+                onNavigateTab={setActiveTab}
               />
 
               {/* Live Activity Stream for selected wallet */}
@@ -414,6 +448,7 @@ function Dashboard() {
                     walletId={selectedWallet.id}
                     address={selectedWallet.address}
                     isPro={isPro}
+                    initialNoiseFilter="clean"
                   />
                 </div>
               )}
@@ -468,6 +503,7 @@ function Dashboard() {
                     walletId={selectedWallet.id}
                     address={selectedWallet.address}
                     isPro={isPro}
+                    initialNoiseFilter="clean"
                   />
                 </div>
               ) : null}

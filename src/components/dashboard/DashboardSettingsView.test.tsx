@@ -18,6 +18,8 @@ vi.mock("@/lib/telegram-settings.functions", () => ({
   generateTelegramLinkToken: vi.fn(),
   unlinkTelegram: vi.fn(),
   sendTelegramTestAlert: vi.fn(),
+  getTelegramAlertPreferences: vi.fn(),
+  updateTelegramAlertPreferences: vi.fn(),
 }));
 
 function renderWithClient(ui: React.ReactElement) {
