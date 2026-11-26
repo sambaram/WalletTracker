@@ -1117,6 +1117,16 @@ export function classifyActivity(input: {
   }
 
   // Success
+  if (input.tokenDeltas.length >= 2) {
+    const hasPos = input.tokenDeltas.some((d) => {
+      try { return BigInt(d.amountDelta || "0") > 0n; } catch { return (d.uiAmountDelta ?? 0) > 0; }
+    });
+    const hasNeg = input.tokenDeltas.some((d) => {
+      try { return BigInt(d.amountDelta || "0") < 0n; } catch { return (d.uiAmountDelta ?? 0) < 0; }
+    });
+    if (hasPos && hasNeg) return "swap";
+  }
+
   if (input.tokenDeltas.length > 0) return "unknown";
   return "transfer";
 }

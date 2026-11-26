@@ -360,10 +360,8 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                   "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30",
                 actionDetail.action === "SELL" &&
                   "bg-rose-500/15 text-rose-400 border border-rose-500/30",
-                (actionDetail.action === "TRANSFER" || actionDetail.action === "SEND" || actionDetail.action === "EXEC") &&
+                actionDetail.action === "TRANSFER" &&
                   "bg-slate-800 text-slate-300 border border-slate-700",
-                (actionDetail.action === "RECEIVE" || actionDetail.action === "SWAP") &&
-                  "bg-cyan-500/15 text-cyan-400 border border-cyan-500/30",
               )}
             >
               {actionDetail.action}

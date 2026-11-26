@@ -234,9 +234,21 @@ export function formatRelativeTime(iso: string | null | undefined): string {
   return d.toLocaleDateString();
 }
 
+const QUOTE_MINTS = new Set([
+  "So11111111111111111111111111111111111111112", // Wrapped SOL
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
+]);
+
+function isQuoteAsset(mint?: string | null, symbol?: string | null): boolean {
+  if (mint && QUOTE_MINTS.has(mint)) return true;
+  if (symbol && (symbol === "SOL" || symbol === "WSOL" || symbol === "USDC" || symbol === "USDT")) return true;
+  return false;
+}
+
 export interface ActivityActionDetail {
-  action: "BUY" | "SELL" | "SEND" | "RECEIVE" | "SWAP" | "TRANSFER" | "EXEC";
-  actionColor: "emerald" | "rose" | "zinc" | "cyan";
+  action: "BUY" | "SELL" | "TRANSFER";
+  actionColor: "emerald" | "rose" | "zinc";
   tokenSymbol: string;
   tokenName?: string | null | undefined;
   tokenLogo?: string | null | undefined;
@@ -381,8 +393,64 @@ export function resolveActivityAction(
       };
     }
 
-    // Token to Token swap
+    // Token to Token swap (handles WSOL / USDC / USDT quote pairs as clear BUY / SELL)
     if (positiveDelta && negativeDelta) {
+      const isNegativeQuote = isQuoteAsset(negativeDelta.mint, negativeDelta.symbol);
+      const isPositiveQuote = isQuoteAsset(positiveDelta.mint, positiveDelta.symbol);
+
+      if (isNegativeQuote && !isPositiveQuote) {
+        // Spent quote asset (SOL/WSOL/USDC/USDT) to buy target token => BUY!
+        const valUsd =
+          positiveDelta.priceUsd && positiveDelta.absUi > 0
+            ? positiveDelta.absUi * positiveDelta.priceUsd
+            : negativeDelta.priceUsd && negativeDelta.absUi > 0
+              ? negativeDelta.absUi * negativeDelta.priceUsd
+              : (negativeDelta.symbol === "SOL" || negativeDelta.symbol === "WSOL") && solPriceUsd
+                ? negativeDelta.absUi * solPriceUsd
+                : null;
+
+        return {
+          action: "BUY",
+          actionColor: "emerald",
+          tokenSymbol: positiveDelta.symbol,
+          tokenName: positiveDelta.name,
+          tokenLogo: positiveDelta.logoUrl,
+          tokenMint: positiveDelta.mint,
+          tokenAmountFormatted: positiveDelta.formattedAmount,
+          summary: `BUY ${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
+          flow: `${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
+          valueUsd: valUsd,
+          valueSol: (negativeDelta.symbol === "SOL" || negativeDelta.symbol === "WSOL") ? `${negativeDelta.formattedAmount} SOL` : solFormatted,
+        };
+      }
+
+      if (isPositiveQuote && !isNegativeQuote) {
+        // Sold target token to receive quote asset (SOL/WSOL/USDC/USDT) => SELL!
+        const valUsd =
+          negativeDelta.priceUsd && negativeDelta.absUi > 0
+            ? negativeDelta.absUi * negativeDelta.priceUsd
+            : positiveDelta.priceUsd && positiveDelta.absUi > 0
+              ? positiveDelta.absUi * positiveDelta.priceUsd
+              : (positiveDelta.symbol === "SOL" || positiveDelta.symbol === "WSOL") && solPriceUsd
+                ? positiveDelta.absUi * solPriceUsd
+                : null;
+
+        return {
+          action: "SELL",
+          actionColor: "rose",
+          tokenSymbol: negativeDelta.symbol,
+          tokenName: negativeDelta.name,
+          tokenLogo: negativeDelta.logoUrl,
+          tokenMint: negativeDelta.mint,
+          tokenAmountFormatted: negativeDelta.formattedAmount,
+          summary: `SELL ${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
+          flow: `${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
+          valueUsd: valUsd,
+          valueSol: (positiveDelta.symbol === "SOL" || positiveDelta.symbol === "WSOL") ? `${positiveDelta.formattedAmount} SOL` : solFormatted,
+        };
+      }
+
+      // Token to Token swap between two non-quote tokens: trader bought positiveDelta
       const valUsd = positiveDelta.priceUsd
         ? positiveDelta.absUi * positiveDelta.priceUsd
         : negativeDelta.priceUsd
@@ -390,14 +458,14 @@ export function resolveActivityAction(
           : null;
 
       return {
-        action: "SWAP",
-        actionColor: "cyan",
+        action: "BUY",
+        actionColor: "emerald",
         tokenSymbol: positiveDelta.symbol,
         tokenName: positiveDelta.name,
         tokenLogo: positiveDelta.logoUrl,
         tokenMint: positiveDelta.mint,
         tokenAmountFormatted: positiveDelta.formattedAmount,
-        summary: `${negativeDelta.symbol} → ${positiveDelta.symbol} (${positiveDelta.formattedAmount})`,
+        summary: `BUY ${negativeDelta.symbol} → ${positiveDelta.symbol} (${positiveDelta.formattedAmount})`,
         flow: `${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
         valueUsd: valUsd,
         valueSol: solFormatted,
@@ -438,7 +506,7 @@ export function resolveActivityAction(
     }
 
     return {
-      action: "SWAP",
+      action: "BUY",
       actionColor: "emerald",
       tokenSymbol: "DEX",
       summary: "Token Swap",
@@ -452,8 +520,8 @@ export function resolveActivityAction(
   if (row.classification === "transfer") {
     if (positiveDelta) {
       return {
-        action: "RECEIVE",
-        actionColor: "emerald",
+        action: "TRANSFER",
+        actionColor: "zinc",
         tokenSymbol: positiveDelta.symbol,
         tokenName: positiveDelta.name,
         tokenLogo: positiveDelta.logoUrl,
@@ -468,7 +536,7 @@ export function resolveActivityAction(
 
     if (negativeDelta) {
       return {
-        action: "SEND",
+        action: "TRANSFER",
         actionColor: "zinc",
         tokenSymbol: negativeDelta.symbol,
         tokenName: negativeDelta.name,
@@ -484,8 +552,8 @@ export function resolveActivityAction(
 
     if (solDeltaRaw !== null && solDeltaRaw > 0n) {
       return {
-        action: "RECEIVE",
-        actionColor: "emerald",
+        action: "TRANSFER",
+        actionColor: "zinc",
         tokenSymbol: "SOL",
         summary: `Receive +${solFormatted}`,
         flow: `+${solFormatted}`,
@@ -496,7 +564,7 @@ export function resolveActivityAction(
 
     if (solDeltaRaw !== null && solDeltaRaw < 0n) {
       return {
-        action: "SEND",
+        action: "TRANSFER",
         actionColor: "zinc",
         tokenSymbol: "SOL",
         summary: `Send -${solFormatted}`,
@@ -530,24 +598,12 @@ export function resolveActivityAction(
   }
 
   // 3. OBSERVED / CONTRACT EXECUTION
-  if (row.involvement === "OBSERVED_ONLY") {
-    return {
-      action: "EXEC",
-      actionColor: "zinc",
-      tokenSymbol: "",
-      summary: "Observed Interaction",
-      flow: "Observed Interaction",
-      valueUsd: null,
-      valueSol: null,
-    };
-  }
-
   return {
-    action: "EXEC",
+    action: "TRANSFER",
     actionColor: "zinc",
     tokenSymbol: "",
-    summary: "Contract Execution",
-    flow: "Contract Execution",
+    summary: row.involvement === "OBSERVED_ONLY" ? "Observed Interaction" : "Contract Execution",
+    flow: row.involvement === "OBSERVED_ONLY" ? "Observed Interaction" : "Contract Execution",
     valueUsd: null,
     valueSol: null,
   };
