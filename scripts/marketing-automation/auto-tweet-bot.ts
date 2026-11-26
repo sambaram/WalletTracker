@@ -17,7 +17,14 @@
  * - Optional Webhook Server Mode or Polling Mode
  */
 
-import { TwitterApi } from "twitter-api-v2";
+// Lazy-load twitter-api-v2 if present, otherwise fallback to native HTTP API v2 or dry-run
+let TwitterApi: any = null;
+try {
+  const mod = await import("twitter-api-v2");
+  TwitterApi = mod.TwitterApi;
+} catch {
+  // Optional dependency
+}
 
 export interface SwapEventPayload {
   walletLabel: string;
