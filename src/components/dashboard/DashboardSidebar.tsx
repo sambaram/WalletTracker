@@ -76,7 +76,7 @@ export function DashboardSidebar({
       label: "Live Activity",
       icon: Activity,
       badge: (
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse" title="Live network stream" />
+        <span className="h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)] animate-pulse" title="Live network stream" />
       ),
     },
     {
@@ -89,7 +89,7 @@ export function DashboardSidebar({
       label: "Referral & Earn",
       icon: Users,
       badge: (
-        <span className="text-[10px] font-mono text-emerald-300 border border-emerald-400/20 bg-emerald-500/10 px-1.5 py-0.5 rounded-md">
+        <span className="text-[10px] font-mono text-white border border-white/25 bg-white/[0.08] px-1.5 py-0.5 rounded-md">
           35%
         </span>
       ),
@@ -156,7 +156,7 @@ export function DashboardSidebar({
                 <Icon
                   className={cn(
                     "h-3.5 w-3.5 transition-colors",
-                    isActive ? "text-emerald-400" : "text-zinc-400",
+                    isActive ? "text-white" : "text-zinc-400",
                   )}
                 />
                 <span className="drop-shadow-sm">{item.label}</span>

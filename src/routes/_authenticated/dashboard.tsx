@@ -6,6 +6,13 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { addWallet, listWallets, removeWallet, updateWallet } from "@/lib/wallets.functions";
 import { getUserEntitlement } from "@/lib/billing.functions";
+import {
+  deduplicateWallets,
+  mergeSyncedWallets,
+  removeLocalWallet,
+  upsertLocalWallet,
+  type SyncableWallet,
+} from "@/lib/wallet-sync";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { WalletActivityPanel } from "@/components/site/WalletActivityPanel";
 import { BillingStatusCard } from "@/components/site/BillingStatusCard";
@@ -95,24 +102,27 @@ function Dashboard() {
   const walletsQuery = useQuery({
     queryKey: ["wallets"],
     queryFn: async () => {
-      let remoteWallets: TrackedWalletItem[] = [];
+      let remoteWallets: SyncableWallet[] = [];
+      let remoteAuthoritative = false;
       try {
         const res = await listWalletsFn();
-        if (res && res.ok && Array.isArray(res.wallets) && res.wallets.length > 0) {
-          remoteWallets = res.wallets as TrackedWalletItem[];
+        if (res && res.ok && Array.isArray(res.wallets)) {
+          remoteWallets = res.wallets as SyncableWallet[];
+          remoteAuthoritative = true;
         }
       } catch {
         // fallback to direct client query
       }
 
-      if (remoteWallets.length === 0) {
+      if (!remoteAuthoritative) {
         try {
           const { data, error } = await supabase
             .from("tracked_wallets")
             .select("*")
             .order("created_at", { ascending: false });
-          if (!error && data && data.length > 0) {
-            remoteWallets = data as TrackedWalletItem[];
+          if (!error && Array.isArray(data)) {
+            remoteWallets = data as SyncableWallet[];
+            remoteAuthoritative = true;
           }
         } catch {
           // ignore
@@ -120,25 +130,29 @@ function Dashboard() {
       }
 
       if (typeof window !== "undefined") {
+        let localWallets: SyncableWallet[] = [];
         const local = localStorage.getItem("cadelyt_local_tracked_wallets");
         if (local) {
           try {
-            const localWallets = JSON.parse(local) as TrackedWalletItem[];
-            const addressSet = new Set(remoteWallets.map((w) => w.address));
-            const merged = [...remoteWallets];
-            for (const lw of localWallets) {
-              if (!addressSet.has(lw.address)) {
-                merged.push(lw);
-                addressSet.add(lw.address);
-              }
-            }
-            return merged;
+            const parsed = JSON.parse(local);
+            if (Array.isArray(parsed)) localWallets = parsed as SyncableWallet[];
           } catch {
             // ignore
           }
         }
+
+        const merged = mergeSyncedWallets(remoteWallets, localWallets, remoteAuthoritative);
+        if (remoteAuthoritative) {
+          try {
+            localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(merged));
+          } catch {
+            // ignore storage quota errors
+          }
+        }
+        return merged as TrackedWalletItem[];
       }
-      return remoteWallets;
+
+      return deduplicateWallets(remoteWallets) as TrackedWalletItem[];
     },
   });
 
@@ -217,35 +231,83 @@ function Dashboard() {
   const walletLimit = isPro ? 25 : (limitQuery.data ?? 3);
   const user = userQuery.data;
 
-  // Selected wallet reference
+  // Selected wallet reference (always falls back to first wallet if current selection was removed)
   const selectedWallet = useMemo(() => {
-    if (!selectedWalletId && wallets.length > 0) {
-      return wallets[0];
+    if (wallets.length === 0) return null;
+    if (selectedWalletId) {
+      const found = wallets.find((w) => w.id === selectedWalletId);
+      if (found) return found;
     }
-    return wallets.find((w) => w.id === selectedWalletId) ?? null;
+    return wallets[0] ?? null;
   }, [wallets, selectedWalletId]);
+
+  useEffect(() => {
+    if (selectedWalletId && wallets.length > 0 && !wallets.some((w) => w.id === selectedWalletId)) {
+      setSelectedWalletId(wallets[0]?.id ?? null);
+    } else if (selectedWalletId && wallets.length === 0 && !walletsQuery.isLoading) {
+      setSelectedWalletId(null);
+    }
+  }, [selectedWalletId, wallets, walletsQuery.isLoading]);
+
+  // Cross-tab synchronization for watchlist, wallet session, and Pro status
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onStorage = (e: StorageEvent) => {
+      if (
+        !e.key ||
+        e.key === "cadelyt_local_tracked_wallets" ||
+        e.key === "cadelyt_pro_active" ||
+        e.key === "cadelyt_wallet_address"
+      ) {
+        void qc.invalidateQueries({ queryKey: ["wallets"] });
+        void qc.invalidateQueries({ queryKey: ["user-entitlement"] });
+        void qc.invalidateQueries({ queryKey: ["limit"] });
+        void qc.invalidateQueries({ queryKey: ["watchlist-confluence"] });
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [qc]);
+
+  const invalidateWatchlistDependents = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["wallets"] }),
+      qc.invalidateQueries({ queryKey: ["watchlist-confluence"] }),
+      qc.invalidateQueries({ queryKey: ["limit"] }),
+    ]);
+  };
 
   // Actions
   async function handleAddWallet(data: { address: string; label: string; tags: string[] }) {
     const res = await add({ data });
     if (res.ok) {
       if (typeof window !== "undefined") {
+        let existing: SyncableWallet[] = [];
         const local = localStorage.getItem("cadelyt_local_tracked_wallets");
-        const existing: TrackedWalletItem[] = local ? JSON.parse(local) : [];
-        const newItem: TrackedWalletItem = {
+        if (local) {
+          try {
+            const parsed = JSON.parse(local);
+            if (Array.isArray(parsed)) existing = parsed as SyncableWallet[];
+          } catch {
+            // ignore
+          }
+        }
+        const prev = existing.find((w) => w.address === data.address || w.id === res.id);
+        const newItem: SyncableWallet = {
           id: res.id,
           address: data.address,
-          label: data.label || null,
-          tags: data.tags,
+          label: data.label || prev?.label || null,
+          tags: data.tags.length > 0 ? data.tags : (prev?.tags ?? []),
           is_paused: false,
-          last_synced_at: null,
+          last_synced_at: prev?.last_synced_at ?? null,
           created_at: new Date().toISOString(),
+          ...(res && "localFallback" in res && res.localFallback ? { localFallback: true } : {}),
         };
-        const updated = [newItem, ...existing.filter((w) => w.address !== data.address)];
+        const updated = upsertLocalWallet(existing, newItem);
         localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(updated));
       }
       setSelectedWalletId(res.id);
-      await qc.invalidateQueries({ queryKey: ["wallets"] });
+      await invalidateWatchlistDependents();
     }
     return res;
   }
@@ -261,7 +323,7 @@ function Dashboard() {
         const local = localStorage.getItem("cadelyt_local_tracked_wallets");
         if (local) {
           try {
-            const list: TrackedWalletItem[] = JSON.parse(local);
+            const list: SyncableWallet[] = JSON.parse(local);
             const updated = list.map((w) => (w.id === id ? { ...w, label: label || null } : w));
             localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(updated));
           } catch {
@@ -270,7 +332,7 @@ function Dashboard() {
         }
       }
       toast.success("Wallet label updated");
-      await qc.invalidateQueries({ queryKey: ["wallets"] });
+      await invalidateWatchlistDependents();
     } catch {
       toast.error("Could not rename wallet");
     }
@@ -278,12 +340,16 @@ function Dashboard() {
 
   async function handleTogglePause(id: string, currentPaused: boolean) {
     try {
-      await update({ data: { id, is_paused: !currentPaused } });
+      const res = await update({ data: { id, is_paused: !currentPaused } });
+      if (res && !res.ok) {
+        toast.error(res.error || "Could not update wallet monitoring state");
+        return;
+      }
       if (typeof window !== "undefined") {
         const local = localStorage.getItem("cadelyt_local_tracked_wallets");
         if (local) {
           try {
-            const list: TrackedWalletItem[] = JSON.parse(local);
+            const list: SyncableWallet[] = JSON.parse(local);
             const updated = list.map((w) => (w.id === id ? { ...w, is_paused: !currentPaused } : w));
             localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(updated));
           } catch {
@@ -292,7 +358,7 @@ function Dashboard() {
         }
       }
       toast.success(currentPaused ? "Monitoring resumed" : "Monitoring paused");
-      await qc.invalidateQueries({ queryKey: ["wallets"] });
+      await invalidateWatchlistDependents();
     } catch {
       toast.error("Could not update wallet monitoring state");
     }
@@ -302,25 +368,44 @@ function Dashboard() {
     if (!window.confirm("Remove this wallet from your watchlist? Historical activity will remain recorded.")) {
       return;
     }
+    const targetWallet = wallets.find((w) => w.id === id);
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
     try {
-      await remove({ data: { id } });
-      if (selectedWalletId === id) {
-        setSelectedWalletId(null);
+      if (isUuid) {
+        const res = await remove({ data: { id } });
+        if (res && !res.ok) {
+          toast.error(res.error || "Could not remove wallet");
+          return;
+        }
       }
+
       if (typeof window !== "undefined") {
         const local = localStorage.getItem("cadelyt_local_tracked_wallets");
         if (local) {
           try {
-            const list: TrackedWalletItem[] = JSON.parse(local);
-            const updated = list.filter((w) => w.id !== id);
+            const list: SyncableWallet[] = JSON.parse(local);
+            const updated = removeLocalWallet(list, id, targetWallet?.address);
             localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(updated));
           } catch {
             // ignore
           }
         }
       }
+
+      const remaining = removeLocalWallet(wallets, id, targetWallet?.address);
+      qc.setQueryData(["wallets"], remaining);
+      if (selectedWalletId === id) {
+        setSelectedWalletId(remaining[0]?.id ?? null);
+      }
+
+      qc.removeQueries({ queryKey: ["activity", id] });
+      if (targetWallet?.address) {
+        qc.removeQueries({ queryKey: ["portfolio-snapshot", targetWallet.address] });
+      }
+
       toast.success("Wallet removed from watchlist");
-      await qc.invalidateQueries({ queryKey: ["wallets"] });
+      await invalidateWatchlistDependents();
     } catch {
       toast.error("Could not remove wallet");
     }
@@ -412,6 +497,7 @@ function Dashboard() {
                 walletCount={wallets.length}
                 walletLimit={walletLimit}
                 isPro={isPro}
+                existingAddresses={wallets.map((w) => w.address)}
                 onUpgradeClick={() => setActiveTab("billing")}
               />
 

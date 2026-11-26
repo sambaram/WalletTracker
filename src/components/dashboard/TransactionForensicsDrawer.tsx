@@ -159,20 +159,20 @@ export function TransactionForensicsDrawer({
   const aml = row.aml ?? row.intelligence?.aml ?? null;
   const amlScoreClass =
     aml?.level === "critical"
-      ? "text-rose-300"
+      ? "text-white font-bold"
       : aml?.level === "high"
-        ? "text-orange-300"
+        ? "text-zinc-100"
         : aml?.level === "medium"
-          ? "text-amber-300"
-          : "text-emerald-300";
+          ? "text-zinc-200"
+          : "text-zinc-300";
   const amlBadgeClass =
     aml?.level === "critical"
-      ? "border-red-500/35 bg-red-500/15 text-red-300"
+      ? "border-white bg-white text-black font-bold"
       : aml?.level === "high"
-        ? "border-orange-500/35 bg-orange-500/15 text-orange-300"
+        ? "border-white/50 bg-white/15 text-white"
         : aml?.level === "medium"
-          ? "border-amber-500/35 bg-amber-500/15 text-amber-300"
-          : "border-emerald-500/35 bg-emerald-500/15 text-emerald-300";
+          ? "border-white/30 bg-white/[0.08] text-zinc-200"
+          : "border-white/15 bg-white/[0.04] text-zinc-300";
 
   return (
     <>
@@ -219,7 +219,7 @@ export function TransactionForensicsDrawer({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-8 rounded-full border-[#34d399]/30 bg-[#34d399]/10 hover:bg-[#34d399]/15 text-[#34d399] text-xs gap-1.5 cursor-pointer font-medium"
+                className="h-8 rounded-full border-white/25 bg-white/[0.08] hover:bg-white hover:text-black text-white text-xs gap-1.5 cursor-pointer font-medium transition-colors"
                 onClick={() => setShowShareModal(true)}
                 title="Create a branded PnL share card"
               >
@@ -328,7 +328,7 @@ export function TransactionForensicsDrawer({
                     className="h-8 rounded-lg border border-zinc-900 bg-black hover:bg-zinc-900 text-zinc-300 hover:text-white font-normal text-xs gap-1"
                   >
                     {copiedField === "Token Mint" ? (
-                      <Check className="h-3 w-3 text-emerald-400" />
+                      <Check className="h-3 w-3 text-white" />
                     ) : (
                       <Copy className="h-3 w-3" />
                     )}
@@ -513,10 +513,10 @@ export function TransactionForensicsDrawer({
                           {aml.sanctioned_counterparties.map((entry) => (
                             <li
                               key={entry.address}
-                              className="rounded-lg border border-red-500/25 bg-red-950/20 p-2 text-xs"
+                              className="rounded-lg border border-white/30 bg-white/[0.06] p-2 text-xs"
                             >
-                              <div className="font-medium text-red-200">{entry.entityName}</div>
-                              <div className="mt-0.5 text-[10px] font-sans text-red-300/80">
+                              <div className="font-medium text-white">{entry.entityName}</div>
+                              <div className="mt-0.5 text-[10px] font-sans text-zinc-300">
                                 {entry.program} ·{" "}
                                 <span className="break-all select-all">{entry.address}</span>
                               </div>
@@ -539,11 +539,11 @@ export function TransactionForensicsDrawer({
                           {aml.flagged_programs.map((program) => (
                             <li
                               key={program.programId}
-                              className="rounded-lg border border-amber-500/25 bg-amber-950/15 p-2 text-xs"
+                              className="rounded-lg border border-white/20 bg-white/[0.04] p-2 text-xs"
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="font-medium text-amber-200">{program.name}</span>
-                                <span className="rounded-full border border-amber-500/30 px-1.5 py-0 text-[9px] font-sans uppercase tracking-wider text-amber-300">
+                                <span className="font-medium text-white">{program.name}</span>
+                                <span className="rounded-full border border-white/25 px-1.5 py-0 text-[9px] font-sans uppercase tracking-wider text-zinc-200">
                                   {program.category === "privacy_mixer"
                                     ? "MIXER"
                                     : program.category === "privacy_protocol"
@@ -551,7 +551,7 @@ export function TransactionForensicsDrawer({
                                       : "BRIDGE"}
                                 </span>
                               </div>
-                              <div className="mt-0.5 break-all text-[10px] font-sans text-amber-300/80">
+                              <div className="mt-0.5 break-all text-[10px] font-sans text-zinc-400">
                                 {program.programId}
                               </div>
                             </li>
@@ -615,8 +615,8 @@ export function TransactionForensicsDrawer({
                   <div
                     className={cn(
                       "text-lg font-sans tabular-nums font-bold mt-2 break-all",
-                      solDeltaRaw !== null && solDeltaRaw > 0n && "text-emerald-400",
-                      solDeltaRaw !== null && solDeltaRaw < 0n && "text-rose-400",
+                      solDeltaRaw !== null && solDeltaRaw > 0n && "text-white",
+                      solDeltaRaw !== null && solDeltaRaw < 0n && "text-zinc-300",
                       (solDeltaRaw === null || solDeltaRaw === 0n) && "text-zinc-200",
                     )}
                   >
@@ -676,29 +676,29 @@ export function TransactionForensicsDrawer({
             {/* SECTION 3: Failure Diagnostics (if failed) */}
             {(row.status === "failed" || row.failure_message || row.intelligence?.failure) && (
               <div className="space-y-3 pt-6">
-                <h3 className="text-[11px] font-sans uppercase tracking-[0.14em] text-rose-400 flex items-center gap-1.5">
-                  <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
+                <h3 className="text-[11px] font-sans uppercase tracking-[0.14em] text-white flex items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 text-white" />
                   4. Failure Diagnostics
                 </h3>
 
-                <div className="rounded-xl border border-rose-500/30 bg-rose-950/25 backdrop-blur-md p-4 space-y-3">
+                <div className="rounded-xl border border-white/25 bg-white/[0.04] backdrop-blur-md p-4 space-y-3">
                   <div>
-                    <span className="text-[10px] font-sans uppercase tracking-wider text-rose-400/90 font-semibold block">
+                    <span className="text-[10px] font-sans uppercase tracking-wider text-zinc-300 font-semibold block">
                       Failure Details
                     </span>
-                    <p className="text-xs font-sans text-rose-200 mt-1 select-all break-words">
+                    <p className="text-xs font-sans text-white mt-1 select-all break-words">
                       {row.failure_message ||
                         row.intelligence?.failure?.message ||
                         "Transaction reverted on-chain."}
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-rose-500/20 text-xs font-sans text-zinc-300">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-white/[0.1] text-xs font-sans text-zinc-300">
                     {((row.failure_instruction_index !== null &&
                       row.failure_instruction_index !== undefined) ||
                       row.intelligence?.failure?.instruction_index !== null) && (
                       <div>
-                        <span className="text-[10px] text-rose-400/80 block uppercase">
+                        <span className="text-[10px] text-zinc-400 block uppercase">
                           Instruction Index
                         </span>
                         <span className="text-white">
@@ -711,7 +711,7 @@ export function TransactionForensicsDrawer({
 
                     {(row.failure_program_id || row.intelligence?.failure?.program_id) && (
                       <div>
-                        <span className="text-[10px] text-rose-400/80 block uppercase">
+                        <span className="text-[10px] text-zinc-400 block uppercase">
                           Failed Program ID
                         </span>
                         <span className="text-white truncate block">
@@ -731,19 +731,19 @@ export function TransactionForensicsDrawer({
                 const tipPres = mapTipPresentation(row.status, row.mev_tip);
                 return (
                   <div className="space-y-3 pt-6">
-                    <h3 className="text-[11px] font-sans uppercase tracking-[0.14em] text-amber-400 flex items-center gap-1.5">
-                      <Zap className="h-3.5 w-3.5 text-amber-400" />
+                    <h3 className="text-[11px] font-sans uppercase tracking-[0.14em] text-white flex items-center gap-1.5">
+                      <Zap className="h-3.5 w-3.5 text-white" />
                       5. MEV Intelligence &amp; Tip Verification
                     </h3>
 
-                    <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 backdrop-blur-md p-4 space-y-2 text-xs">
+                    <div className="rounded-xl border border-white/20 bg-white/[0.04] backdrop-blur-md p-4 space-y-2 text-xs">
                       <div className="flex items-center justify-between">
-                        <span className="font-sans uppercase text-[10px] tracking-wider text-amber-400 font-semibold">
+                        <span className="font-sans uppercase text-[10px] tracking-wider text-zinc-200 font-semibold">
                           MEV Tip Details
                         </span>
                         <Badge
                           variant="outline"
-                          className="rounded-full border-amber-500/35 text-amber-300 text-[10px] uppercase font-sans"
+                          className="rounded-full border-white/25 text-zinc-200 text-[10px] uppercase font-sans"
                         >
                           {row.mev_tip.provider}
                         </Badge>
@@ -775,10 +775,10 @@ export function TransactionForensicsDrawer({
               {tokenMetadataStatus &&
                 tokenMetadataStatus !== "complete" &&
                 row.token_deltas.length > 0 && (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-300 font-sans flex items-start gap-2">
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                  <div className="rounded-xl border border-white/20 bg-white/[0.04] p-3 text-xs text-zinc-200 font-sans flex items-start gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-white mt-0.5" />
                     <div>
-                      <span className="font-semibold block text-amber-400 text-[11px] uppercase tracking-wider">
+                      <span className="font-semibold block text-white text-[11px] uppercase tracking-wider">
                         Token Metadata Notice ({tokenMetadataStatus.toUpperCase()})
                       </span>
                       <span>
@@ -835,24 +835,24 @@ export function TransactionForensicsDrawer({
                                   {tMeta?.symbol ? `${tMeta.symbol} (${shortAddress(delta.mint, 4)})` : shortAddress(delta.mint, 6)}
                                 </span>
                                 {tMeta?.onChain?.hasPermanentDelegate && (
-                                  <span className="rounded border border-rose-400/35 bg-rose-500/15 px-1.5 py-0 text-[9px] font-mono text-rose-200">
+                                  <span className="rounded border border-white bg-white px-1.5 py-0 text-[9px] font-bold font-mono text-black">
                                     PermDelegate
                                   </span>
                                 )}
                                 {tMeta?.onChain?.isFreezable && !tMeta.isRegulatedStablecoin && (
-                                  <span className="rounded border border-amber-400/35 bg-amber-500/10 px-1.5 py-0 text-[9px] font-mono text-amber-200">
+                                  <span className="rounded border border-white/30 bg-white/[0.08] px-1.5 py-0 text-[9px] font-mono text-zinc-200">
                                     FreezeActive
                                   </span>
                                 )}
                                 {tMeta?.onChain?.isMintable && !tMeta.isRegulatedStablecoin && (
-                                  <span className="rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-0 text-[9px] font-mono text-amber-200">
+                                  <span className="rounded border border-white/25 bg-white/[0.06] px-1.5 py-0 text-[9px] font-mono text-zinc-200">
                                     Mintable
                                   </span>
                                 )}
                                 {tMeta && tMeta.riskScore >= 45 && (
                                   <span
                                     title={tMeta.signals.map((s) => s.label).join(" · ")}
-                                    className="rounded border border-rose-400/35 bg-rose-500/15 px-1.5 py-0 text-[9px] font-mono text-rose-200"
+                                    className="rounded border border-white bg-white px-1.5 py-0 text-[9px] font-bold font-mono text-black"
                                   >
                                     Risk {tMeta.riskScore}/100
                                   </span>
@@ -882,8 +882,8 @@ export function TransactionForensicsDrawer({
                             <td
                               className={cn(
                                 "px-4 py-2.5 text-right font-sans tabular-nums font-medium",
-                                isPositive && "text-emerald-400",
-                                isNegative && "text-rose-400",
+                                isPositive && "text-white",
+                                isNegative && "text-zinc-300",
                                 !isPositive && !isNegative && "text-zinc-400",
                               )}
                             >

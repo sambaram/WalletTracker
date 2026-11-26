@@ -76,7 +76,7 @@ export function DashboardHeader({
 
         {/* Live Network Status */}
         <div className="flex items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1 text-xs font-sans text-zinc-200 backdrop-blur-xl shadow-[0_2px_10px_rgba(0,0,0,0.5)]">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+          <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse shadow-[0_0_8px_rgba(255,255,255,0.85)]" />
           <span className="hidden sm:inline font-medium tracking-wide">Solana Mainnet</span>
         </div>
 

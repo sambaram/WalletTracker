@@ -108,7 +108,7 @@ describe("Dashboard Telegram linking", () => {
     renderSettings();
 
     const connectedBadge = await screen.findByText("Connected");
-    expect(connectedBadge).toHaveClass("text-emerald-300");
+    expect(connectedBadge).toHaveClass("text-white");
     expect(screen.getByText("...9876")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Send Test Alert" }));

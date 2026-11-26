@@ -95,8 +95,11 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
       toast.success(
         `Welcome to Founding Trader #${res.slotNumber}! 30 days of Pro Pilot unlocked.`,
       );
-      await qc.invalidateQueries({ queryKey: ["entitlement"] });
-      await qc.invalidateQueries({ queryKey: ["founding-pass-status"] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["user-entitlement"] }),
+        qc.invalidateQueries({ queryKey: ["limit"] }),
+        qc.invalidateQueries({ queryKey: ["founding-pass-status"] }),
+      ]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to claim Founding Trader Pass.");
     } finally {
@@ -376,7 +379,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
     <section
       id="billing-checkout"
       tabIndex={-1}
-      className="cadelyt-linear-panel cadelyt-enter rounded-[20px] overflow-hidden mt-6 outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/60 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
+      className="cadelyt-linear-panel cadelyt-enter rounded-[20px] overflow-hidden mt-6 outline-none focus-visible:ring-2 focus-visible:ring-white/25 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
     >
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] px-5 sm:px-6 py-4 bg-[rgba(255,255,255,0.02)]">
         <div className="flex items-center gap-3.5">
@@ -419,7 +422,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
           ) : entitlementData && !entitlementData.ok ? (
             <Badge
               variant="destructive"
-              className="rounded-full bg-red-500/20 text-red-300 border border-red-500/30 font-sans text-xs gap-1 py-1 px-3"
+              className="rounded-full bg-white/[0.08] text-white border border-white/35 font-sans text-xs gap-1 py-1 px-3"
             >
               Status unavailable
             </Badge>
@@ -449,11 +452,11 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
           foundingStatus &&
           !foundingStatus.userAlreadyClaimed &&
           foundingStatus.remainingSlots > 0 && (
-            <div className="mb-6 rounded-2xl border border-amber-400/30 bg-gradient-to-r from-amber-500/10 via-emerald-500/5 to-transparent p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="mb-6 rounded-2xl border border-white/25 bg-gradient-to-r from-white/10 via-white/10 to-transparent p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-amber-300" />
-                  <span className="text-xs font-semibold uppercase tracking-wider text-amber-200 font-sans">
+                  <Sparkles className="h-4 w-4 text-white" />
+                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-200 font-sans">
                     Founding Trader Pass · {foundingStatus.remainingSlots}/{foundingStatus.totalSlots} Free Slots Left
                   </span>
                 </div>
@@ -466,7 +469,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                 size="sm"
                 disabled={isClaimingFounding}
                 onClick={handleClaimFoundingPass}
-                className="rounded-full bg-amber-300 text-black hover:bg-amber-200 font-semibold text-xs px-5 h-9 shadow-[0_4px_16px_rgba(252,211,77,0.25)] transition-all cursor-pointer shrink-0"
+                className="rounded-full bg-white text-black hover:bg-white font-semibold text-xs px-5 h-9 shadow-[0_4px_16px_rgba(252,211,77,0.25)] transition-all cursor-pointer shrink-0"
               >
                 {isClaimingFounding ? (
                   <>
@@ -583,9 +586,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   <button
                     type="button"
                     onClick={() => setRenewalMode("manual")}
-                    className="p-2.5 rounded-xl border text-left transition-all cursor-pointer border-emerald-400/40 bg-emerald-500/10 text-white font-medium"
+                    className="p-2.5 rounded-xl border text-left transition-all cursor-pointer border-white/20 bg-white/[0.08] text-white font-medium"
                   >
-                    <div className="flex items-center gap-1.5 font-semibold text-emerald-300">
+                    <div className="flex items-center gap-1.5 font-semibold text-white">
                       <Check className="h-3.5 w-3.5" />
                       Manual Renewal
                     </div>
@@ -622,16 +625,16 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                     <div
                       role="status"
                       aria-live="polite"
-                      className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-3"
+                      className="rounded-xl border border-white/20 bg-white/[0.08] px-3.5 py-3"
                     >
-                      <div className="flex items-center gap-2.5 text-xs font-medium text-emerald-100">
-                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-emerald-300" />
+                      <div className="flex items-center gap-2.5 text-xs font-medium text-zinc-200">
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-white" />
                         <span>{walletCheckoutMessage || "Preparing wallet transaction..."}</span>
                       </div>
                       <div className="mt-3 flex gap-1 overflow-hidden" aria-hidden="true">
-                        <span className="h-1 flex-1 animate-pulse rounded-full bg-emerald-300/60" />
-                        <span className="h-1 flex-1 animate-pulse rounded-full bg-emerald-300/35 [animation-delay:120ms]" />
-                        <span className="h-1 flex-1 animate-pulse rounded-full bg-emerald-300/20 [animation-delay:240ms]" />
+                        <span className="h-1 flex-1 animate-pulse rounded-full bg-white/[0.08]" />
+                        <span className="h-1 flex-1 animate-pulse rounded-full bg-white/[0.08] [animation-delay:120ms]" />
+                        <span className="h-1 flex-1 animate-pulse rounded-full bg-white/[0.08] [animation-delay:240ms]" />
                       </div>
                     </div>
                   ) : null}
@@ -655,13 +658,13 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                     {remainingSeconds !== null && remainingSeconds <= 0 ? (
                       <Badge
                         variant="destructive"
-                        className="rounded-full text-[10px] uppercase font-sans py-0 bg-rose-500/15 text-rose-300 border-rose-400/30"
+                        className="rounded-full text-[10px] uppercase font-sans py-0 bg-white/[0.08] text-white border-white/35"
                       >
                         Expired
                       </Badge>
                     ) : (
                       <div className="flex items-center gap-1.5 font-sans text-zinc-200">
-                        <Clock className="h-3 w-3 text-amber-300" />
+                        <Clock className="h-3 w-3 text-white" />
                         <span>
                           {remainingSeconds !== null
                             ? `Expires in ${Math.floor(remainingSeconds / 60)
@@ -692,7 +695,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                         aria-label="Copy Address"
                       >
                         {copiedAddress ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          <Check className="h-3.5 w-3.5 text-white" />
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
                         )}
@@ -719,15 +722,15 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
 
                   {/* Signature submission form or Expired message */}
                   {remainingSeconds !== null && remainingSeconds <= 0 ? (
-                    <div className="pt-2 rounded-xl border border-rose-400/30 bg-rose-500/12 p-3 text-xs text-rose-200 flex items-center justify-between">
+                    <div className="pt-2 rounded-xl border border-white/35 bg-white/[0.08] p-3 text-xs text-white flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <AlertTriangle className="h-4 w-4 text-rose-300 shrink-0" />
+                        <AlertTriangle className="h-4 w-4 text-white shrink-0" />
                         <span>Invoice expired. Please generate a new invoice.</span>
                       </div>
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-7 rounded-full text-xs border-rose-400/40 text-rose-100 hover:bg-rose-500/20 cursor-pointer"
+                        className="h-7 rounded-full text-xs border-white/35 text-white hover:bg-white/[0.08] cursor-pointer"
                         onClick={resetInvoice}
                       >
                         New Invoice
@@ -741,7 +744,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                         onClick={handlePayActiveInvoiceWithWallet}
                         disabled={checkoutBusy}
                         aria-busy={isWalletPaying}
-                        className="w-full h-8 rounded-full border-emerald-400/30 bg-emerald-500/10 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/18 cursor-pointer"
+                        className="w-full h-8 rounded-full border-white/20 bg-white/[0.08] text-xs font-semibold text-zinc-200 hover:bg-white/[0.08] cursor-pointer"
                       >
                         {isWalletPaying ? (
                           <>
@@ -806,8 +809,8 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
             </div>
 
             {entitlement?.billingEnabled === false && (
-              <div className="mt-4 rounded-xl border border-amber-400/30 bg-amber-500/12 p-3 text-xs text-amber-200 flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+              <div className="mt-4 rounded-xl border border-white/25 bg-white/[0.08] p-3 text-xs text-zinc-200 flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-white" />
                 <span>
                   On-chain pilot payments are temporarily paused while treasury configuration is
                   updated.

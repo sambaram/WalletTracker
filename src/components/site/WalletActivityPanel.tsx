@@ -121,19 +121,19 @@ function isThreatRow(row: ActivityRow, trackedAddress?: string) {
 const AML_SIGNAL_BADGES: Record<string, { label: string; className: string }> = {
   OFAC_COUNTERPARTY: {
     label: "OFAC",
-    className: "bg-red-500/15 text-red-300 border-red-500/35",
+    className: "bg-white/[0.08] text-white border-white/35",
   },
   PRIVACY_MIXER_PROGRAM: {
     label: "MIXER",
-    className: "bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/35",
+    className: "bg-white/[0.08] text-white border-white/20",
   },
   CROSS_CHAIN_BRIDGE: {
     label: "BRIDGE",
-    className: "bg-sky-500/15 text-sky-300 border-sky-500/35",
+    className: "bg-white/[0.08] text-white border-white/20",
   },
   DUSTING_INBOUND_MICRO_SOL: {
     label: "DUST",
-    className: "bg-amber-500/15 text-amber-300 border-amber-500/35",
+    className: "bg-white/[0.08] text-white border-white/25",
   },
 };
 
@@ -332,8 +332,8 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                   className={cn(
                     "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono whitespace-nowrap shrink-0",
                     m.riskScore >= 45
-                      ? "border-rose-400/35 bg-rose-500/15 text-rose-200"
-                      : "border-emerald-400/25 bg-emerald-500/10 text-emerald-200",
+                      ? "border-white/35 bg-white/[0.08] text-white"
+                      : "border-white/20 bg-white/[0.08] text-zinc-200",
                   )}
                 >
                   {m.symbol}
@@ -455,7 +455,7 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
               )}
               {tokenMetadataStatus &&
                 tokenMetadataStatus !== "complete" && (
-                  <div className="rounded border border-amber-500/25 bg-amber-950/15 px-3.5 py-2.5 text-xs text-amber-200">
+                  <div className="rounded border border-white/25 bg-white/[0.05] px-3.5 py-2.5 text-xs text-zinc-200">
                     {tokenMetadataStatus === "unavailable"
                       ? "Token balance metadata unavailable for this transaction."
                       : "Token balance metadata incomplete — some token accounts could not be attributed to this wallet."}
@@ -583,12 +583,12 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                   row.failure_message ||
                   row.intelligence?.failure,
               ) && (
-                <div className="rounded border border-rose-500/30 bg-rose-950/20 p-3 space-y-1 text-xs">
-                  <span className="text-rose-400 font-sans uppercase text-[10px] tracking-wider font-semibold block">
+                <div className="rounded border border-white/35 bg-white/[0.05] p-3 space-y-1 text-xs">
+                  <span className="text-white font-sans uppercase text-[10px] tracking-wider font-semibold block">
                     Failure Details
                   </span>
                   {(row.failure_message || row.intelligence?.failure?.message) && (
-                    <p className="text-rose-300 font-medium font-sans">
+                    <p className="text-white font-medium font-sans">
                       {row.failure_message || row.intelligence?.failure?.message}
                     </p>
                   )}
@@ -627,8 +627,8 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
               {row.mev_tip && (() => {
                 const tipPres = mapTipPresentation(row.status, row.mev_tip);
                 return (
-                  <div className="rounded border border-amber-500/30 bg-amber-950/20 p-2.5 font-sans text-xs">
-                    <span className="text-amber-400 font-sans uppercase text-[10px] tracking-wider block mb-1">
+                  <div className="rounded border border-white/25 bg-white/[0.05] p-2.5 font-sans text-xs">
+                    <span className="text-white font-sans uppercase text-[10px] tracking-wider block mb-1">
                       MEV Tip Details
                     </span>
                     <p className={tipPres.className}>
@@ -693,13 +693,13 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                                   {tMeta && tMeta.riskScore >= 45 && (
                                     <span
                                       title={tMeta.signals.map((s) => s.label).join(" · ")}
-                                      className="rounded border border-rose-400/35 bg-rose-500/15 px-1.5 py-0 text-[9px] font-mono text-rose-200 uppercase"
+                                      className="rounded border border-white/35 bg-white/[0.08] px-1.5 py-0 text-[9px] font-mono text-white uppercase"
                                     >
                                       Risk {tMeta.riskScore}
                                     </span>
                                   )}
                                   {tMeta?.onChain?.isFreezable && !tMeta.isRegulatedStablecoin && (
-                                    <span className="rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-0 text-[9px] font-mono text-amber-200">
+                                    <span className="rounded border border-white/25 bg-white/[0.08] px-1.5 py-0 text-[9px] font-mono text-zinc-200">
                                       Freezeable
                                     </span>
                                   )}
@@ -1030,7 +1030,7 @@ export function WalletActivityPanel({
               return (
                 <Badge
                   title={`AML Alert: ${targetSanction.entry?.entityName ?? "Sanctioned Entity"} (${targetSanction.entry?.program ?? "OFAC-SDN"})`}
-                  className="rounded-full bg-red-500/15 text-red-300 border border-red-500/35 text-[9px] font-sans uppercase tracking-wider py-0 px-2 h-4"
+                  className="rounded-full bg-white/[0.08] text-white border border-white/35 text-[9px] font-sans uppercase tracking-wider py-0 px-2 h-4"
                 >
                   OFAC Sanctioned
                 </Badge>

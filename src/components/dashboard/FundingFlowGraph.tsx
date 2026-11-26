@@ -29,41 +29,41 @@ function nodeColors(node: FundingGraphNode): {
 } {
   if (node.category === "ofac" || node.taintScore >= 75) {
     return {
-      stroke: "#fb7185",
-      fill: "rgba(244,63,94,0.14)",
-      badge: "text-rose-200 border-rose-400/40 bg-rose-500/20",
+      stroke: "#ffffff",
+      fill: "rgba(255,255,255,0.12)",
+      badge: "text-black border-white bg-white font-bold",
       tag: node.category === "ofac" ? "OFAC" : "TAINTED",
     };
   }
   if (node.category === "mixer" || node.taintScore >= 40) {
     return {
-      stroke: "#c084fc",
-      fill: "rgba(168,85,247,0.12)",
-      badge: "text-purple-200 border-purple-400/40 bg-purple-500/20",
+      stroke: "rgba(255,255,255,0.7)",
+      fill: "rgba(255,255,255,0.08)",
+      badge: "text-white border-white/40 bg-white/15",
       tag: node.category === "mixer" ? "MIXER" : "TAINT",
     };
   }
   if (node.category === "cex") {
     return {
-      stroke: "#34d399",
-      fill: "rgba(16,185,129,0.12)",
-      badge: "text-emerald-200 border-emerald-400/40 bg-emerald-500/20",
+      stroke: "rgba(255,255,255,0.5)",
+      fill: "rgba(255,255,255,0.06)",
+      badge: "text-zinc-100 border-white/30 bg-white/10",
       tag: "CEX ORIGIN",
     };
   }
   if (node.category === "bridge") {
     return {
-      stroke: "#fbbf24",
-      fill: "rgba(245,158,11,0.12)",
-      badge: "text-amber-200 border-amber-400/40 bg-amber-500/20",
+      stroke: "rgba(255,255,255,0.4)",
+      fill: "rgba(255,255,255,0.05)",
+      badge: "text-zinc-200 border-white/25 bg-white/[0.08]",
       tag: "BRIDGE",
     };
   }
   if (node.category === "target" || node.depth === 0) {
     return {
-      stroke: "#38bdf8",
-      fill: "rgba(56,189,248,0.12)",
-      badge: "text-sky-200 border-sky-400/40 bg-sky-500/20",
+      stroke: "#ffffff",
+      fill: "rgba(255,255,255,0.10)",
+      badge: "text-white border-white/50 bg-white/15 font-semibold",
       tag: "TARGET",
     };
   }
@@ -164,7 +164,7 @@ export function FundingFlowGraph({ graph, onPivotAddress }: FundingFlowGraphProp
               markerHeight="5"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#fb7185" />
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#ffffff" />
             </marker>
           </defs>
 
@@ -215,9 +215,9 @@ export function FundingFlowGraph({ graph, onPivotAddress }: FundingFlowGraphProp
                   fill="none"
                   stroke={
                     isTaintedEdge
-                      ? "#fb7185"
+                      ? "#ffffff"
                       : isCexEdge
-                        ? "rgba(52,211,153,0.6)"
+                        ? "rgba(255,255,255,0.55)"
                         : "rgba(255,255,255,0.24)"
                   }
                   strokeWidth={strokeW}
@@ -237,7 +237,7 @@ export function FundingFlowGraph({ graph, onPivotAddress }: FundingFlowGraphProp
                   x={midX}
                   y={midY + 1}
                   textAnchor="middle"
-                  fill={isTaintedEdge ? "#fda4af" : isCexEdge ? "#6ee7b7" : "#d4d4d8"}
+                  fill={isTaintedEdge ? "#ffffff" : isCexEdge ? "#e4e4e7" : "#a1a1aa"}
                   fontSize="9"
                   fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                 >
@@ -296,7 +296,7 @@ export function FundingFlowGraph({ graph, onPivotAddress }: FundingFlowGraphProp
                   <text
                     x={10}
                     y={47}
-                    fill={node.taintScore >= 40 ? "#fda4af" : node.category === "cex" ? "#6ee7b7" : "#71717a"}
+                    fill={node.taintScore >= 40 ? "#ffffff" : node.category === "cex" ? "#d4d4d8" : "#71717a"}
                     fontSize="9"
                     fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                   >
@@ -364,16 +364,16 @@ export function FundingFlowGraph({ graph, onPivotAddress }: FundingFlowGraphProp
       </div>
 
       {graph.summary.taintedPaths.length > 0 && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-950/20 p-3 space-y-1.5">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-rose-300 font-semibold">
+        <div className="rounded-xl border border-white/30 bg-white/[0.06] p-3 space-y-1.5">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-white font-semibold">
             Algorithmic Taint Decay Paths Detected
           </div>
           {graph.summary.taintedPaths.map((p, idx) => (
-            <div key={idx} className="flex flex-wrap items-center gap-1.5 text-xs text-rose-100 font-mono">
-              <span className="text-rose-300">{p.originLabel}</span>
-              <ArrowRight className="h-3 w-3 text-rose-400" />
+            <div key={idx} className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-100 font-mono">
+              <span className="text-white font-semibold">{p.originLabel}</span>
+              <ArrowRight className="h-3 w-3 text-zinc-300" />
               <span>{shortAddress(p.hops[1] ?? "", 5)}</span>
-              <span className="text-[10px] text-rose-300/80">
+              <span className="text-[10px] text-zinc-400">
                 ({formatSolShort(p.lamportsTransferred)} · Decay score {p.propagatedScore}/100)
               </span>
             </div>

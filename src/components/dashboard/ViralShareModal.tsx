@@ -108,9 +108,9 @@ function createShareCard(
   }
 
   const glow = ctx.createRadialGradient(1260, 130, 20, 1260, 130, 650);
-  glow.addColorStop(0, "rgba(52,211,153,0.24)");
-  glow.addColorStop(0.48, "rgba(52,211,153,0.055)");
-  glow.addColorStop(1, "rgba(52,211,153,0)");
+  glow.addColorStop(0, "rgba(255,255,255,0.12)");
+  glow.addColorStop(0.48, "rgba(255,255,255,0.03)");
+  glow.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
 
@@ -122,11 +122,11 @@ function createShareCard(
   ctx.fillText("SMART MONEY / PROOF OF ALPHA", 88, 128);
 
   drawRoundedRect(ctx, 1242, 62, 270, 54, 27);
-  ctx.fillStyle = "rgba(52,211,153,0.14)";
+  ctx.fillStyle = "rgba(255,255,255,0.08)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(52,211,153,0.48)";
+  ctx.strokeStyle = "rgba(255,255,255,0.35)";
   ctx.stroke();
-  ctx.fillStyle = "#34d399";
+  ctx.fillStyle = "#ffffff";
   ctx.font = '600 16px "Arial", sans-serif';
   ctx.textAlign = "center";
   ctx.fillText("WHALE HUNTER", 1377, 96);
@@ -142,7 +142,7 @@ function createShareCard(
   ctx.font = '500 21px "Arial", sans-serif';
   ctx.fillText(shortAddress(data.walletAddress, 8), 88, 376);
 
-  ctx.fillStyle = "#34d399";
+  ctx.fillStyle = "#ffffff";
   ctx.font = '600 122px "Arial", sans-serif';
   ctx.fillText(formatPercent(pnlPercent), 84, 548);
   ctx.fillStyle = "#ffffff";
@@ -161,7 +161,7 @@ function createShareCard(
   ctx.fillStyle = "#ffffff";
   ctx.font = '600 27px "Arial", sans-serif';
   ctx.fillText(`35% recurring SOL commissions · Code ${referralCode.slice(0, 24)}`, 108, 776);
-  ctx.fillStyle = "#34d399";
+  ctx.fillStyle = "#ffffff";
   ctx.font = '600 16px "Arial", sans-serif';
   const referralPath = `cadelyt.com?start=ref_${encodeURIComponent(referralCode)}`;
   ctx.fillText(referralPath, 108, 812);
@@ -235,7 +235,7 @@ export function ViralShareModal({
       <DialogContent className="max-h-[92vh] overflow-y-auto border-white/[0.12] bg-[#050505] p-0 text-white sm:max-w-3xl sm:rounded-[28px]">
         <div className="p-6 sm:p-8">
           <DialogHeader className="pr-8">
-            <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#34d399]">
+            <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-white">
               <Sparkles className="h-3.5 w-3.5" />
               Viral PnL receipt
             </div>
@@ -249,7 +249,7 @@ export function ViralShareModal({
           </DialogHeader>
 
           <div className="relative mt-6 overflow-hidden rounded-[24px] border border-white/[0.13] bg-black p-5 sm:p-7">
-            <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#34d399]/10 blur-3xl" />
+            <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-white/[0.06] blur-3xl" />
             <div className="relative flex items-start justify-between gap-4">
               <div>
                 <div className="text-[11px] font-semibold tracking-[0.22em] text-white">
@@ -259,7 +259,7 @@ export function ViralShareModal({
                   Smart money / proof of alpha
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#34d399]/35 bg-[#34d399]/10 px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-[#34d399]">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/[0.06] px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-white">
                 <Waves className="h-3 w-3" />
                 Whale Hunter
               </span>
@@ -276,7 +276,7 @@ export function ViralShareModal({
                 {shortAddress(data.walletAddress, 8)}
               </div>
               <div className="mt-8 flex flex-wrap items-end gap-x-5 gap-y-2">
-                <div className="text-5xl font-semibold tracking-tight text-[#34d399] sm:text-7xl">
+                <div className="text-5xl font-semibold tracking-tight text-white sm:text-7xl">
                   {formatPercent(pnlPercent)}
                 </div>
                 <div className="pb-1 text-xl font-medium text-white sm:text-3xl">
@@ -297,7 +297,7 @@ export function ViralShareModal({
                   {shortAddress(referral, 10)}
                 </div>
               </div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#34d399]">
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-white">
                 <TrendingUp className="h-3.5 w-3.5" />
                 cadelyt.com
               </div>
@@ -307,7 +307,7 @@ export function ViralShareModal({
           <div className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Button
               asChild
-              className="h-11 rounded-full bg-[#34d399] font-semibold text-black hover:bg-[#6ee7b7]"
+              className="h-11 rounded-full bg-white font-semibold text-black hover:bg-zinc-200"
             >
               <a
                 data-testid="x-share-link"
@@ -334,7 +334,7 @@ export function ViralShareModal({
               onClick={() => void copyText(shareText, "PnL post copied.")}
               className="h-11 rounded-full border-white/[0.14] bg-transparent text-white hover:bg-[rgba(255,255,255,0.06)]"
             >
-              {copied ? <Check className="h-4 w-4 text-[#34d399]" /> : <Copy className="h-4 w-4" />}
+              {copied ? <Check className="h-4 w-4 text-white" /> : <Copy className="h-4 w-4" />}
               {copied ? "Copied" : "Copy brag post"}
             </Button>
             <Button

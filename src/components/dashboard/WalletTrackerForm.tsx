@@ -13,10 +13,11 @@ interface WalletTrackerFormProps {
     address: string;
     label: string;
     tags: string[];
-  }) => Promise<{ ok: boolean; error?: string }>;
+  }) => Promise<{ ok: boolean; error?: string; replaced?: boolean }>;
   walletCount: number;
   walletLimit: number;
   isPro?: boolean | undefined;
+  existingAddresses?: string[] | undefined;
   onUpgradeClick?: (() => void) | undefined;
 }
 
@@ -25,6 +26,7 @@ export function WalletTrackerForm({
   walletCount,
   walletLimit,
   isPro,
+  existingAddresses,
   onUpgradeClick,
 }: WalletTrackerFormProps) {
   const effectiveLimit = isPro ? 25 : walletLimit;
@@ -37,7 +39,9 @@ export function WalletTrackerForm({
   const trimmedAddress = address.trim();
   const hasInput = trimmedAddress.length > 0;
   const isValid = hasInput ? isValidSolanaAddress(trimmedAddress) : true;
-  const isAtCapacity = walletCount >= effectiveLimit;
+  const isDuplicate =
+    hasInput && isValid && Boolean(existingAddresses?.includes(trimmedAddress));
+  const isAtCapacity = walletCount >= effectiveLimit && !isDuplicate;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -80,7 +84,11 @@ export function WalletTrackerForm({
       });
 
       if (res.ok) {
-        toast.success("Wallet added. Monitoring starts from now.");
+        toast.success(
+          res.replaced || isDuplicate
+            ? "Existing wallet updated and deduplicated."
+            : "Wallet added. Monitoring starts from now.",
+        );
         setAddress("");
         setLabel("");
         setTags("");
@@ -157,7 +165,8 @@ export function WalletTrackerForm({
                   >
                     {isValid ? (
                       <>
-                        <Check className="h-3 w-3 text-white" /> Valid Base58
+                        <Check className="h-3 w-3 text-white" />{" "}
+                        {isDuplicate ? "Already tracked — replaces old entry" : "Valid Base58"}
                       </>
                     ) : (
                       <>

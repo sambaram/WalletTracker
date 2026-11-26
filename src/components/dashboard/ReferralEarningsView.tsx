@@ -77,8 +77,8 @@ export function ReferralEarningsView({ userWalletAddress, userId }: ReferralEarn
       {/* Editorial Header */}
       <div className="border-b border-white/[0.08] pb-8">
         <div className="flex items-center gap-2 mb-3">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
-          <span className="text-[10px] font-sans uppercase tracking-[0.2em] font-bold text-emerald-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse shadow-[0_0_8px_rgba(255,255,255,0.85)]" />
+          <span className="text-[10px] font-sans uppercase tracking-[0.2em] font-bold text-white">
             TRACKER NETWORK // PRO ACCESS
           </span>
         </div>
@@ -165,7 +165,7 @@ export function ReferralEarningsView({ userWalletAddress, userId }: ReferralEarn
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/[0.08] pb-5">
           <div>
             <h2 className="text-base font-bold text-white tracking-tight flex items-center gap-2 font-display">
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+              <ShieldCheck className="h-4 w-4 text-white" />
               What Referred Trackers Unlock
             </h2>
             <p className="text-zinc-300 text-xs mt-1">
@@ -212,7 +212,7 @@ export function ReferralEarningsView({ userWalletAddress, userId }: ReferralEarn
       {/* Program Mechanics (3 Pillars) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
         <div className="p-5 rounded-2xl border border-white/[0.08] bg-black/50 backdrop-blur-xl space-y-2 shadow-[0_4px_20px_rgba(0,0,0,0.4)]">
-          <div className="text-[10px] uppercase tracking-widest text-emerald-400 font-mono font-medium">
+          <div className="text-[10px] uppercase tracking-widest text-zinc-200 font-mono font-semibold">
             01 // SHARE SIGNAL
           </div>
           <h3 className="text-white font-medium text-sm font-sans drop-shadow-sm">
@@ -225,7 +225,7 @@ export function ReferralEarningsView({ userWalletAddress, userId }: ReferralEarn
         </div>
 
         <div className="p-5 rounded-2xl border border-white/[0.08] bg-black/50 backdrop-blur-xl space-y-2 shadow-[0_4px_20px_rgba(0,0,0,0.4)]">
-          <div className="text-[10px] uppercase tracking-widest text-cyan-400 font-mono font-medium">
+          <div className="text-[10px] uppercase tracking-widest text-zinc-200 font-mono font-semibold">
             02 // PRO TRACKER
           </div>
           <h3 className="text-white font-medium text-sm font-sans drop-shadow-sm">
@@ -238,7 +238,7 @@ export function ReferralEarningsView({ userWalletAddress, userId }: ReferralEarn
         </div>
 
         <div className="p-5 rounded-2xl border border-white/[0.08] bg-black/50 backdrop-blur-xl space-y-2 shadow-[0_4px_20px_rgba(0,0,0,0.4)]">
-          <div className="text-[10px] uppercase tracking-widest text-purple-400 font-mono font-medium">
+          <div className="text-[10px] uppercase tracking-widest text-zinc-200 font-mono font-semibold">
             03 // REPUTATION
           </div>
           <h3 className="text-white font-medium text-sm font-sans drop-shadow-sm">

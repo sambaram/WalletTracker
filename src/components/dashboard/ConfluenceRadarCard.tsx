@@ -68,12 +68,12 @@ export function ConfluenceRadarCard({
       )}
     >
       {/* Glow accent */}
-      <div className="absolute top-0 left-0 -ml-20 -mt-20 w-64 h-64 rounded-full bg-amber-500/5 blur-3xl pointer-events-none" />
+      <div className="absolute top-0 left-0 -ml-20 -mt-20 w-64 h-64 rounded-full bg-white/[0.03] blur-3xl pointer-events-none" />
 
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-white/[0.08]">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+          <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/[0.14] flex items-center justify-center text-white">
             <Zap className="w-5 h-5" />
           </div>
           <div>
@@ -81,7 +81,7 @@ export function ConfluenceRadarCard({
               <h3 className="text-sm font-semibold tracking-tight text-white">
                 Smart Money Confluence Radar
               </h3>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-sans uppercase font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-sans uppercase font-medium bg-white/[0.08] text-zinc-200 border border-white/20">
                 Multi-Wallet Consensus
               </span>
             </div>
@@ -144,7 +144,7 @@ export function ConfluenceRadarCard({
                         }}
                       />
                     ) : (
-                      <div className="w-9 h-9 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-xs font-bold text-amber-300 flex-shrink-0">
+                      <div className="w-9 h-9 rounded-full bg-white/[0.06] border border-white/15 flex items-center justify-center text-xs font-bold text-white flex-shrink-0">
                         {(meta?.symbol || "SPL").slice(0, 3)}
                       </div>
                     )}
@@ -163,8 +163,8 @@ export function ConfluenceRadarCard({
                           className={cn(
                             "px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider",
                             sig.consensusTier === "STRONG_CONSENSUS"
-                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                              : "bg-cyan-500/15 text-cyan-300 border border-cyan-500/30",
+                              ? "bg-white text-black border border-white"
+                              : "bg-white/[0.08] text-zinc-200 border border-white/20",
                           )}
                         >
                           {sig.walletCount} Wallets Accumulated
@@ -172,7 +172,7 @@ export function ConfluenceRadarCard({
                       </div>
 
                       <div className="flex items-center gap-3 text-[11px] text-zinc-400 mt-1">
-                        <span className="font-mono text-emerald-400 font-medium">
+                        <span className="font-mono text-white font-medium">
                           +{formatCryptoAmount(sig.totalUiInflow)} tokens
                           {approxTotalUsd ? ` (≈ ${formatUsd(approxTotalUsd)})` : ""}
                         </span>
@@ -192,7 +192,7 @@ export function ConfluenceRadarCard({
                       <div className="text-[10px] uppercase font-sans tracking-wider text-zinc-500">
                         Consensus Score
                       </div>
-                      <div className="text-base font-bold font-mono text-amber-300">
+                      <div className="text-base font-bold font-mono text-white">
                         {sig.confluenceScore}/100
                       </div>
                     </div>
@@ -222,7 +222,7 @@ export function ConfluenceRadarCard({
                       <span className="text-white font-medium">
                         {p.label || shortAddress(p.address)}
                       </span>
-                      <span className="text-emerald-400 text-[10px]">
+                      <span className="text-zinc-200 text-[10px]">
                         +{formatCryptoAmount(p.accumulatedUiAmount)}
                       </span>
                     </div>

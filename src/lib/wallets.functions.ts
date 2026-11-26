@@ -169,16 +169,43 @@ export const addWallet = createServerFn({ method: "POST" })
     }
 
     const existingId = await findExistingWalletId(db, targetUserId, data.address);
-    if (existingId) {
-      return { ok: true as const, id: existingId };
-    }
-
+    const hasCustomMetadata = Boolean(
+      data.label?.trim() || data.tags.length > 0 || data.group || data.notes?.trim(),
+    );
     const group = suggestWalletGroup({
       group: data.group,
       label: data.label,
       tags: data.tags,
     });
     const tags = tagsWithWalletGroup(data.tags, group);
+
+    if (existingId) {
+      if (hasCustomMetadata) {
+        const patch: {
+          label?: string | null;
+          tags?: string[];
+          notes?: string | null;
+          is_paused: boolean;
+        } = { is_paused: false };
+        if (data.label?.trim() || group) {
+          patch.label = data.label?.trim() || group || null;
+        }
+        if (data.tags.length > 0 || group) {
+          patch.tags = tags;
+        }
+        if (data.notes?.trim()) {
+          patch.notes = data.notes.trim();
+        }
+        await db
+          .from("tracked_wallets")
+          .update(patch)
+          .eq("id", existingId)
+          .eq("user_id", targetUserId);
+        return { ok: true as const, id: existingId, replaced: true as const };
+      }
+      return { ok: true as const, id: existingId };
+    }
+
     const { data: row, error } = await db
       .from("tracked_wallets")
       .insert({
@@ -208,7 +235,7 @@ export const addWallet = createServerFn({ method: "POST" })
       // If database has RLS or schema constraint, allow wallet session to proceed with deterministic id
       if (isWalletAuth) {
         const generatedId = formatWalletUuid(`${targetUserId}:${data.address}`);
-        return { ok: true as const, id: generatedId };
+        return { ok: true as const, id: generatedId, localFallback: true as const };
       }
 
       return { ok: false as const, error: "Could not add wallet. Please try again." };
@@ -252,7 +279,14 @@ export const listWallets = createServerFn({ method: "GET" })
         console.error("listWallets", error.code, error.message, (error as any)?.details);
         return { ok: false as const, wallets: [] };
       }
-      return { ok: true as const, wallets: data ?? [] };
+      const seenAddresses = new Set<string>();
+      const deduped = (data ?? []).filter((w: { address?: string }) => {
+        const addr = w?.address?.trim();
+        if (!addr || seenAddresses.has(addr)) return false;
+        seenAddresses.add(addr);
+        return true;
+      });
+      return { ok: true as const, wallets: deduped };
     } catch (err: any) {
       console.error("listWallets:exception", err?.message || String(err));
       return { ok: false as const, wallets: [] };

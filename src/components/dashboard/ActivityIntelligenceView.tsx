@@ -57,27 +57,27 @@ const RISK_PRESENTATION: Record<
 > = {
   low: {
     label: "Low Risk",
-    text: "text-emerald-300",
-    bar: "bg-emerald-400",
-    chip: "border-emerald-400/30 bg-emerald-500/10 text-emerald-200",
+    text: "text-zinc-200",
+    bar: "bg-zinc-300",
+    chip: "border-white/20 bg-white/[0.06] text-zinc-200",
   },
   medium: {
     label: "Medium Risk",
-    text: "text-amber-300",
-    bar: "bg-amber-400",
-    chip: "border-amber-400/30 bg-amber-500/10 text-amber-200",
+    text: "text-white",
+    bar: "bg-zinc-200",
+    chip: "border-dashed border-white/30 bg-white/[0.08] text-zinc-100",
   },
   high: {
     label: "High Risk",
-    text: "text-orange-300",
-    bar: "bg-orange-400",
-    chip: "border-orange-400/30 bg-orange-500/10 text-orange-200",
+    text: "text-white",
+    bar: "bg-white",
+    chip: "border-white/45 bg-white/[0.14] text-white font-semibold",
   },
   critical: {
     label: "Critical Risk",
-    text: "text-rose-300",
-    bar: "bg-rose-400",
-    chip: "border-rose-400/30 bg-rose-500/10 text-rose-200",
+    text: "text-white",
+    bar: "bg-white",
+    chip: "border-white bg-white text-black font-bold",
   },
 };
 
@@ -105,9 +105,9 @@ const PRIVACY_BRIDGE_FAMILIES = [
 
 const SEVERITY_CHIP: Record<AmlRiskLevel, string> = {
   low: "border-white/[0.14] bg-white/[0.05] text-zinc-300",
-  medium: "border-amber-400/25 bg-amber-500/10 text-amber-200",
-  high: "border-orange-400/25 bg-orange-500/10 text-orange-200",
-  critical: "border-rose-400/30 bg-rose-500/10 text-rose-200",
+  medium: "border-dashed border-white/25 bg-white/[0.07] text-zinc-200",
+  high: "border-white/40 bg-white/[0.12] text-white",
+  critical: "border-white bg-white text-black font-bold",
 };
 
 function readScanParamAddress(): string | null {
@@ -141,9 +141,9 @@ function RelationBadge({ relation }: { relation: SanctionedExposureHit["relation
       className={cn(
         "rounded-full border px-2 py-0 text-[9px] font-sans uppercase tracking-wider",
         isDirect
-          ? "border-rose-400/40 bg-rose-500/15 text-rose-200"
+          ? "border-white/35 bg-white/[0.08] text-white"
           : isCritical
-            ? "border-orange-400/35 bg-orange-500/10 text-orange-200"
+            ? "border-white/25 bg-white/[0.08] text-zinc-200"
             : "border-white/[0.14] bg-white/[0.05] text-zinc-300",
       )}
     >
@@ -431,7 +431,7 @@ export function ActivityIntelligenceView({
         </form>
 
         {scanError && (
-          <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-400/25 bg-rose-500/[0.06] px-4 py-3 text-xs text-rose-200">
+          <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-white/35 bg-white/[0.06] px-4 py-3 text-xs text-white">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>{scanError}</span>
           </div>
@@ -532,11 +532,11 @@ export function ActivityIntelligenceView({
             </div>
 
             {report.directScreening.sanctioned && (
-              <div className="mt-4 rounded-xl border border-rose-400/25 bg-rose-500/[0.06] px-4 py-3 text-xs">
-                <div className="flex flex-wrap items-center gap-2 text-rose-200 font-medium">
+              <div className="mt-4 rounded-xl border border-white/35 bg-white/[0.06] px-4 py-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-white font-medium">
                   <ShieldAlert className="h-3.5 w-3.5" />
                   Direct screening match: {report.directScreening.entityName ?? "Sanctioned entity"}
-                  <span className="font-mono text-[10px] text-rose-200/80">
+                  <span className="font-mono text-[10px] text-white">
                     {report.directScreening.program ?? "OFAC-SDN"} · {report.directScreening.layer}
                   </span>
                 </div>
@@ -549,7 +549,7 @@ export function ActivityIntelligenceView({
             )}
 
             {!report.rpcAvailable && (
-              <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-200">
+              <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-white/25 bg-white/[0.06] px-4 py-3 text-xs text-zinc-200">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
                   RPC tracing was unavailable for this scan. Direct Layer 1 / Layer 2 sanctions
@@ -565,7 +565,7 @@ export function ActivityIntelligenceView({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold font-sans text-white flex items-center gap-2">
-                    <Radar className="h-4 w-4 text-sky-400" />
+                    <Radar className="h-4 w-4 text-white" />
                     2-Hop Algorithmic Funding Graph &amp; Taint Decay
                   </h3>
                   <p className="text-[11px] text-zinc-400 mt-1">
@@ -578,7 +578,7 @@ export function ActivityIntelligenceView({
                     className={cn(
                       "rounded-full border px-2.5 py-0.5",
                       fundingGraph.summary.singleSourceControlled
-                        ? "border-amber-400/35 bg-amber-500/10 text-amber-200"
+                        ? "border-white/25 bg-white/[0.08] text-zinc-200"
                         : "border-white/15 bg-white/5 text-zinc-300",
                     )}
                     title="Herfindahl-Hirschman Index (0 = diversified, 1 = single source funded)"
@@ -590,8 +590,8 @@ export function ActivityIntelligenceView({
                     className={cn(
                       "rounded-full border px-2.5 py-0.5",
                       fundingGraph.summary.maxTaintScore >= 40
-                        ? "border-rose-400/35 bg-rose-500/15 text-rose-200"
-                        : "border-emerald-400/30 bg-emerald-500/10 text-emerald-200",
+                        ? "border-white/35 bg-white/[0.08] text-white"
+                        : "border-white/20 bg-white/[0.08] text-zinc-200",
                     )}
                   >
                     Max Taint: {fundingGraph.summary.maxTaintScore}/100
@@ -607,7 +607,7 @@ export function ActivityIntelligenceView({
                   {fundingGraph.summary.cexOrigins.map((cex) => (
                     <span
                       key={cex.address}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] text-emerald-200 font-medium"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.08] px-2.5 py-0.5 text-[11px] text-zinc-200 font-medium"
                     >
                       {cex.label} · Hop -{cex.hop}
                     </span>
@@ -633,15 +633,15 @@ export function ActivityIntelligenceView({
             <div className="rounded-2xl border border-white/[0.08] bg-black/60 p-5 backdrop-blur-xl shadow-[0_8px_30px_rgba(0,0,0,0.5)]">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-400">
-                  <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                  <ShieldCheck className="h-4 w-4 text-white" />
                   Layer 1 · OFAC SDN
                 </div>
                 <Badge
                   className={cn(
                     "rounded-full border px-2.5 py-0 text-[9px] font-sans uppercase tracking-wider",
                     layer1Match
-                      ? "border-rose-400/40 bg-rose-500/15 text-rose-200"
-                      : "border-emerald-400/25 bg-emerald-500/10 text-emerald-200",
+                      ? "border-white/35 bg-white/[0.08] text-white"
+                      : "border-white/20 bg-white/[0.08] text-zinc-200",
                   )}
                 >
                   {layer1Match ? "Match" : "Clear"}
@@ -675,16 +675,16 @@ export function ActivityIntelligenceView({
             <div className="rounded-2xl border border-white/[0.08] bg-black/60 p-5 backdrop-blur-xl shadow-[0_8px_30px_rgba(0,0,0,0.5)]">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-[10px] font-sans uppercase tracking-[0.14em] text-zinc-400">
-                  <Zap className="h-4 w-4 text-cyan-400" />
+                  <Zap className="h-4 w-4 text-white" />
                   Layer 2 · Scorechain API
                 </div>
                 <Badge
                   className={cn(
                     "rounded-full border px-2.5 py-0 text-[9px] font-sans uppercase tracking-wider",
                     scorechainMatch
-                      ? "border-rose-400/40 bg-rose-500/15 text-rose-200"
+                      ? "border-white/35 bg-white/[0.08] text-white"
                       : layerStatus?.scorechainConfigured
-                        ? "border-emerald-400/25 bg-emerald-500/10 text-emerald-200"
+                        ? "border-white/20 bg-white/[0.08] text-zinc-200"
                         : "border-white/[0.14] bg-white/[0.04] text-zinc-400",
                   )}
                 >
@@ -711,7 +711,7 @@ export function ActivityIntelligenceView({
           <div className="rounded-2xl border border-white/[0.08] bg-black/60 p-5 sm:p-6 backdrop-blur-xl shadow-[0_8px_30px_rgba(0,0,0,0.5)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold font-sans text-white flex items-center gap-2">
-                <ShieldAlert className="h-4 w-4 text-rose-400" />
+                <ShieldAlert className="h-4 w-4 text-white" />
                 1-Hop Sanctioned Counterparties
               </h3>
               <span className="text-[10px] font-mono text-zinc-500">
@@ -720,7 +720,7 @@ export function ActivityIntelligenceView({
             </div>
 
             {report.sanctionedCounterparties.length === 0 ? (
-              <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-emerald-400/20 bg-emerald-500/[0.05] px-4 py-3 text-xs text-emerald-200">
+              <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-white/20 bg-white/[0.05] px-4 py-3 text-xs text-zinc-200">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                 No OFAC / blocklisted funders or co-signers in the scanned window.
               </div>
@@ -769,7 +769,7 @@ export function ActivityIntelligenceView({
           <div className="rounded-2xl border border-white/[0.08] bg-black/60 p-5 sm:p-6 backdrop-blur-xl shadow-[0_8px_30px_rgba(0,0,0,0.5)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold font-sans text-white flex items-center gap-2">
-                <Waves className="h-4 w-4 text-purple-400" />
+                <Waves className="h-4 w-4 text-white" />
                 Privacy &amp; Bridge Interaction
               </h3>
               <span className="text-[10px] font-mono text-zinc-500">
@@ -784,14 +784,14 @@ export function ActivityIntelligenceView({
                   className={cn(
                     "rounded-xl border px-3 py-3",
                     family.count > 0
-                      ? "border-amber-400/25 bg-amber-500/[0.06]"
+                      ? "border-white/25 bg-white/[0.06]"
                       : "border-white/[0.07] bg-white/[0.02]",
                   )}
                 >
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-[11px] font-medium text-white">{family.label}</span>
                     {family.count > 0 ? (
-                      <span className="text-[10px] font-mono text-amber-200">{family.count}x</span>
+                      <span className="text-[10px] font-mono text-zinc-200">{family.count}x</span>
                     ) : (
                       <CheckCircle2 className="h-3 w-3 text-zinc-600" />
                     )}
@@ -819,7 +819,7 @@ export function ActivityIntelligenceView({
                         {shortAddress(program.programId, 4)}
                       </span>
                     </div>
-                    <span className="text-[10px] font-mono text-amber-200">{program.count}x</span>
+                    <span className="text-[10px] font-mono text-zinc-200">{program.count}x</span>
                   </div>
                 ))}
               </div>
@@ -842,17 +842,17 @@ export function ActivityIntelligenceView({
             </h3>
 
             {dustSignal && (
-              <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-200">
+              <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-white/25 bg-white/[0.06] px-4 py-3 text-xs text-zinc-200">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <div>
                   <div className="font-medium">{dustSignal.label}</div>
-                  <p className="mt-0.5 text-[11px] text-amber-200/80">{dustSignal.detail}</p>
+                  <p className="mt-0.5 text-[11px] text-zinc-200">{dustSignal.detail}</p>
                 </div>
               </div>
             )}
 
             {sortedSignals.length === 0 ? (
-              <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-emerald-400/20 bg-emerald-500/[0.05] px-4 py-3 text-xs text-emerald-200">
+              <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-white/20 bg-white/[0.05] px-4 py-3 text-xs text-zinc-200">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                 No exposure signals were raised from the scanned window.
               </div>
@@ -891,7 +891,7 @@ export function ActivityIntelligenceView({
             <div className="rounded-2xl border border-white/[0.08] bg-black/60 p-5 sm:p-6 backdrop-blur-xl shadow-[0_8px_30px_rgba(0,0,0,0.5)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold font-sans text-white flex items-center gap-2">
-                  <Cpu className="h-4 w-4 text-cyan-400" />
+                  <Cpu className="h-4 w-4 text-white" />
                   Scanned Transaction Window
                 </h3>
                 <span className="text-[10px] font-mono text-zinc-500">
@@ -927,7 +927,7 @@ export function ActivityIntelligenceView({
                             className={cn(
                               "rounded-full border px-2 py-0.5 text-[9px] uppercase tracking-wider",
                               hop.direction === "inbound"
-                                ? "border-emerald-400/25 bg-emerald-500/10 text-emerald-200"
+                                ? "border-white/20 bg-white/[0.08] text-zinc-200"
                                 : hop.direction === "outbound"
                                   ? "border-zinc-500/30 bg-white/[0.04] text-zinc-300"
                                   : "border-white/[0.1] bg-white/[0.03] text-zinc-400",
@@ -948,12 +948,12 @@ export function ActivityIntelligenceView({
                           {hop.sanctionedHits.length > 0 || hop.flaggedPrograms.length > 0 ? (
                             <span className="inline-flex flex-wrap gap-1">
                               {hop.sanctionedHits.length > 0 && (
-                                <span className="rounded-full border border-rose-400/30 bg-rose-500/10 px-2 py-0.5 text-[9px] uppercase tracking-wider text-rose-200">
+                                <span className="rounded-full border border-white/35 bg-white/[0.08] px-2 py-0.5 text-[9px] uppercase tracking-wider text-white">
                                   {hop.sanctionedHits.length} sanction
                                 </span>
                               )}
                               {hop.flaggedPrograms.length > 0 && (
-                                <span className="rounded-full border border-amber-400/25 bg-amber-500/[0.08] px-2 py-0.5 text-[9px] uppercase tracking-wider text-amber-200">
+                                <span className="rounded-full border border-white/25 bg-white/[0.08] px-2 py-0.5 text-[9px] uppercase tracking-wider text-zinc-200">
                                   {hop.flaggedPrograms.length} program
                                 </span>
                               )}
@@ -977,7 +977,7 @@ export function ActivityIntelligenceView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm sm:text-base font-bold text-white font-display flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 text-amber-400" />
+              <ShieldAlert className="h-4 w-4 text-white" />
               On-Chain SPL Token Rug &amp; Authority Auditor
             </h3>
             <p className="text-xs text-zinc-400 mt-1">
@@ -1023,7 +1023,7 @@ export function ActivityIntelligenceView({
         </form>
 
         {tokenAuditError && (
-          <div className="rounded-xl border border-rose-400/25 bg-rose-500/[0.06] px-4 py-2.5 text-xs text-rose-200">
+          <div className="rounded-xl border border-white/35 bg-white/[0.06] px-4 py-2.5 text-xs text-white">
             {tokenAuditError}
           </div>
         )}
@@ -1046,7 +1046,7 @@ export function ActivityIntelligenceView({
                       <span className="text-zinc-400 font-normal">{tokenAudit.name}</span>
                     )}
                     {tokenAudit.isRegulatedStablecoin && (
-                      <Badge className="rounded-full bg-emerald-500/15 text-emerald-300 border-emerald-400/30 text-[9px] px-2 py-0">
+                      <Badge className="rounded-full bg-white/[0.08] text-white border-white/20 text-[9px] px-2 py-0">
                         Regulated Stablecoin
                       </Badge>
                     )}
@@ -1078,8 +1078,8 @@ export function ActivityIntelligenceView({
                     className={cn(
                       "mt-0.5 font-mono font-semibold",
                       tokenAudit.onChain.isMintable && !tokenAudit.isRegulatedStablecoin
-                        ? "text-amber-300"
-                        : "text-emerald-300",
+                        ? "text-white"
+                        : "text-white",
                     )}
                   >
                     {tokenAudit.onChain.isMintable ? "ACTIVE" : "REVOKED"}
@@ -1091,8 +1091,8 @@ export function ActivityIntelligenceView({
                     className={cn(
                       "mt-0.5 font-mono font-semibold",
                       tokenAudit.onChain.isFreezable && !tokenAudit.isRegulatedStablecoin
-                        ? "text-rose-300"
-                        : "text-emerald-300",
+                        ? "text-white"
+                        : "text-white",
                     )}
                   >
                     {tokenAudit.onChain.isFreezable ? "ACTIVE" : "REVOKED"}
@@ -1103,7 +1103,7 @@ export function ActivityIntelligenceView({
                   <div
                     className={cn(
                       "mt-0.5 font-mono font-semibold",
-                      tokenAudit.onChain.hasPermanentDelegate ? "text-rose-300" : "text-emerald-300",
+                      tokenAudit.onChain.hasPermanentDelegate ? "text-white" : "text-white",
                     )}
                   >
                     {tokenAudit.onChain.hasPermanentDelegate ? "DETECTED" : "NONE"}
@@ -1115,8 +1115,8 @@ export function ActivityIntelligenceView({
                     className={cn(
                       "mt-0.5 font-mono font-semibold",
                       tokenAudit.onChain.hasTransferHook || tokenAudit.onChain.hasTransferFee
-                        ? "text-amber-300"
-                        : "text-emerald-300",
+                        ? "text-white"
+                        : "text-white",
                     )}
                   >
                     {tokenAudit.onChain.hasTransferHook || tokenAudit.onChain.hasTransferFee
@@ -1161,7 +1161,7 @@ export function ActivityIntelligenceView({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs font-sans">
           <div className="rounded-2xl border border-white/[0.08] bg-black/50 p-5 space-y-2.5">
             <div className="flex items-center gap-2 text-[10px] text-zinc-400">
-              <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
+              <ShieldCheck className="h-4 w-4 text-white shrink-0" />
               <span className="uppercase tracking-[0.14em]">Layer 1 · 0ms OFAC SDN</span>
             </div>
             <p className="text-zinc-300 leading-relaxed">
@@ -1173,7 +1173,7 @@ export function ActivityIntelligenceView({
 
           <div className="rounded-2xl border border-white/[0.08] bg-black/50 p-5 space-y-2.5">
             <div className="flex items-center gap-2 text-[10px] text-zinc-400">
-              <Zap className="h-4 w-4 text-cyan-400 shrink-0" />
+              <Zap className="h-4 w-4 text-white shrink-0" />
               <span className="uppercase tracking-[0.14em]">Layer 2 · Scorechain</span>
             </div>
             <p className="text-zinc-300 leading-relaxed">
@@ -1184,7 +1184,7 @@ export function ActivityIntelligenceView({
 
           <div className="rounded-2xl border border-white/[0.08] bg-black/50 p-5 space-y-2.5">
             <div className="flex items-center gap-2 text-[10px] text-zinc-400">
-              <Radar className="h-4 w-4 text-purple-400 shrink-0" />
+              <Radar className="h-4 w-4 text-white shrink-0" />
               <span className="uppercase tracking-[0.14em]">1-Hop · Funder Forensics</span>
             </div>
             <p className="text-zinc-300 leading-relaxed">

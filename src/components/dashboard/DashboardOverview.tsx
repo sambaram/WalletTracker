@@ -192,7 +192,7 @@ export function DashboardOverview({
       {/* Calm Editorial Hero */}
       <div className="border-b border-white/[0.08] pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <span className="text-[10px] font-sans uppercase tracking-[0.2em] font-bold text-emerald-400">
+          <span className="text-[10px] font-sans uppercase tracking-[0.2em] font-bold text-white">
             CADELYT TERMINAL // SURVEILLANCE
           </span>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white mt-2 font-display">
@@ -232,14 +232,14 @@ export function DashboardOverview({
             <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
               Clean Signals
             </div>
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+            <ShieldCheck className="h-3.5 w-3.5 text-white" />
           </div>
           <div className="text-2xl font-bold font-sans mt-2 tabular text-white">
             {stats.cleanRate === null ? "—" : `${stats.cleanRate}%`}
           </div>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
             <div
-              className="h-full rounded-full bg-emerald-400/80 transition-all duration-500"
+              className="h-full rounded-full bg-white transition-all duration-500"
               style={{ width: `${stats.cleanRate ?? 0}%` }}
             />
           </div>
@@ -257,7 +257,7 @@ export function DashboardOverview({
             <div className="text-[10px] font-sans uppercase tracking-wider text-zinc-400 font-medium">
               Swap / Transfer
             </div>
-            <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-400" />
+            <ArrowLeftRight className="h-3.5 w-3.5 text-white" />
           </div>
           <div className="mt-2 flex items-baseline gap-2 font-sans tabular">
             <span className="text-2xl font-bold text-white">{stats.swaps}</span>
@@ -277,7 +277,7 @@ export function DashboardOverview({
           className={cn(
             "rounded-2xl border backdrop-blur-xl p-5 shadow-[0_8px_30px_rgba(0,0,0,0.5)] transition-all",
             riskAlertCount > 0
-              ? "border-rose-400/25 bg-rose-950/20 hover:border-rose-400/40"
+              ? "border-white/35 bg-white/[0.06] hover:border-white/50"
               : "border-white/[0.08] bg-black/60 hover:border-white/[0.18]",
           )}
         >
@@ -286,9 +286,9 @@ export function DashboardOverview({
               AML / Dust Alerts
             </div>
             {riskAlertCount > 0 ? (
-              <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
+              <ShieldAlert className="h-3.5 w-3.5 text-white" />
             ) : (
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+              <CheckCircle2 className="h-3.5 w-3.5 text-zinc-300" />
             )}
           </div>
           <div className="text-2xl font-bold font-sans mt-2 tabular text-white">
@@ -332,7 +332,7 @@ export function DashboardOverview({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-4">
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.12] bg-white/[0.04]">
-                <Cpu className="h-4 w-4 text-emerald-400" />
+                <Cpu className="h-4 w-4 text-white" />
               </div>
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-zinc-500">
@@ -340,7 +340,7 @@ export function DashboardOverview({
                 </div>
                 <div className="text-sm font-bold text-white flex flex-wrap items-center gap-2 mt-0.5">
                   <span>{behaviorProfile.archetypeLabel}</span>
-                  <Badge className="rounded-full border border-emerald-400/30 bg-emerald-500/10 text-emerald-200 text-[9px] font-mono px-2 py-0">
+                  <Badge className="rounded-full border border-white/25 bg-white/[0.10] text-white text-[9px] font-mono px-2 py-0">
                     Rule Match {behaviorProfile.confidenceScore}%
                   </Badge>
                 </div>
@@ -391,12 +391,12 @@ export function DashboardOverview({
                             {meta?.symbol ?? shortAddress(tf.mint, 4)}
                           </span>
                           {tf.isRoundTripFlip && (
-                            <span className="rounded border border-amber-400/30 bg-amber-500/10 px-1 py-0 text-[9px] text-amber-200 font-mono">
+                            <span className="rounded border border-white/25 bg-white/[0.08] px-1 py-0 text-[9px] text-zinc-200 font-mono">
                               FLIP
                             </span>
                           )}
                           {meta && meta.riskScore >= 45 && (
-                            <span className="rounded border border-rose-400/30 bg-rose-500/15 px-1 py-0 text-[9px] text-rose-200 font-mono">
+                            <span className="rounded border border-white bg-white px-1 py-0 text-[9px] text-black font-bold font-mono">
                               RUG RISK
                             </span>
                           )}
@@ -410,10 +410,10 @@ export function DashboardOverview({
                           className={cn(
                             "text-xs font-semibold",
                             tf.direction === "accumulated"
-                              ? "text-emerald-300"
+                              ? "text-white"
                               : tf.direction === "distributed"
-                                ? "text-rose-300"
-                                : "text-zinc-400",
+                                ? "text-zinc-300"
+                                : "text-zinc-500",
                           )}
                         >
                           {tf.netUiAmount !== null
@@ -529,7 +529,7 @@ export function DashboardOverview({
                         {wallet.label || "Target Wallet"}
                       </span>
                       {sanction.sanctioned && (
-                        <Badge className="rounded-full bg-red-500/15 text-red-300 border border-red-500/35 text-[9px] font-sans uppercase py-0 px-2 h-4">
+                        <Badge className="rounded-full bg-white text-black border border-white text-[9px] font-sans font-bold uppercase py-0 px-2 h-4">
                           OFAC Sanctioned
                         </Badge>
                       )}
@@ -584,8 +584,8 @@ export function DashboardOverview({
         )}
 
         {!isLoadingStats && !hasLoadedStats && wallets.length > 0 && (
-          <p className="flex items-center gap-2 text-[11px] font-sans text-amber-300/80 px-1">
-            <AlertTriangle className="h-3 w-3" />
+          <p className="flex items-center gap-2 text-[11px] font-sans text-zinc-400 px-1">
+            <AlertTriangle className="h-3 w-3 text-zinc-300" />
             Stored activity is not available yet. Open Live Activity to run the first sync.
           </p>
         )}

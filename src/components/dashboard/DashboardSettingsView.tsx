@@ -352,9 +352,9 @@ export function DashboardSettingsView({
           {telegramStatus?.isLinked && (
             <Badge
               variant="outline"
-              className="rounded-full border-emerald-400/25 bg-emerald-500/10 px-2.5 text-[10px] text-emerald-300"
+              className="rounded-full border-white/25 bg-white/[0.10] px-2.5 text-[10px] text-white"
             >
-              <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.65)]" />
+              <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.7)]" />
               Connected
             </Badge>
           )}
@@ -368,8 +368,8 @@ export function DashboardSettingsView({
             Checking Telegram connection status...
           </div>
         ) : statusQuery.isError ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-400/20 bg-rose-500/[0.06] p-3.5">
-            <span className="text-xs text-rose-200">Telegram status is unavailable.</span>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/20 bg-white/[0.04] p-3.5">
+            <span className="text-xs text-zinc-200">Telegram status is unavailable.</span>
             <Button
               size="sm"
               variant="ghost"
@@ -403,7 +403,7 @@ export function DashboardSettingsView({
             {telegramStatus.lastDelivery && (
               <div className="flex items-center justify-between text-xs font-sans text-zinc-400 p-2.5 rounded-lg bg-black/40 border border-white/5">
                 <span>Last Alert Status</span>
-                <span className="uppercase text-[10px] font-mono font-medium text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                <span className="uppercase text-[10px] font-mono font-medium text-white bg-white/[0.08] px-2 py-0.5 rounded border border-white/20">
                   {telegramStatus.lastDelivery.status.toUpperCase()}
                 </span>
               </div>
@@ -428,7 +428,7 @@ export function DashboardSettingsView({
                 variant="ghost"
                 onClick={handleDisconnectTelegram}
                 disabled={isDisconnecting}
-                className="h-9 rounded-full border border-rose-400/25 px-4 text-xs text-rose-200 hover:bg-rose-500/10 hover:text-rose-100"
+                className="h-9 rounded-full border border-white/20 px-4 text-xs text-zinc-200 hover:bg-white/[0.08] hover:text-white"
               >
                 {isDisconnecting ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -447,7 +447,7 @@ export function DashboardSettingsView({
             </p>
 
             {!telegramStatus?.isConfigured && (
-              <p className="rounded-xl border border-amber-400/20 bg-amber-500/[0.06] p-3 text-xs text-amber-200">
+              <p className="rounded-xl border border-white/20 bg-white/[0.04] p-3 text-xs text-zinc-200">
                 Bot Token Configuration Required: TELEGRAM_BOT_TOKEN is incomplete or not configured
                 on the server.
               </p>
@@ -686,7 +686,7 @@ export function DashboardSettingsView({
       </div>
 
       {/* Session Termination */}
-      <div className="cadelyt-enter cadelyt-delay-4 rounded-[20px] border border-rose-500/25 bg-gradient-to-br from-rose-950/30 via-[#15080f]/80 to-[#0a060c]/85 backdrop-blur-2xl shadow-[0_18px_44px_-18px_rgba(244,63,94,0.28),inset_0_1px_0_rgba(255,255,255,0.1)] p-5 sm:p-6">
+      <div className="cadelyt-enter cadelyt-delay-4 rounded-[20px] border border-white/20 bg-black/75 backdrop-blur-2xl shadow-[0_18px_44px_-18px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.1)] p-5 sm:p-6">
         <h2 className="text-sm font-semibold tracking-tight text-white mb-1">Terminate Session</h2>
         <p className="text-xs text-zinc-400 mb-4 leading-relaxed">
           Safely invalidate your current authentication token and exit the CADELYT terminal.
@@ -694,9 +694,9 @@ export function DashboardSettingsView({
 
         <Button
           size="sm"
-          variant="destructive"
+          variant="outline"
           onClick={onSignOut}
-          className="h-9 px-4 rounded-full bg-rose-500/15 text-rose-200 border border-rose-400/35 hover:bg-rose-500/25 text-xs font-medium cursor-pointer transition-all"
+          className="h-9 px-4 rounded-full bg-white/[0.08] text-white border border-white/25 hover:bg-white hover:text-black text-xs font-medium cursor-pointer transition-all"
         >
           <LogOut className="mr-1.5 h-3.5 w-3.5" />
           Sign Out of Terminal

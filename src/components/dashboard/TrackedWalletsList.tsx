@@ -284,7 +284,7 @@ export function TrackedWalletsList({
                         {sanctionCheck.sanctioned && (
                           <Badge
                             title={`AML Alert: ${sanctionCheck.entry?.entityName ?? "Sanctioned Entity"} (${sanctionCheck.entry?.program ?? "OFAC-SDN"})`}
-                            className="rounded-full bg-red-500/15 text-red-300 border border-red-500/35 text-[9px] font-sans uppercase py-0 px-2 h-4"
+                            className="rounded-full bg-white text-black border border-white text-[9px] font-sans font-bold uppercase py-0 px-2 h-4"
                           >
                             OFAC Sanctioned
                           </Badge>

@@ -100,18 +100,18 @@ export function WalletPortfolioCard({
       )}
     >
       {/* Background glow accent */}
-      <div className="absolute top-0 right-0 -mr-20 -mt-20 w-64 h-64 rounded-full bg-cyan-500/5 blur-3xl pointer-events-none" />
+      <div className="absolute top-0 right-0 -mr-20 -mt-20 w-64 h-64 rounded-full bg-white/[0.03] blur-3xl pointer-events-none" />
 
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-cyan-400">
+          <div className="w-10 h-10 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-white">
             <Wallet className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-sm font-semibold tracking-tight text-white">Live On-Chain Holdings</h3>
-              <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" title="Live RPC state" />
+              <span className="flex h-2 w-2 rounded-full bg-white animate-pulse" title="Live RPC state" />
               <a
                 href={`https://solscan.io/account/${address}`}
                 target="_blank"
@@ -137,7 +137,7 @@ export function WalletPortfolioCard({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-colors disabled:opacity-50 cursor-pointer"
             title="Refresh portfolio from blockchain"
           >
-            <RefreshCw className={cn("w-3.5 h-3.5", query.isFetching && "animate-spin text-cyan-400")} />
+            <RefreshCw className={cn("w-3.5 h-3.5", query.isFetching && "animate-spin text-white")} />
             <span>{query.isFetching ? "Syncing…" : "Refresh"}</span>
           </button>
         </div>
@@ -151,7 +151,7 @@ export function WalletPortfolioCard({
         </div>
       ) : query.isError ? (
         <div className="py-8 text-center text-xs text-zinc-400 space-y-2.5">
-          <p className="text-red-400 font-medium">Failed to query on-chain balances</p>
+          <p className="text-white font-medium">Failed to query on-chain balances</p>
           <p className="text-[11px] text-zinc-500 max-w-sm mx-auto">{query.error?.message}</p>
           <button
             type="button"
@@ -176,7 +176,7 @@ export function WalletPortfolioCard({
 
             <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
               <span className="text-[10px] uppercase font-sans tracking-wider text-zinc-500">Native SOL Balance</span>
-              <div className="text-xl font-bold font-mono tracking-tight text-emerald-400 mt-1">
+              <div className="text-xl font-bold font-mono tracking-tight text-white mt-1">
                 {formatCryptoAmount(snapshot.solBalance)} SOL
               </div>
               <span className="text-[11px] text-zinc-400 mt-1 block">
@@ -187,12 +187,12 @@ export function WalletPortfolioCard({
             <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
               <span className="text-[10px] uppercase font-sans tracking-wider text-zinc-500">SPL Security Scan</span>
               <div className="flex items-center gap-2 mt-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <ShieldCheck className="w-4 h-4 text-white" />
                 <span className="text-xs font-medium text-zinc-200">
                   {snapshot.tokensCount - snapshot.spamTokensCount} Clean Assets
                 </span>
               </div>
-              <span className="text-[11px] text-amber-400/90 mt-1 block">
+              <span className="text-[11px] text-zinc-400 mt-1 block">
                 {snapshot.spamTokensCount > 0 ? `${snapshot.spamTokensCount} spam/dust assets flagged` : "0 high-risk rug flags"}
               </span>
             </div>
@@ -207,7 +207,7 @@ export function WalletPortfolioCard({
                 placeholder="Search symbol, name, mint…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-white/[0.03] border border-white/10 text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50"
+                className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-white/[0.03] border border-white/10 text-white placeholder-zinc-500 focus:outline-none focus:border-white/35"
               />
             </div>
 
@@ -218,7 +218,7 @@ export function WalletPortfolioCard({
                 className={cn(
                   "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans border transition-all cursor-pointer",
                   hideDust
-                    ? "bg-cyan-500/10 text-cyan-300 border-cyan-500/30"
+                    ? "bg-white text-black border-white font-medium"
                     : "bg-white/[0.04] text-zinc-400 border-white/10 hover:text-white",
                 )}
               >
@@ -254,7 +254,7 @@ export function WalletPortfolioCard({
                       <tr className="hover:bg-white/[0.02] transition-colors">
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-3">
-                            <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-purple-500 to-cyan-400 flex items-center justify-center text-[10px] font-bold text-black flex-shrink-0">
+                            <div className="w-7 h-7 rounded-full bg-white text-black flex items-center justify-center text-[10px] font-bold flex-shrink-0">
                               SOL
                             </div>
                             <div className="min-w-0">
@@ -272,11 +272,11 @@ export function WalletPortfolioCard({
                         <td className="py-3 px-4 text-right font-mono text-zinc-300">
                           {snapshot.solPriceUsd ? `$${snapshot.solPriceUsd.toFixed(2)}` : "--"}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono font-semibold text-emerald-400">
+                        <td className="py-3 px-4 text-right font-mono font-semibold text-white">
                           {formatUsd(snapshot.solValueUsd)}
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-white/[0.08] text-white border border-white/20">
                             <ShieldCheck className="w-3 h-3" />
                             Native L1
                           </span>
@@ -290,7 +290,7 @@ export function WalletPortfolioCard({
                         key={token.mint}
                         className={cn(
                           "hover:bg-white/[0.02] transition-colors",
-                          token.isSpamDust && "opacity-75 bg-amber-950/[0.03]",
+                          token.isSpamDust && "opacity-60",
                         )}
                       >
                         <td className="py-3 px-4">
@@ -324,7 +324,7 @@ export function WalletPortfolioCard({
                                   href={`https://solscan.io/token/${token.mint}`}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="hover:text-cyan-400 transition-colors"
+                                  className="hover:text-white transition-colors"
                                   title="View on Solscan"
                                 >
                                   <ExternalLink className="w-2.5 h-2.5" />
@@ -344,7 +344,7 @@ export function WalletPortfolioCard({
 
                         <td className="py-3 px-4 text-right font-mono font-medium text-white">
                           {token.valueUsd !== null ? (
-                            <span className={cn(token.valueUsd >= 50 && "text-emerald-400 font-semibold")}>
+                            <span className={cn(token.valueUsd >= 50 && "text-white font-semibold")}>
                               {formatUsd(token.valueUsd)}
                             </span>
                           ) : (
@@ -355,7 +355,7 @@ export function WalletPortfolioCard({
                         <td className="py-3 px-4 text-right">
                           {token.riskScore >= 60 ? (
                             <span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-red-500/15 text-red-300 border border-red-500/30"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white text-black border border-white"
                               title={`Flagged high risk (Score: ${token.riskScore})`}
                             >
                               <AlertTriangle className="w-3 h-3" />
@@ -363,7 +363,7 @@ export function WalletPortfolioCard({
                             </span>
                           ) : token.onChain?.mintAuthority ? (
                             <span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-white/[0.08] text-zinc-200 border border-white/25"
                               title="Mint authority remains active (inflationary)"
                             >
                               <Flame className="w-3 h-3" />
@@ -371,7 +371,7 @@ export function WalletPortfolioCard({
                             </span>
                           ) : token.onChain?.freezeAuthority ? (
                             <span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-yellow-500/15 text-yellow-300 border border-yellow-500/30"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-white/[0.06] text-zinc-300 border border-dashed border-white/25"
                               title="Freeze authority remains active"
                             >
                               Freezeable
