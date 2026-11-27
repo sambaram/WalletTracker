@@ -244,7 +244,20 @@ export async function handleTelegramWebhookRequest(
     if (botToken) {
       try {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { formatWalletUuid } = await import("./wallets.functions");
+        const { formatWalletUuid, validateTrackableWallet } = await import("./wallets.functions");
+        const check = validateTrackableWallet(parsed.walletAddress);
+        if (!check.ok) {
+          await sendTelegramMessage(
+            "⚠️ <b>Cannot link address:</b> " + check.error,
+            { botToken, chatId: parsed.chatId, timeoutMs: 8000 },
+            fetch,
+            { parse_mode: "HTML" }
+          );
+          return new Response(JSON.stringify({ ok: true, action: "blocked_link" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
         const userId = formatWalletUuid(parsed.walletAddress);
 
         await supabaseAdmin.from("telegram_links").upsert(

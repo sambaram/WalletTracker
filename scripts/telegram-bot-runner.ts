@@ -20,7 +20,7 @@ import { parseTelegramActionUpdate } from "../src/lib/telegram-link-webhook";
 import { formatTelegramAirdropPoints } from "../src/lib/telegram-points";
 import { formatTelegramAlert, buildTelegramAlertKeyboard } from "../src/lib/telegram-alert";
 import { unpackTokenDeltasAndIntelligence } from "../src/lib/activity.functions";
-import { formatWalletUuid } from "../src/lib/wallets.functions";
+import { formatWalletUuid, validateTrackableWallet } from "../src/lib/wallets.functions";
 import { createClient } from "@supabase/supabase-js";
 
 // --- 1. Environment & Config Loading ---
@@ -201,6 +201,11 @@ async function handleUpdate(update: any): Promise<void> {
       return;
     }
     try {
+      const check = validateTrackableWallet(parsed.walletAddress);
+      if (!check.ok) {
+        await sendTelegramMessage(chatId, "⚠️ <b>Cannot link address:</b> " + check.error);
+        return;
+      }
       const userId = formatWalletUuid(parsed.walletAddress);
       await supabaseAdmin.from("telegram_links").upsert(
         {
@@ -766,6 +771,36 @@ function startHealthServer(): http.Server {
           res.end(JSON.stringify({ ok: true }));
         } catch (err: any) {
           res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: err.message }));
+        }
+      });
+      return;
+    }
+
+        // QuickNode Streams Webhook receiver on Fly.io
+    if (req.method === "POST" && (url.pathname === "/api/webhooks/quicknode-stream" || url.pathname === "/quicknode")) {
+      const { handleQuickNodeStreamRequest } = await import("../src/lib/quicknode-stream.server");
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (v) headers.set(k, Array.isArray(v) ? v.join(", ") : v);
+      }
+      const bodyBuf: Buffer[] = [];
+      req.on("data", (chunk) => bodyBuf.push(Buffer.from(chunk)));
+      req.on("end", async () => {
+        try {
+          const webReq = new Request("http://localhost:" + PORT + url.pathname, {
+            method: "POST",
+            headers,
+            body: Buffer.concat(bodyBuf),
+          });
+          const webRes = await handleQuickNodeStreamRequest(webReq);
+          res.writeHead(webRes.status, {
+            "Content-Type": webRes.headers.get("content-type") || "application/json",
+          });
+          const resBody = await webRes.text();
+          res.end(resBody);
+        } catch (err: any) {
+          res.writeHead(500, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: false, error: err.message }));
         }
       });
