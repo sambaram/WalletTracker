@@ -441,7 +441,7 @@ async function handleUpdate(update: any): Promise<void> {
               "<b>Commands:</b>",
               "/wallets — View tracked wallets",
               "/status — Live stream status & health",
-              "/points — Season 1 airdrop points",
+              "/stats — Monitored activity & statistics",
               "/referral — Your 35% commission link",
               "/help — Review all commands",
               "",
