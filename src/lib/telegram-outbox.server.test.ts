@@ -1234,3 +1234,147 @@ describe("Telegram zero-noise delivery gate", () => {
     expect(send.mock.calls[0]?.[0]).toContain("[SCAM / AML WARNING]");
   });
 });
+
+describe("processOutboxAlerts token market enrichment", () => {
+  it("resolves the symbol and USD price so the alert matches the dashboard row", async () => {
+    const mint = "7YC2VCbnqRVR5RUVEj9RQ73jZEfV7ybNeysytAepump";
+    const activity: AlertActivityItem = {
+      ...makeActivity("act-enriched", VALID_SIG),
+      classification: "swap",
+      swap_direction: "buy",
+      token_mint: mint,
+      token_symbol: "Pump.fun",
+      token_amount_ui: 213944.0224,
+      sol_delta_lamports: "-500010000",
+      token_deltas: [
+        {
+          mint: "So11111111111111111111111111111111111111112",
+          amountDelta: "-500000000",
+          decimals: 9,
+          uiAmountDelta: -0.5,
+        },
+        {
+          mint,
+          amountDelta: "213944022400",
+          decimals: 6,
+          uiAmountDelta: 213944.0224,
+        },
+      ],
+      involvement: "OBSERVED_ONLY",
+      is_signer: false,
+      is_fee_payer: false,
+      wallet_fee_lamports: 0,
+      network_fee_lamports: 5923,
+      block_time: "2026-11-27T13:38:44.000Z",
+    };
+
+    const sentTexts: string[] = [];
+    const db: TelegramOutboxDb = {
+      getUserLinkedChat: async () => ({ chatId: "900100200", error: null }),
+      enqueuePendingAlerts: async (records) => ({ count: records.length, error: null }),
+      claimPendingAlerts: async () => ({
+        records: [
+          {
+            activity_id: activity.id,
+            user_id: "u-market",
+            wallet_id: "wallet-111",
+            chat_id: "900100200",
+            status: "processing",
+            attempts: 0,
+            claim_version: 1,
+          },
+        ],
+        error: null,
+      }),
+      releaseClaimedAlert: async () => ({ success: true, error: null }),
+      markAlertDelivered: async () => ({ success: true, error: null }),
+      markAlertFailed: async () => ({ success: true, error: null }),
+    };
+
+    const resolveTokenMarket = vi.fn(async () => ({
+      [mint]: { symbol: "WINSTON", priceUsd: 0.00017165 },
+    }));
+
+    const result = await processOutboxAlerts(
+      {
+        userId: "u-market",
+        walletId: "wallet-111",
+        walletAddress: "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
+        walletLabel: "Decu",
+        newActivities: [activity],
+      },
+      {
+        db,
+        readBotToken: () => "123:TOKEN",
+        resolveTokenMarket,
+        sendTelegramMessage: async (text) => {
+          sentTexts.push(text);
+          return { ok: true };
+        },
+      },
+    );
+
+    expect(resolveTokenMarket).toHaveBeenCalledWith([mint]);
+    expect(result.sent).toBe(1);
+    expect(sentTexts[0]).toContain("$WINSTON");
+    expect(sentTexts[0]).toContain("0.5 SOL → 213.9K WINSTON");
+    expect(sentTexts[0]).toContain("≈$36.72");
+    // The raw mint must never leak into the alert body.
+    expect(sentTexts[0]).not.toContain(mint);
+  });
+
+  it("still delivers when market enrichment fails", async () => {
+    const sentTexts: string[] = [];
+    const activity: AlertActivityItem = {
+      ...makeActivity("act-enrich-failure", VALID_SIG),
+      classification: "swap",
+      swap_direction: "buy",
+      token_mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+    };
+
+    const db: TelegramOutboxDb = {
+      getUserLinkedChat: async () => ({ chatId: "900100200", error: null }),
+      enqueuePendingAlerts: async (records) => ({ count: records.length, error: null }),
+      claimPendingAlerts: async () => ({
+        records: [
+          {
+            activity_id: activity.id,
+            user_id: "u-market",
+            wallet_id: "wallet-111",
+            chat_id: "900100200",
+            status: "processing",
+            attempts: 0,
+            claim_version: 1,
+          },
+        ],
+        error: null,
+      }),
+      releaseClaimedAlert: async () => ({ success: true, error: null }),
+      markAlertDelivered: async () => ({ success: true, error: null }),
+      markAlertFailed: async () => ({ success: true, error: null }),
+    };
+
+    const result = await processOutboxAlerts(
+      {
+        userId: "u-market",
+        walletId: "wallet-111",
+        walletAddress: "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
+        newActivities: [activity],
+      },
+      {
+        db,
+        readBotToken: () => "123:TOKEN",
+        resolveTokenMarket: async () => {
+          throw new Error("dexscreener_unavailable");
+        },
+        sendTelegramMessage: async (text) => {
+          sentTexts.push(text);
+          return { ok: true };
+        },
+      },
+    );
+
+    expect(result.sent).toBe(1);
+    expect(sentTexts[0]).toContain("🟢 BUY");
+  });
+});

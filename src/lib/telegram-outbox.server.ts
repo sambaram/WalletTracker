@@ -116,6 +116,7 @@ export type AlertActivityItem = FormattableActivity & {
   id: string;
   wallet_id: string;
   token_deltas?: TokenDelta[] | null;
+  token_amount_ui?: number | null;
   sol_delta_lamports?: string | null;
 };
 
@@ -424,6 +425,11 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
               targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
                 ? Math.abs(targetDelta.uiAmountDelta).toLocaleString(undefined, { maximumFractionDigits: 4 })
                 : null,
+            token_amount_ui:
+              targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
+                ? Math.abs(targetDelta.uiAmountDelta)
+                : null,
+            token_deltas,
             swap_direction: swapDirection,
             sol_delta_lamports: solDeltaLamports,
           };
@@ -440,6 +446,12 @@ export type OutboxDispatchServices = {
   db: TelegramOutboxDb;
   readBotToken?: () => string | null;
   publicChannelServices?: PublicChannelDispatchServices;
+  /**
+   * Resolves token symbol + USD price for alert enrichment so the Telegram
+   * message matches the dashboard row (symbol instead of a raw mint, plus a USD
+   * estimate). Optional/injectable so tests never touch the network.
+   */
+  resolveTokenMarket?: TokenMarketResolver;
   sendTelegramMessage?: (
     text: string,
     config: TelegramConfig,
@@ -447,6 +459,19 @@ export type OutboxDispatchServices = {
     options?: TelegramSendOptions,
   ) => Promise<TelegramSendResult>;
 };
+
+export type TokenMarketResolver = (
+  mints: string[],
+) => Promise<Record<string, { symbol?: string | null; priceUsd?: number | null }>>;
+
+type ResolvedMarketSnapshot = { symbol: string | null; priceUsd: number | null };
+
+async function defaultResolveTokenMarket(
+  mints: string[],
+): Promise<Record<string, { symbol?: string | null; priceUsd?: number | null }>> {
+  const { resolveTokenMarketSnapshots } = await import("./token-intelligence.server");
+  return resolveTokenMarketSnapshots(mints);
+}
 
 export type OutboxDispatchOptions = {
   claimLimit?: number;
@@ -489,6 +514,58 @@ async function reserveTelegramSendSlot(
         }));
     await sleep(waitMs);
   }
+}
+
+const PLACEHOLDER_TOKEN_SYMBOLS = new Set(["pump.fun", "pumpfun"]);
+
+/**
+ * Ingestion writes "Pump.fun" as a placeholder ticker when it only knows the mint
+ * suffix. That placeholder must never mask a symbol resolved from market data.
+ */
+function useTokenSymbol(value: string | null | undefined): string | null {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  if (!trimmed) return null;
+  return PLACEHOLDER_TOKEN_SYMBOLS.has(trimmed.toLowerCase()) ? null : trimmed;
+}
+
+/**
+ * Loads symbol + USD price for every distinct token mint in the batch so alert
+ * text mirrors the dashboard. Failures are non-fatal: alerts still deliver with
+ * the DB-only fields.
+ */
+async function loadMarketSnapshots(
+  activities: Iterable<AlertActivityItem>,
+  resolver: TokenMarketResolver | undefined,
+): Promise<Map<string, ResolvedMarketSnapshot>> {
+  const snapshots = new Map<string, ResolvedMarketSnapshot>();
+  if (typeof resolver !== "function") return snapshots;
+
+  const mints: string[] = [];
+  for (const activity of activities) {
+    const mint = typeof activity.token_mint === "string" ? activity.token_mint.trim() : "";
+    if (mint && !mints.includes(mint)) mints.push(mint);
+  }
+  if (mints.length === 0) return snapshots;
+
+  try {
+    const resolved = await resolver(mints.slice(0, 30));
+    for (const [mint, snapshot] of Object.entries(resolved ?? {})) {
+      snapshots.set(mint, {
+        symbol: typeof snapshot?.symbol === "string" ? snapshot.symbol : null,
+        priceUsd:
+          typeof snapshot?.priceUsd === "number" && Number.isFinite(snapshot.priceUsd)
+            ? snapshot.priceUsd
+            : null,
+      });
+    }
+  } catch (err) {
+    console.warn(
+      "[telegram-outbox] token market enrichment skipped:",
+      err instanceof Error ? err.message : "unknown_error",
+    );
+  }
+
+  return snapshots;
 }
 
 /**
@@ -723,6 +800,13 @@ export async function processOutboxAlerts(
     };
   }
 
+  // Enrich the whole claim batch with one market lookup so the message text
+  // matches what the dashboard renders (resolved symbol + USD estimate).
+  const marketByMint = await loadMarketSnapshots(
+    activityMap.values(),
+    services.resolveTokenMarket ?? defaultResolveTokenMarket,
+  );
+
   let sentCount = 0;
   let rateLimitCooldownSeconds = 0;
   const handled = new Set<string>();
@@ -748,6 +832,18 @@ export async function processOutboxAlerts(
       return;
     }
 
+    const market = act.token_mint ? marketByMint.get(act.token_mint) : undefined;
+    const tokenAmountUi =
+      typeof act.token_amount_ui === "number" && Number.isFinite(act.token_amount_ui)
+        ? Math.abs(act.token_amount_ui)
+        : typeof act.token_amount === "number" && Number.isFinite(act.token_amount)
+          ? Math.abs(act.token_amount)
+          : null;
+    const valueUsd =
+      tokenAmountUi !== null && typeof market?.priceUsd === "number"
+        ? tokenAmountUi * market.priceUsd
+        : null;
+
     const message = formatTelegramAlert({
       signature: act.signature,
       status: act.status,
@@ -764,7 +860,11 @@ export async function processOutboxAlerts(
       network_fee_lamports: act.network_fee_lamports ?? null,
       mev_tip: act.mev_tip ?? null,
       token_mint: act.token_mint ?? null,
-      token_symbol: act.token_symbol ?? null,
+      token_symbol: useTokenSymbol(act.token_symbol) ?? market?.symbol ?? null,
+      token_amount: act.token_amount ?? null,
+      token_amount_ui: tokenAmountUi,
+      value_usd: valueUsd,
+      token_deltas: act.token_deltas ?? null,
       swap_direction: act.swap_direction ?? null,
       sol_delta_lamports: act.sol_delta_lamports ?? null,
       intelligence: act.intelligence ?? null,

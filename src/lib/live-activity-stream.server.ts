@@ -380,6 +380,10 @@ export async function handleLiveActivityStreamRequest(
                     targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
                       ? Math.abs(targetDelta.uiAmountDelta).toLocaleString(undefined, { maximumFractionDigits: 4 })
                       : null;
+                  const tokenAmountUi =
+                    targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
+                      ? Math.abs(targetDelta.uiAmountDelta)
+                      : null;
                   const solDeltaLamports =
                     row.sol_delta_lamports ??
                     row.intelligence?.sol_delta_lamports ??
@@ -415,6 +419,7 @@ export async function handleLiveActivityStreamRequest(
                                 (targetDelta as { symbol?: string })?.symbol ??
                                 (targetMint?.endsWith("pump") ? "Pump.fun" : null),
                               token_amount: tokenAmount,
+                              token_amount_ui: tokenAmountUi,
                               swap_direction: targetDelta
                                 ? isQuoteMint(targetMint)
                                   ? ("swap" as const)

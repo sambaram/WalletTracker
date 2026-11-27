@@ -543,3 +543,89 @@ export async function scanTokenSecurityAndMarket(
 
   return output;
 }
+
+export interface TokenMarketSnapshot {
+  symbol: string | null;
+  priceUsd: number | null;
+}
+
+const MARKET_SNAPSHOT_TTL_MS = 5 * 60 * 1000;
+const MARKET_SNAPSHOT_MAX = 500;
+const marketSnapshotCache = new Map<
+  string,
+  { value: TokenMarketSnapshot; expiresAt: number }
+>();
+
+export function _resetTokenMarketSnapshotCache(): void {
+  marketSnapshotCache.clear();
+}
+
+/**
+ * Cheap DexScreener-only lookup (symbol + USD price) used by alert delivery so a
+ * Telegram alert names the same token and shows the same USD estimate as the
+ * dashboard, without paying for full mint-account decoding on every send.
+ *
+ * Never throws: a failed or unconfigured lookup simply yields no metadata, and
+ * callers keep their existing fallbacks.
+ */
+export async function resolveTokenMarketSnapshots(
+  rawMints: readonly string[],
+  options: { fetchImpl?: typeof fetch | undefined; now?: number | undefined } = {},
+): Promise<Record<string, TokenMarketSnapshot>> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const now = options.now ?? Date.now();
+  const output: Record<string, TokenMarketSnapshot> = {};
+
+  const uniqueMints = Array.from(
+    new Set(rawMints.map((m) => m.trim()).filter((m) => isValidSolanaAddress(m))),
+  ).slice(0, 30);
+
+  const toFetch: string[] = [];
+  for (const mint of uniqueMints) {
+    const cached = marketSnapshotCache.get(mint);
+    if (cached && cached.expiresAt > now) {
+      output[mint] = cached.value;
+    } else {
+      toFetch.push(mint);
+    }
+  }
+
+  if (toFetch.length === 0) return output;
+
+  let dexMap: Map<string, DexPairRaw>;
+  try {
+    dexMap = await fetchDexScreenerBatch(toFetch, fetchImpl);
+  } catch {
+    return output;
+  }
+
+  for (const mint of toFetch) {
+    const pair = dexMap.get(mint);
+    const stableMeta = REGULATED_STABLECOIN_MINTS.get(mint);
+    const symbol =
+      (mint === WSOL_MINT ? "SOL" : undefined) ??
+      stableMeta?.symbol ??
+      pair?.baseToken?.symbol ??
+      null;
+    const rawPrice = pair?.priceUsd ? Number(pair.priceUsd) : null;
+    const priceUsd = rawPrice !== null && Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : null;
+
+    const value: TokenMarketSnapshot = {
+      symbol: symbol ? symbol.slice(0, 24) : null,
+      priceUsd,
+    };
+
+    // Never cache or return an empty snapshot: a transient DEX failure should be
+    // retried on the next alert instead of muting enrichment for the whole TTL.
+    if (value.symbol === null && value.priceUsd === null) continue;
+
+    if (marketSnapshotCache.size >= MARKET_SNAPSHOT_MAX) {
+      const oldestKey = marketSnapshotCache.keys().next().value;
+      if (oldestKey) marketSnapshotCache.delete(oldestKey);
+    }
+    marketSnapshotCache.set(mint, { value, expiresAt: now + MARKET_SNAPSHOT_TTL_MS });
+    output[mint] = value;
+  }
+
+  return output;
+}

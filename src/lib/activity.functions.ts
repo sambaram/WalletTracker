@@ -824,6 +824,10 @@ export async function runSync(
           targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
             ? Math.abs(targetDelta.uiAmountDelta).toLocaleString(undefined, { maximumFractionDigits: 4 })
             : null,
+        token_amount_ui:
+          targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
+            ? Math.abs(targetDelta.uiAmountDelta)
+            : null,
         swap_direction: targetDelta
           ? isQuoteMint(targetMint)
             ? ("swap" as const)

@@ -668,7 +668,6 @@ describe("runSync - Telegram alert delivery integration", () => {
     expect(fakeSendTelegram).toHaveBeenCalledTimes(1);
     const [msg, cfg] = fakeSendTelegram.mock.calls[0]!;
     expect(cfg.chatId).toBe("99999");
-    expect(msg).toContain("🔔 CADELYT Alert: New Activity Detected");
     expect(msg).toContain("🔔 CADELYT Alert");
   });
 

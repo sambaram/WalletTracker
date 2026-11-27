@@ -649,7 +649,8 @@ async function processOutboxBatch(): Promise<void> {
       });
 
       const sent = await sendTelegramMessage(chatId, alertText, {
-        parse_mode: "HTML",
+        // formatTelegramAlert emits plain text (labels may contain "<" or "&"),
+        // so never ask Telegram to parse it as HTML.
         reply_markup: keyboard,
       });
 

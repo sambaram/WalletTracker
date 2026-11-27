@@ -33,6 +33,17 @@ export type FormattableActivity = {
   token_mint?: string | null;
   token_symbol?: string | null;
   token_amount?: string | number | null;
+  /** Raw token ui amount (not pre-formatted) used for the compact flow line. */
+  token_amount_ui?: number | null;
+  /** USD estimate derived from a live price feed; omitted when unknown. */
+  value_usd?: number | null;
+  /** On-chain token balance deltas, used to mirror the dashboard FLOW column. */
+  token_deltas?: ReadonlyArray<{
+    mint?: string | null;
+    amountDelta?: string | null;
+    decimals?: number | null;
+    uiAmountDelta?: number | null;
+  }> | null;
   swap_direction?: "buy" | "sell" | "swap" | null;
   sol_delta_lamports?: string | number | bigint | null;
   intelligence?: {
@@ -88,7 +99,41 @@ function formatLamportsToSol(lamports: number | null | undefined): string | null
   return `${formatted} SOL`;
 }
 
-function formatSignedLamports(value: string | number | bigint | null | undefined): string | null {
+const WSOL_MINT = "So11111111111111111111111111111111111111112";
+
+function trimTrailingZeros(value: string): string {
+  return value.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+
+/**
+ * Dashboard-style compact amount: 213944 -> "213.9K", 1500000 -> "1.5M".
+ * Hand-rolled (no Intl) so alert text stays byte-identical across runtimes.
+ */
+function formatCompactAmount(value: number): string {
+  if (!Number.isFinite(value)) return "";
+  const abs = Math.abs(value);
+  if (abs === 0) return "0";
+  if (abs >= 1_000_000_000) return `${trimTrailingZeros((abs / 1_000_000_000).toFixed(1))}B`;
+  if (abs >= 1_000_000) return `${trimTrailingZeros((abs / 1_000_000).toFixed(1))}M`;
+  if (abs >= 10_000) return `${trimTrailingZeros((abs / 1_000).toFixed(1))}K`;
+  if (abs >= 100) return Math.round(abs).toString();
+  if (abs >= 1) return trimTrailingZeros(abs.toFixed(1));
+  if (abs < 0.0001) return "<0.0001";
+  return trimTrailingZeros(abs.toPrecision(3));
+}
+
+/** Formats a SOL magnitude (no sign) for the compact flow line. */
+function formatSolMagnitude(value: number): string | null {
+  if (!Number.isFinite(value) || value === 0) return null;
+  const abs = Math.abs(value);
+  if (abs >= 1_000) return `${formatCompactAmount(abs)} SOL`;
+  if (abs < 0.000001) return "<0.000001 SOL";
+  return `${trimTrailingZeros(abs.toFixed(abs >= 1 ? 3 : 6))} SOL`;
+}
+
+function formatSolMagnitudeFromLamports(
+  value: string | number | bigint | null | undefined,
+): string | null {
   if (value === null || value === undefined) return null;
   let bi: bigint;
   try {
@@ -96,12 +141,51 @@ function formatSignedLamports(value: string | number | bigint | null | undefined
   } catch {
     return null;
   }
-  if (bi === 0n) return "0 SOL";
-  const sign = bi > 0n ? "+" : "-";
+  if (bi === 0n) return null;
   const abs = bi < 0n ? -bi : bi;
-  const whole = abs / 1_000_000_000n;
-  const frac = (abs % 1_000_000_000n).toString().padStart(9, "0").replace(/0+$/, "");
-  return frac ? `${sign}${whole.toString()}.${frac} SOL` : `${sign}${whole.toString()} SOL`;
+  return formatSolMagnitude(Number(abs) / LAMPORTS_PER_SOL);
+}
+
+function formatUsdValue(value: number): string | null {
+  if (!Number.isFinite(value) || value <= 0) return null;
+  if (value >= 1_000) {
+    return `$${Math.round(value)
+      .toString()
+      .replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
+  }
+  if (value >= 1) return `$${value.toFixed(2)}`;
+  return `$${value.toPrecision(2)}`;
+}
+
+const MONTH_LABELS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+/** 2026-11-27T13:38:44.000Z -> "27 Nov 13:38 UTC" (deterministic, UTC only). */
+function formatAlertTimestamp(value: string): string | null {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return sanitizeField(value, 40) || null;
+  }
+  const day = String(parsed.getUTCDate()).padStart(2, "0");
+  const hours = String(parsed.getUTCHours()).padStart(2, "0");
+  const minutes = String(parsed.getUTCMinutes()).padStart(2, "0");
+  return `${day} ${MONTH_LABELS[parsed.getUTCMonth()]} ${hours}:${minutes} UTC`;
+}
+
+function shortMint(mint: string): string {
+  return mint.length > 10 ? `${mint.slice(0, 4)}…${mint.slice(-4)}` : mint;
 }
 
 /**
@@ -226,8 +310,6 @@ export function formatTelegramAlert(
 
   // Status mapping
   const rawStatus = typeof activity.status === "string" ? activity.status.toLowerCase().trim() : "";
-  const statusLabel =
-    rawStatus === "success" ? "Success" : rawStatus === "failed" ? "Failed" : "Unknown";
 
   // Classification mapping
   const rawClass =
@@ -241,7 +323,7 @@ export function formatTelegramAlert(
           ? "Other"
           : "Unclassified";
 
-  const lines: string[] = ["🔔 CADELYT Alert: New Activity Detected"];
+  const lines: string[] = ["🔔 CADELYT Alert"];
 
   const aml = activity.intelligence?.aml;
   const amlSignals = aml?.signals ?? [];
@@ -302,129 +384,137 @@ export function formatTelegramAlert(
       : "";
   const displayAddress = shortAddr || address;
 
-  if (label && displayAddress) {
-    lines.push(`Wallet: ${label} (${displayAddress})`);
-  } else if (displayAddress) {
-    lines.push(`Wallet: ${displayAddress}`);
-  } else if (label) {
-    lines.push(`Wallet: ${label}`);
-  }
+  // Token identity: prefer the resolved symbol (matches the dashboard), fall back
+  // to a truncated mint so the alert never prints an 88-character token address.
+  // "Pump.fun" is an ingestion placeholder, not a real ticker.
+  const mint = activity.token_mint ? sanitizeField(activity.token_mint) : "";
+  const rawSymbol = activity.token_symbol ? sanitizeField(activity.token_symbol, 24) : "";
+  const symbol = /^pump\.fun$/i.test(rawSymbol) ? "" : rawSymbol;
+  const tokenId = symbol ? `$${symbol}` : mint ? shortMint(mint) : "";
 
-  lines.push(`Classification: ${classificationLabel}`);
-  lines.push(`Status: ${statusLabel}`);
-
-  if (activity.swap_direction) {
-    const actionLabel =
-      activity.swap_direction === "buy"
-        ? "🟢 BUY"
-        : activity.swap_direction === "sell"
-          ? "🔴 SELL"
-          : "🔄 SWAP";
-    lines.push(`Action: ${actionLabel}`);
-  }
-  const formattedSolDelta = formatSignedLamports(activity.sol_delta_lamports);
-  if (formattedSolDelta && formattedSolDelta !== "0 SOL") {
-    lines.push(`SOL Delta: ${formattedSolDelta}`);
-  }
-  if (activity.token_mint) {
-    const mintStr = sanitizeField(activity.token_mint);
-    const symStr = activity.token_symbol
-      ? ` (${sanitizeField(activity.token_symbol)})`
-      : mintStr.endsWith("pump")
-        ? " (Pump.fun)"
-        : "";
-    lines.push(`Token: ${mintStr}${symStr}`);
-  }
-  if (activity.token_amount) {
-    lines.push(`Token Amount: ${sanitizeField(String(activity.token_amount))}`);
-  }
-
-  // Involvement (Observed Only vs Participating / Signer)
-  if (
-    (activity.involvement !== undefined && activity.involvement !== null) ||
-    (activity.is_signer !== undefined && activity.is_signer !== null)
-  ) {
-    let involvementLabel = "";
-    const rawInv = (activity.involvement || "").toUpperCase().trim();
-    if (rawInv === "OBSERVED_ONLY") {
-      involvementLabel = "Observed Only";
-    } else if (rawInv === "SIGNER_FEE_PAYER") {
-      involvementLabel = "Participating (Signer / Fee Payer)";
-    } else if (rawInv === "SIGNER_NON_PAYER") {
-      involvementLabel = "Participating (Signer)";
-    } else if (rawInv === "WRITABLE_TARGET") {
-      involvementLabel = "Participating (Writable Account)";
-    } else if (rawInv === "THIRD_PARTY") {
-      involvementLabel = "Participating (Third Party)";
-    } else if (rawInv === "PARTICIPATING") {
-      involvementLabel = "Participating";
-    } else if (activity.is_signer === true) {
-      involvementLabel = "Participating (Signer)";
-    } else if (activity.is_signer === false && activity.is_fee_payer === false) {
-      involvementLabel = "Observed Only";
-    } else if (rawInv) {
-      involvementLabel = rawInv;
-    }
-    if (involvementLabel) {
-      lines.push(`Involvement: ${involvementLabel}`);
-    }
-  }
-
-  // Fees: Wallet Fee vs Network Fee
-  const walletFee = activity.wallet_fee_lamports;
-  const networkFee = activity.network_fee_lamports ?? activity.transaction_fee_lamports;
-
-  if (walletFee !== undefined && walletFee !== null) {
-    const formattedWalletFee = formatLamportsToSol(walletFee);
-    if (formattedWalletFee) {
-      lines.push(`Wallet Fee: ${formattedWalletFee}`);
-    }
-  }
-
-  if (networkFee !== undefined && networkFee !== null) {
-    const formattedNetworkFee = formatLamportsToSol(networkFee);
-    if (formattedNetworkFee) {
-      lines.push(`Network Fee: ${formattedNetworkFee}`);
-    }
-  }
-
-  // MEV Tip Status
-  if (activity.mev_tip && typeof activity.mev_tip === "object") {
-    const tip = activity.mev_tip;
-    const rawStatus = (tip.status || "").toUpperCase().trim();
-    const provider = tip.provider ? ` via ${sanitizeField(tip.provider)}` : "";
-    const amountStr =
-      tip.amount_lamports !== undefined && tip.amount_lamports !== null && tip.amount_lamports > 0
-        ? ` (${formatLamportsToSol(tip.amount_lamports)}${provider})`
-        : provider
-          ? ` (${provider.trim()})`
+  const actionLabel =
+    activity.swap_direction === "buy"
+      ? "🟢 BUY"
+      : activity.swap_direction === "sell"
+        ? "🔴 SELL"
+        : activity.swap_direction === "swap"
+          ? "🔄 SWAP"
           : "";
 
-    if (rawStatus === "ATTEMPTED_REVERTED") {
-      lines.push(`MEV Tip: Attempted Reverted${amountStr}`);
-    } else if (rawStatus === "COMMITTED") {
-      lines.push(`MEV Tip: Committed${amountStr}`);
-    } else if (rawStatus === "NONE") {
-      lines.push("MEV Tip: None");
-    } else if (rawStatus) {
-      lines.push(`MEV Tip: ${rawStatus}${amountStr}`);
+  const statusFlags: string[] = [];
+  if (rawStatus === "failed") statusFlags.push("❌ Failed");
+  else if (rawStatus && rawStatus !== "success") statusFlags.push("Status unknown");
+
+  const rawInvolvement = (activity.involvement || "").toUpperCase().trim();
+  const isObservedOnly =
+    rawInvolvement === "OBSERVED_ONLY" ||
+    (rawInvolvement === "" && activity.is_signer === false && activity.is_fee_payer === false);
+  if (isObservedOnly) statusFlags.push("👁 Observed");
+
+  const headlineParts: string[] = [actionLabel || classificationLabel];
+  if (actionLabel && classificationLabel !== "Swap") headlineParts.push(classificationLabel);
+  if (tokenId) headlineParts.push(tokenId);
+  headlineParts.push(...statusFlags);
+  lines.push(headlineParts.join(" · "));
+
+  // Flow line mirrors the dashboard table: "0.5 SOL → 213.9K WINSTON · ≈$36.72".
+  // The SOL leg prefers the WSOL balance delta (what the dashboard shows) and
+  // falls back to the tracked wallet's net SOL delta.
+  const wsolDelta = (activity.token_deltas ?? []).find(
+    (delta) =>
+      delta?.mint === WSOL_MINT &&
+      typeof delta?.uiAmountDelta === "number" &&
+      delta.uiAmountDelta !== 0,
+  );
+  const solLeg = wsolDelta
+    ? formatSolMagnitude(wsolDelta.uiAmountDelta as number)
+    : formatSolMagnitudeFromLamports(activity.sol_delta_lamports);
+
+  const tokenAmountUi =
+    typeof activity.token_amount_ui === "number" && Number.isFinite(activity.token_amount_ui)
+      ? Math.abs(activity.token_amount_ui)
+      : typeof activity.token_amount === "number" && Number.isFinite(activity.token_amount)
+        ? Math.abs(activity.token_amount)
+        : null;
+  const tokenAmountText =
+    tokenAmountUi !== null
+      ? formatCompactAmount(tokenAmountUi)
+      : typeof activity.token_amount === "string" && activity.token_amount.trim()
+        ? sanitizeField(activity.token_amount, 24)
+        : "";
+  const tokenLeg = tokenAmountText ? [tokenAmountText, symbol].filter(Boolean).join(" ") : "";
+
+  const usdValue =
+    typeof activity.value_usd === "number" && Number.isFinite(activity.value_usd)
+      ? formatUsdValue(activity.value_usd)
+      : null;
+
+  const flowLegs = activity.swap_direction === "sell" ? [tokenLeg, solLeg] : [solLeg, tokenLeg];
+  const flowText = flowLegs.filter(Boolean).join(" → ");
+  if (flowText || usdValue) {
+    lines.push([flowText, usdValue ? `≈${usdValue}` : ""].filter(Boolean).join(" · "));
+  }
+
+  const walletPart =
+    label && displayAddress ? `${label} (${displayAddress})` : displayAddress || label;
+  const timePart =
+    activity.block_time && typeof activity.block_time === "string"
+      ? formatAlertTimestamp(activity.block_time)
+      : null;
+  const slotPart =
+    activity.slot !== null && activity.slot !== undefined && Number.isFinite(activity.slot)
+      ? `Slot ${activity.slot}`
+      : null;
+  const metaText = [walletPart, timePart, slotPart].filter(Boolean).join(" · ");
+  if (metaText) {
+    lines.push(metaText);
+  }
+
+  // One compact telemetry line instead of separate Wallet Fee / Network Fee / MEV
+  // Tip lines. Zero fees stay silent so observed-only rows do not pad the alert.
+  const walletFee = activity.wallet_fee_lamports;
+  const networkFee = activity.network_fee_lamports ?? activity.transaction_fee_lamports;
+  const telemetryParts: string[] = [];
+
+  if (typeof networkFee === "number" && networkFee > 0) {
+    const formattedNetworkFee = formatLamportsToSol(networkFee);
+    if (formattedNetworkFee) telemetryParts.push(`Fee ${formattedNetworkFee}`);
+  }
+  if (typeof walletFee === "number" && walletFee > 0 && walletFee !== networkFee) {
+    const formattedWalletFee = formatLamportsToSol(walletFee);
+    if (formattedWalletFee) telemetryParts.push(`Wallet fee ${formattedWalletFee}`);
+  }
+
+  if (activity.mev_tip && typeof activity.mev_tip === "object") {
+    const tip = activity.mev_tip;
+    const mevStatus = (tip.status || "").toUpperCase().trim();
+    const mevLabel =
+      mevStatus === "COMMITTED"
+        ? "Committed"
+        : mevStatus === "ATTEMPTED_REVERTED"
+          ? "Attempted Reverted"
+          : mevStatus === "NONE"
+            ? ""
+            : sanitizeField(mevStatus, 32);
+    const mevAmount =
+      typeof tip.amount_lamports === "number" && tip.amount_lamports > 0
+        ? formatLamportsToSol(tip.amount_lamports)
+        : null;
+    const mevProvider = tip.provider ? `via ${sanitizeField(tip.provider, 24)}` : null;
+    if (mevLabel) {
+      const mevDetail = [mevAmount, mevProvider].filter(Boolean).join(" ");
+      telemetryParts.push(`MEV ${mevLabel}${mevDetail ? ` ${mevDetail}` : ""}`);
     }
   }
 
-  if (activity.slot !== null && activity.slot !== undefined && Number.isFinite(activity.slot)) {
-    lines.push(`Slot: ${activity.slot}`);
+  if (telemetryParts.length > 0) {
+    lines.push(`⛽ ${telemetryParts.join(" · ")}`);
   }
 
-  if (activity.block_time && typeof activity.block_time === "string") {
-    const sanitizedTime = sanitizeField(activity.block_time);
-    if (sanitizedTime) {
-      lines.push(`Time: ${sanitizedTime}`);
-    }
-  }
-
+  // The inline keyboard already exposes "Solscan Tx"; a bare URL is enough here
+  // and it keeps the whole signature off the alert body.
   if (validSig) {
-    lines.push(`Signature: ${rawSig}`);
-    lines.push(`Explorer: ${explorerTxUrl(rawSig)}`);
+    lines.push(explorerTxUrl(rawSig));
   } else {
     lines.push(`Signature: [Invalid or unverified signature]`);
   }

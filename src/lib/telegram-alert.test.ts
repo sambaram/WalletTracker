@@ -46,11 +46,12 @@ describe("formatTelegramAlert", () => {
 
     expect(out1).not.toBeNull();
     expect(out1).toBe(out2);
-    expect(out1).toContain("🔔 CADELYT Alert: New Activity Detected");
-    expect(out1).toContain("Classification: Swap");
-    expect(out1).toContain("Status: Success");
-    expect(out1).toContain(`Signature: ${VALID_SIG}`);
-    expect(out1).toContain(`Explorer: https://solscan.io/tx/${VALID_SIG}`);
+    expect(out1).toContain("🔔 CADELYT Alert");
+    expect(out1).toContain("Swap");
+    // Compact: header + headline + explorer link, never the long label layout.
+    expect(out1!.split("\n").length).toBeLessThanOrEqual(3);
+    expect(out1).not.toContain("Classification:");
+    expect(out1).toContain(`https://solscan.io/tx/${VALID_SIG}`);
   });
 
   it("handles absent optional fields gracefully without errors", () => {
@@ -65,8 +66,8 @@ describe("formatTelegramAlert", () => {
     expect(out).not.toContain("Wallet:");
     expect(out).not.toContain("Slot:");
     expect(out).not.toContain("Time:");
-    expect(out).toContain("Classification: Other");
-    expect(out).toContain("Status: Unknown");
+    expect(out).toContain("Other");
+    expect(out).toContain("Status unknown");
   });
 
   it("handles wallet address and label when provided", () => {
@@ -81,10 +82,12 @@ describe("formatTelegramAlert", () => {
     };
 
     const out = formatTelegramAlert(activity);
-    expect(out).toContain("Wallet: Treasury Wallet (9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM)");
-    expect(out).toContain("Classification: Transfer");
-    expect(out).toContain("Slot: 12345678");
-    expect(out).toContain("Time: 2026-10-22T13:00:00Z");
+    expect(out).toContain(
+      "Treasury Wallet (9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM) · 22 Oct 13:00 UTC · Slot 12345678",
+    );
+    expect(out).toContain("Transfer");
+    expect(out).toContain("Slot 12345678");
+    expect(out).toContain("22 Oct 13:00 UTC");
   });
 
   it("returns null for empty or missing signature", () => {
@@ -179,14 +182,13 @@ describe("formatTelegramAlert", () => {
     };
 
     const out = formatTelegramAlert(activity);
-    expect(out).toContain("Wallet: Whale Alpha (4vw5…9Ud9)");
-    expect(out).toContain("Classification: Swap");
-    expect(out).toContain("Status: Failed");
-    expect(out).toContain("Involvement: Observed Only");
-    expect(out).toContain("Wallet Fee: 0 SOL");
-    expect(out).toContain("Network Fee: 0.000005923 SOL");
-    expect(out).toContain(`Signature: ${VALID_SIG}`);
-    expect(out).toContain(`Explorer: https://solscan.io/tx/${VALID_SIG}`);
+    expect(out).toContain("Whale Alpha (4vw5…9Ud9) · 24 Oct 12:00 UTC · Slot 298123456");
+    expect(out).toContain("Swap");
+    expect(out).toContain("❌ Failed");
+    expect(out).toContain("👁 Observed");
+    expect(out).toContain("⛽ Fee 0.000005923 SOL");
+    expect(out).not.toContain("Wallet fee");
+    expect(out).toContain(`https://solscan.io/tx/${VALID_SIG}`);
   });
 
   it("formats rich alert with PARTICIPATING signer, committed MEV tip, and short address option", () => {
@@ -209,11 +211,12 @@ describe("formatTelegramAlert", () => {
     };
 
     const out = formatTelegramAlert(activity, { shortAddress: true });
-    expect(out).toContain("Wallet: Treasury (4vw5…9Ud9)");
-    expect(out).toContain("Involvement: Participating (Signer / Fee Payer)");
-    expect(out).toContain("Wallet Fee: 0.0000065 SOL");
-    expect(out).toContain("Network Fee: 0.0000065 SOL");
-    expect(out).toContain("MEV Tip: Committed (0.001 SOL via jito)");
+    expect(out).toContain("Treasury (4vw5…9Ud9)");
+    expect(out).toContain("Fee 0.0000065 SOL");
+    expect(out).toContain("MEV Committed 0.001 SOL via jito");
+    // A signer's participation is the default expectation, so it is not printed.
+    expect(out).not.toContain("Participating");
+    expect(out).not.toContain("Observed");
   });
 
   it("formats attempted reverted MEV tip accurately on failed transaction", () => {
@@ -232,9 +235,9 @@ describe("formatTelegramAlert", () => {
     };
 
     const out = formatTelegramAlert(activity);
-    expect(out).toContain("Status: Failed");
-    expect(out).toContain("Involvement: Observed Only");
-    expect(out).toContain("MEV Tip: Attempted Reverted (0.001475644 SOL via helius)");
+    expect(out).toContain("❌ Failed");
+    expect(out).toContain("👁 Observed");
+    expect(out).toContain("MEV Attempted Reverted 0.001475644 SOL via helius");
   });
 
   it("formats token mint and buy action when provided", () => {
@@ -248,8 +251,10 @@ describe("formatTelegramAlert", () => {
     };
 
     const out = formatTelegramAlert(activity);
-    expect(out).toContain("Action: 🟢 BUY");
-    expect(out).toContain("Token: DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 (BONK)");
+    expect(out).toContain("🟢 BUY");
+    expect(out).toContain("$BONK");
+    // The raw mint never appears in the alert body.
+    expect(out).not.toContain("DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263");
   });
 
   it("formats swap action as 🔄 SWAP for pure currency / stablecoin swaps", () => {
@@ -263,8 +268,59 @@ describe("formatTelegramAlert", () => {
     };
 
     const out = formatTelegramAlert(activity);
-    expect(out).toContain("Action: 🔄 SWAP");
-    expect(out).toContain("Token: EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v (USDC)");
+    expect(out).toContain("🔄 SWAP");
+    expect(out).toContain("$USDC");
+  });
+
+  it("treats the Pump.fun ingestion placeholder as a missing symbol", () => {
+    const out = formatTelegramAlert({
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+      swap_direction: "buy",
+      token_mint: "7YC2VCbnqRVR5RUVEj9RQ73jZEfV7ybNeysytAepump",
+      token_symbol: "Pump.fun",
+    });
+
+    expect(out).not.toContain("$Pump.fun");
+    expect(out).toContain("7YC2…pump");
+  });
+
+  it("renders a dashboard-parity flow line from WSOL and token deltas", () => {
+    const out = formatTelegramAlert({
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+      swap_direction: "buy",
+      wallet_address: "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9",
+      wallet_label: "Decu",
+      short_address: "4vw5…9Ud9",
+      token_mint: "7YC2VCbnqRVR5RUVEj9RQ73jZEfV7ybNeysytAepump",
+      token_symbol: "WINSTON",
+      token_amount_ui: 213944.0224,
+      value_usd: 36.72,
+      token_deltas: [
+        {
+          mint: "So11111111111111111111111111111111111111112",
+          amountDelta: "-500000000",
+          uiAmountDelta: -0.5,
+        },
+        {
+          mint: "7YC2VCbnqRVR5RUVEj9RQ73jZEfV7ybNeysytAepump",
+          amountDelta: "213944022400",
+          uiAmountDelta: 213944.0224,
+        },
+      ],
+      sol_delta_lamports: "-500010000",
+      block_time: "2026-11-27T13:38:44.000Z",
+    });
+
+    expect(out).toContain("🟢 BUY");
+    expect(out).toContain("$WINSTON");
+    expect(out).toContain("0.5 SOL → 213.9K WINSTON · ≈$36.72");
+    expect(out).toContain("Decu (4vw5…9Ud9) · 27 Nov 13:38 UTC");
+    // Six lines at most: header, headline, flow, meta, link (+ telemetry).
+    expect(out!.split("\n").length).toBeLessThanOrEqual(6);
   });
 });
 
@@ -469,7 +525,7 @@ describe("formatTelegramAlert AML warnings", () => {
     expect(out).toContain("Flagged Program: Privacy Pool / privacy_mixer");
   });
 
-  it("includes formatted SOL Delta when sol_delta_lamports is provided", () => {
+  it("includes the SOL leg of the swap when sol_delta_lamports is provided", () => {
     const out = formatTelegramAlert({
       signature: VALID_SIG,
       status: "success",
@@ -478,7 +534,9 @@ describe("formatTelegramAlert AML warnings", () => {
       sol_delta_lamports: "-1500000000",
     });
 
-    expect(out).toContain("Action: 🟢 BUY");
-    expect(out).toContain("SOL Delta: -1.5 SOL");
+    expect(out).toContain("🟢 BUY");
+    expect(out).toContain("1.5 SOL");
+    // The direction is carried by the BUY/SELL label, not a signed delta.
+    expect(out).not.toContain("-1.5 SOL");
   });
 });
