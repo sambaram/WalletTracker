@@ -2,9 +2,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronDown, Crown, Menu, X } from "lucide-react";
+import { ChevronDown, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { useSession } from "@/hooks/use-session";
 import { cn } from "@/lib/utils";
 import { WalletConnectModal } from "@/components/wallet/WalletConnectModal";
@@ -99,7 +98,6 @@ export function SiteHeader() {
         <div className="flex items-center gap-12">
           <Wordmark />
           <nav className="hidden items-center gap-8 text-[13px] tracking-wide text-zinc-200 font-medium md:flex">
-            <Link to="/wallet-intelligence" className="transition-colors hover:text-white drop-shadow-sm">Wallet Intelligence</Link>
             <Link to="/smart-money" className="transition-colors hover:text-white drop-shadow-sm">Smart Money (Q1 2027)</Link>
             <Link to="/pricing" className="transition-colors hover:text-white drop-shadow-sm">Pricing</Link>
             <Link to="/docs" className="transition-colors hover:text-white drop-shadow-sm">Documentation</Link>
@@ -107,20 +105,9 @@ export function SiteHeader() {
         </div>
         <div className="hidden items-center gap-3 md:flex">
           {session ? (
-            <>
-              {isActivePro && (
-                <Badge
-                  aria-live="polite"
-                  className="h-8 rounded-full border border-white/20 bg-white/10 px-3 font-sans text-[10px] font-semibold tracking-[0.14em] text-zinc-200"
-                >
-                  <Crown className="mr-1 h-3 w-3" />
-                  VIP PRO
-                </Badge>
-              )}
-              <Button asChild size="sm" className="h-10 px-6 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold press">
-                <Link to="/dashboard">Dashboard</Link>
-              </Button>
-            </>
+            <Button asChild size="sm" className="h-10 px-6 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold press">
+              <Link to="/dashboard">Dashboard</Link>
+            </Button>
           ) : (
             <Button
               type="button"
@@ -138,24 +125,12 @@ export function SiteHeader() {
       </div>
       <div className={cn("overflow-hidden border-t transition-[max-height] duration-300 md:hidden", open ? "max-h-96" : "max-h-0 border-transparent")}>
         <nav className="flex flex-col gap-1 px-6 py-4 text-sm" onClick={() => setOpen(false)}>
-          <Link to="/wallet-intelligence" className="py-2">Wallet Intelligence</Link>
           <Link to="/smart-money" className="py-2">Smart Money (Q1 2027 Roadmap)</Link>
           <Link to="/pricing" className="py-2">Pricing</Link>
           <Link to="/docs" className="py-2">Documentation</Link>
           <div className="mt-3 space-y-2">
             {session ? (
-              <>
-                {isActivePro && (
-                  <div
-                    aria-live="polite"
-                    className="mb-2 flex items-center justify-center rounded-full border border-white/20 bg-white/10 px-3 py-2 font-sans text-[10px] font-semibold tracking-[0.14em] text-zinc-200"
-                  >
-                    <Crown className="mr-1.5 h-3.5 w-3.5" />
-                    VIP PRO ACTIVE
-                  </div>
-                )}
-                <Button asChild className="w-full press"><Link to="/dashboard">Open dashboard</Link></Button>
-              </>
+              <Button asChild className="w-full press"><Link to="/dashboard">Open dashboard</Link></Button>
             ) : (
               <Button
                 type="button"

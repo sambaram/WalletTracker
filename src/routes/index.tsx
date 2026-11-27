@@ -140,14 +140,6 @@ function Home() {
         <div className="pointer-events-none absolute -inset-y-12 -left-12 w-full md:w-[65%] bg-gradient-to-r from-black via-black/90 to-transparent z-0 blur-2xl opacity-95" />
 
         <div className="relative z-10 mx-auto max-w-5xl text-center md:text-left">
-          {/* Eyebrow badge */}
-          <div className="rise mb-8 inline-flex items-center gap-3 rounded-full border border-white/[0.14] bg-white/[0.04] px-5 py-2 backdrop-blur-2xl shadow-[0_4px_20px_rgba(0,0,0,0.5)]">
-            <span className="h-2 w-2 rounded-full bg-white animate-pulse shadow-[0_0_10px_rgba(255,255,255,0.8)]" />
-            <span className="font-sans text-xs uppercase tracking-[0.18em] text-white/95 font-semibold drop-shadow-sm">
-              SOLANA CAPITAL INTELLIGENCE
-            </span>
-          </div>
-
           {/* Canonical Slogan in Monumental Dulcedo Editorial Typography */}
           <h1 className="display rise tracking-[-0.055em] font-normal leading-[0.92]">
             <span className="text-white font-bold">See Wallets</span>{" "}
