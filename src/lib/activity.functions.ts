@@ -829,11 +829,14 @@ export async function runSync(
     };
 
     // Prevent initial historical backfill spam when tracking a brand-new wallet:
-    // if there is no stored checkpoint yet and more than 3 rows were backfilled,
-    // do not flood Telegram with historical transactions.
+    // If a wallet was just added without a checkpoint, allow small initial batches (<=10),
+    // and if a larger backfill (>10 items), notify up to the 3 most recent swaps so users
+    // immediately receive verification alerts for their newly monitored targets.
     const isInitialBackfillFlood =
-      !wallet.checkpoint_signature && insertedActivityItems.length > 3;
-    const activitiesToNotify = isInitialBackfillFlood ? [] : insertedActivityItems;
+      !wallet.checkpoint_signature && insertedActivityItems.length > 10;
+    const activitiesToNotify = isInitialBackfillFlood
+      ? insertedActivityItems.filter((item) => item.classification === "swap").slice(0, 3)
+      : insertedActivityItems;
 
     const outboxRes = await processOutbox(
       {

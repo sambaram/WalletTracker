@@ -332,6 +332,21 @@ describe("tracking alert preferences", () => {
     ).toBe(true);
   });
 
+  it("never suppresses verified DEX swaps regardless of threshold or noise flags", () => {
+    expect(
+      shouldDeliverTrackingActivity(
+        activity({ classification: "swap", sol_delta_lamports: "0" }),
+        "HIGH_SIGNAL",
+        {
+          ...DEFAULT_TRACKING_ALERT_PREFERENCES,
+          minSolThreshold: 100,
+          hideMicroDust: true,
+          hideObservedOnly: true,
+        },
+      ),
+    ).toBe(true);
+  });
+
   it("filters a mixed batch while retaining threat priority", () => {
     const rows = [
       activity({

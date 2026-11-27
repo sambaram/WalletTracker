@@ -569,6 +569,10 @@ export function classifyTrackingNoiseLevel(
 
   if (spam.hasSpam) return "NOISE_DUST";
 
+  if (activity.classification === "swap") {
+    return "HIGH_SIGNAL";
+  }
+
   if (activity.involvement?.trim().toUpperCase() === "OBSERVED_ONLY") {
     return "NOISE_OBSERVED";
   }
@@ -592,6 +596,8 @@ export function shouldDeliverTrackingActivity(
   level: TrackingNoiseLevel,
   preferences: TrackingAlertPreferences = DEFAULT_TRACKING_ALERT_PREFERENCES,
 ): boolean {
+  // DEX Swaps are high-conviction trading signals, ALWAYS deliver 100%!
+  if (activity.classification === "swap") return true;
   if (level === "THREAT_SCAMMER") return preferences.alertOnAmlThreat;
   if (level === "BRIDGE_OR_PRIVACY") return true;
   if (level === "NOISE_OBSERVED" && preferences.hideObservedOnly) return false;

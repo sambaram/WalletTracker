@@ -345,7 +345,7 @@ function Dashboard() {
           id: res.id,
           address: data.address,
           label: data.label || prev?.label || null,
-          tags: data.tags.length > 0 ? data.tags : (prev?.tags ?? []),
+          tags: data.tags && data.tags.length > 0 ? data.tags : (prev?.tags ?? []),
           is_paused: false,
           last_synced_at: prev?.last_synced_at ?? null,
           created_at: new Date().toISOString(),

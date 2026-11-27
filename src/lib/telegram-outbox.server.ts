@@ -521,6 +521,14 @@ export async function processOutboxAlerts(
 
   const shouldDeliverItem = (activity: AlertActivityItem): boolean => {
     if (shouldSkipTelegramAlert(activity).skip) return false;
+    // Verified DEX swaps or buy/sell actions are primary signals: always deliver!
+    if (
+      activity.classification === "swap" ||
+      activity.swap_direction === "buy" ||
+      activity.swap_direction === "sell"
+    ) {
+      return true;
+    }
     if (!userAlertPrefs) return true;
     const scamLike = {
       id: activity.id,

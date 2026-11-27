@@ -165,6 +165,16 @@ export function shouldSkipTelegramAlert(activity: FormattableActivity): Telegram
     return { skip: true, reason: "dusting_inbound_no_signer" };
   }
 
+  // Verified DEX swaps and buy/sell actions involving the tracked wallet are the
+  // core alpha signals users monitor: ALWAYS alert for swaps regardless of router routing.
+  if (
+    activity.classification === "swap" ||
+    activity.swap_direction === "buy" ||
+    activity.swap_direction === "sell"
+  ) {
+    return { skip: false };
+  }
+
   const involvement = sanitizeField(activity.involvement, 64).toUpperCase();
   const notSignedByTrackedWallet =
     activity.is_signer === false ||

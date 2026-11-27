@@ -79,6 +79,7 @@ function hasDustSignal(row: ActivityRow) {
 }
 
 function isKnownNonSigner(row: ActivityRow) {
+  if (row.classification === "swap") return false;
   return (
     row.is_signer === false ||
     row.involvement === "OBSERVED_ONLY" ||
@@ -98,6 +99,8 @@ function isNoiseRow(
 ) {
   if (hasCriticalAmlThreat(row)) return false;
   if (row.status === "failed") return true;
+  // DEX Swaps are high-conviction trading activity, NEVER noise!
+  if (row.classification === "swap") return false;
   if (filters.hideObservedOnly && isKnownNonSigner(row)) return true;
   if (filters.hideMicroDust && hasDustSignal(row)) return true;
   return false;

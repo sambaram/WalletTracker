@@ -394,6 +394,29 @@ describe("shouldSkipTelegramAlert", () => {
       }),
     ).toEqual({ skip: true, reason: "observed_only" });
   });
+
+  it("always allows verified DEX swaps even if the wallet is a writable target or non-signer", () => {
+    expect(
+      shouldSkipTelegramAlert({
+        ...base,
+        classification: "swap",
+        swap_direction: "buy",
+        involvement: "WRITABLE_TARGET",
+        is_signer: false,
+        wallet_fee_lamports: 0,
+      }),
+    ).toEqual({ skip: false });
+
+    expect(
+      shouldSkipTelegramAlert({
+        ...base,
+        classification: "swap",
+        swap_direction: "sell",
+        involvement: "THIRD_PARTY",
+        is_signer: false,
+      }),
+    ).toEqual({ skip: false });
+  });
 });
 
 describe("formatTelegramAlert AML warnings", () => {

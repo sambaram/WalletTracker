@@ -346,12 +346,14 @@ export async function handleLiveActivityStreamRequest(
             ),
           )
             .then((res) => {
-              const isSignedByWallet =
+              const isTradeOrSigned =
                 res.ok &&
-                (res.row.is_signer === true ||
+                (res.row.classification === "swap" ||
+                  Boolean(res.row.token_deltas && res.row.token_deltas.length > 0) ||
+                  res.row.is_signer === true ||
                   res.row.involvement === "SIGNER_FEE_PAYER" ||
                   res.row.involvement === "SIGNER_NON_PAYER");
-              if (!closed && res.ok && res.row.status !== "failed" && isSignedByWallet) {
+              if (!closed && res.ok && res.row.status !== "failed" && isTradeOrSigned) {
                 sendEvent("activity", res.row);
                 // Dispatch real-time Telegram alert for newly inserted, wallet-signed transactions
                 // (deduped via telegram_alert_deliveries outbox and filtered by shouldSkipTelegramAlert).
