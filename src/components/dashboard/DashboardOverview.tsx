@@ -65,7 +65,7 @@ export function DashboardOverview({
   onSelectWallet,
   isTelegramLinked,
 }: DashboardOverviewProps) {
-  const effectiveLimit = isPro ? 25 : walletLimit;
+  const effectiveLimit = isPro ? 100 : walletLimit;
   const activeCount = wallets.filter((w) => !w.is_paused).length;
   const featuredWallet =
     (selectedWalletId ? wallets.find((w) => w.id === selectedWalletId) : undefined) ??
@@ -422,7 +422,10 @@ export function DashboardOverview({
       </div>
 
       {/* Smart Money Confluence Radar (Deterministic Consensus Across Watchlist) */}
-      <ConfluenceRadarCard />
+      <ConfluenceRadarCard
+        isPro={isPro}
+        onUpgradeClick={() => onNavigateTab("billing")}
+      />
 
       {/* Live On-Chain Portfolio Holdings (Active Tracked Target) */}
       {featuredWallet && (

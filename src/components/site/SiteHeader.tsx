@@ -53,7 +53,7 @@ export function SiteHeader() {
         ok: true as const,
         entitlement: {
           planId: isProLocal ? ("pro" as const) : ("free" as const),
-          walletLimit: isProLocal ? 25 : 3,
+          walletLimit: isProLocal ? 100 : 10,
           isActivePro: isProLocal,
           currentPeriodEnd: null,
         },

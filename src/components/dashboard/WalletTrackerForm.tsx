@@ -29,7 +29,7 @@ export function WalletTrackerForm({
   existingAddresses,
   onUpgradeClick,
 }: WalletTrackerFormProps) {
-  const effectiveLimit = isPro ? 25 : walletLimit;
+  const effectiveLimit = isPro ? 100 : walletLimit;
   const [address, setAddress] = useState("");
   const [label, setLabel] = useState("");
   const [tags, setTags] = useState("");
@@ -58,8 +58,9 @@ export function WalletTrackerForm({
     }
     if (isAtCapacity) {
       toast.error(
-        `Wallet limit reached (${walletCount}/${effectiveLimit}). Upgrade to Pro to track up to 25 wallets.`,
+        `Wallet limit reached (${walletCount}/${effectiveLimit}). Upgrade to Pro ($49/mo) to track up to 100 wallets.`,
       );
+      onUpgradeClick?.();
       return;
     }
 
@@ -147,7 +148,7 @@ export function WalletTrackerForm({
                 onClick={onUpgradeClick}
                 className="h-8 rounded-full text-xs border-white/20 bg-white/10 text-white hover:bg-white/20 shrink-0 font-medium cursor-pointer"
               >
-                <Sparkles className="mr-1.5 h-3 w-3" /> Upgrade to Pro (25 Wallets)
+                <Sparkles className="mr-1.5 h-3 w-3" /> Upgrade to Pro ($49 · 100 Wallets)
               </Button>
             )}
           </div>

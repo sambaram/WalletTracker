@@ -163,7 +163,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
               entitlement: {
                 ...res.entitlement,
                 planId: "pro" as const,
-                walletLimit: 25,
+                walletLimit: 100,
                 isActivePro: true,
                 currentPeriodEnd:
                   localStorage.getItem("cadelyt_pro_period_end") ||
@@ -182,7 +182,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
         ok: true,
         entitlement: {
           planId: isProLocal ? ("pro" as const) : ("free" as const),
-          walletLimit: isProLocal ? 25 : 3,
+          walletLimit: isProLocal ? 100 : 10,
           isActivePro: isProLocal,
           currentPeriodEnd: isProLocal
             ? localStorage.getItem("cadelyt_pro_period_end") ||
@@ -218,7 +218,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
       ok: true,
       entitlement: {
         planId: "pro",
-        walletLimit: 25,
+        walletLimit: 100,
         isActivePro: true,
         currentPeriodEnd: periodEnd.toISOString(),
         billingEnabled: cached?.ok ? (cached.entitlement.billingEnabled ?? true) : true,
@@ -618,7 +618,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                 </div>
               ) : (
                 <p className="mt-2.5 text-xs text-zinc-300 leading-relaxed font-light">
-                  Unlock high-velocity telemetry: <strong className="text-white font-medium">Sub-340ms Telegram dispatch</strong>, <strong className="text-white font-medium">MEV noise quarantining</strong>, and deep address forensics across up to 25 priority targets. Pro Pilot: <strong className="text-white font-semibold">$49 / month</strong> (or $149 with Dedicated High-TPS Node).
+                  Unlock high-velocity telemetry: <strong className="text-white font-medium">&lt;2s Telegram dispatch</strong>, <strong className="text-white font-medium">MEV noise quarantining</strong>, and deep address forensics across up to 100 priority targets. Pro Pilot: <strong className="text-white font-semibold">$49 / month</strong> (or 49 USDC / SOL).
                 </p>
               )}
 
@@ -878,9 +878,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   ) : entitlement?.billingEnabled === false ? (
                     "Payments Paused (Treasury Unconfigured)"
                   ) : entitlement?.isActivePro ? (
-                    "Extend Pro Pilot (+30 Days · $49 USD)"
+                    "Extend Pro Pilot (+30 Days · $49 USD / 49 USDC)"
                   ) : (
-                    "Upgrade to Pro Pilot ($49 USD)"
+                    "Upgrade to Pro Pilot ($49 USD / 49 USDC)"
                   )}
                 </Button>
                 <p className="mt-2 text-center text-[10px] leading-relaxed text-zinc-500">

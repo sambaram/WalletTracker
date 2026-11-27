@@ -699,14 +699,14 @@ describe("billing.functions server operations", () => {
   });
 
   describe("Entitlement Evaluation & Expiry Enforcement", () => {
-    it("assigns Free entitlement (3 wallets) when user has no subscription record", () => {
+    it("assigns Free entitlement (10 wallets) when user has no subscription record", () => {
       const ent = evaluateUserEntitlement(null);
       expect(ent.planId).toBe("free");
-      expect(ent.walletLimit).toBe(3);
+      expect(ent.walletLimit).toBe(10);
       expect(ent.isActivePro).toBe(false);
     });
 
-    it("assigns Active Pro entitlement (25 wallets) when subscription is active and unexpired", () => {
+    it("assigns Active Pro entitlement (100 wallets) when subscription is active and unexpired", () => {
       const future = new Date(Date.now() + 15 * 86400 * 1000).toISOString();
       const ent = evaluateUserEntitlement({
         plan_id: "pro",
@@ -714,12 +714,12 @@ describe("billing.functions server operations", () => {
         current_period_end: future,
       });
       expect(ent.planId).toBe("pro");
-      expect(ent.walletLimit).toBe(25);
+      expect(ent.walletLimit).toBe(100);
       expect(ent.isActivePro).toBe(true);
       expect(ent.currentPeriodEnd).toBe(future);
     });
 
-    it("drops back to Free entitlement (3 wallets) when subscription current_period_end has elapsed", () => {
+    it("drops back to Free entitlement (10 wallets) when subscription current_period_end has elapsed", () => {
       const past = new Date(Date.now() - 2 * 86400 * 1000).toISOString();
       const ent = evaluateUserEntitlement({
         plan_id: "pro",
@@ -727,7 +727,7 @@ describe("billing.functions server operations", () => {
         current_period_end: past,
       });
       expect(ent.planId).toBe("free");
-      expect(ent.walletLimit).toBe(3);
+      expect(ent.walletLimit).toBe(10);
       expect(ent.isActivePro).toBe(false);
     });
 
@@ -738,7 +738,7 @@ describe("billing.functions server operations", () => {
         current_period_end: null,
       });
       expect(ent.planId).toBe("free");
-      expect(ent.walletLimit).toBe(3);
+      expect(ent.walletLimit).toBe(10);
       expect(ent.isActivePro).toBe(false);
     });
 
@@ -749,7 +749,7 @@ describe("billing.functions server operations", () => {
         current_period_end: "not-a-date",
       });
       expect(ent.planId).toBe("free");
-      expect(ent.walletLimit).toBe(3);
+      expect(ent.walletLimit).toBe(10);
       expect(ent.isActivePro).toBe(false);
     });
 
@@ -761,12 +761,12 @@ describe("billing.functions server operations", () => {
         current_period_end: future,
       });
       expect(ent.planId).toBe("free");
-      expect(ent.walletLimit).toBe(3);
+      expect(ent.walletLimit).toBe(10);
       expect(ent.isActivePro).toBe(false);
     });
 
     // PARITY (Part 6): the database test `C7` asserts that an `active` row whose
-    // plan_id has been downgraded to `free` yields 3. The application must agree,
+    // plan_id has been downgraded to `free` yields 10. The application must agree,
     // otherwise the two entitlement layers disagree about the same user.
     it("assigns Free entitlement when plan_id is free even if status/period look Pro", () => {
       const future = new Date(Date.now() + 15 * 86400 * 1000).toISOString();
@@ -776,7 +776,7 @@ describe("billing.functions server operations", () => {
         current_period_end: future,
       });
       expect(ent.planId).toBe("free");
-      expect(ent.walletLimit).toBe(3);
+      expect(ent.walletLimit).toBe(10);
       expect(ent.isActivePro).toBe(false);
     });
   });

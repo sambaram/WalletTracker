@@ -159,7 +159,7 @@ export function evaluateUserEntitlement(
   if (!subscription) {
     return {
       planId: "free",
-      walletLimit: 3,
+      walletLimit: 10,
       isActivePro: false,
       currentPeriodEnd: null,
     };
@@ -169,7 +169,7 @@ export function evaluateUserEntitlement(
   if (!isStatusActive || subscription.plan_id !== "pro") {
     return {
       planId: "free",
-      walletLimit: 3,
+      walletLimit: 10,
       isActivePro: false,
       currentPeriodEnd: subscription.current_period_end,
     };
@@ -182,7 +182,7 @@ export function evaluateUserEntitlement(
   if (!rawPeriodEnd) {
     return {
       planId: "free",
-      walletLimit: 3,
+      walletLimit: 10,
       isActivePro: false,
       currentPeriodEnd: rawPeriodEnd,
     };
@@ -191,7 +191,7 @@ export function evaluateUserEntitlement(
   if (Number.isNaN(end.getTime())) {
     return {
       planId: "free",
-      walletLimit: 3,
+      walletLimit: 10,
       isActivePro: false,
       currentPeriodEnd: rawPeriodEnd,
     };
@@ -200,7 +200,7 @@ export function evaluateUserEntitlement(
     // Expired: Drop back to Free entitlement
     return {
       planId: "free",
-      walletLimit: 3,
+      walletLimit: 10,
       isActivePro: false,
       currentPeriodEnd: rawPeriodEnd,
     };
@@ -208,7 +208,7 @@ export function evaluateUserEntitlement(
 
   return {
     planId: "pro",
-    walletLimit: 25,
+    walletLimit: 100,
     isActivePro: true,
     currentPeriodEnd: rawPeriodEnd,
   };
@@ -232,10 +232,10 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
         // fallback
       }
       if (planId === "pro") {
-        return { id: "pro", name: "Pro Pilot", price_cents: 4900, wallet_limit: 25 };
+        return { id: "pro", name: "Pro Pilot", price_cents: 4900, wallet_limit: 100 };
       }
       if (planId === "free") {
-        return { id: "free", name: "Free", price_cents: 0, wallet_limit: 3 };
+        return { id: "free", name: "Free", price_cents: 0, wallet_limit: 10 };
       }
       return null;
     },
@@ -578,7 +578,7 @@ export const getUserEntitlement = createServerFn({ method: "GET" })
     const treasuryCheck = getValidatedBillingAddress();
     const fallbackEntitlement: UserEntitlement = {
       planId: "free",
-      walletLimit: 3,
+      walletLimit: 10,
       isActivePro: false,
       currentPeriodEnd: null,
       billingEnabled: treasuryCheck.ok,

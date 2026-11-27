@@ -2,27 +2,25 @@ import { describe, expect, it } from "vitest";
 import { PRICING_PLANS } from "../components/site/PricingTable";
 
 describe("Pricing Table Consistency & Business Rules", () => {
-  it("aligns public pricing with existing product decision (Free: 3, Pro Pilot: 49 USD, Advanced: Roadmap)", () => {
+  it("aligns public pricing with existing product decision (Free: 10, Pro Pilot: 49 USD, Advanced: Roadmap)", () => {
     const freePlan = PRICING_PLANS.find((p) => p.id === "free");
     const proPlan = PRICING_PLANS.find((p) => p.id === "pro");
     const advancedPlan = PRICING_PLANS.find((p) => p.id === "advanced");
 
     expect(freePlan).toBeDefined();
     expect(freePlan?.price).toBe("$0");
-    expect(freePlan?.features).toContain("Up to 3 tracked wallets");
-    expect(freePlan?.features).toContain("Core activity monitoring");
-    expect(freePlan?.features).toContain("Standard telemetry stream");
-    expect(freePlan?.features.join(" ")).not.toMatch(/15-minute/i);
+    expect(freePlan?.features).toContain("Up to 10 tracked wallets");
+    expect(freePlan?.features).toContain("Telegram alerts: Standard delivery (15–20s cadence)");
+    expect(freePlan?.features).toContain("Daily alert limit: Up to 50 alerts / day");
 
     expect(proPlan).toBeDefined();
     expect(proPlan?.name).toBe("Pro Pilot");
-    expect(proPlan?.price).toBe("49 USD");
-    expect(proPlan?.period).toBe("/ month (or 149 USD w/ Dedicated Node)");
+    expect(proPlan?.price).toBe("$49 USD");
+    expect(proPlan?.period).toBe("/ month (or 49 USDC / SOL via wallet)");
     expect(proPlan?.popular).toBe(true);
-    expect(proPlan?.features).toContain("Up to 25 tracked wallets");
-    expect(proPlan?.features).toContain("5-minute sync cadence");
-    expect(proPlan?.features).toContain("Real-time alert notifications");
-    expect(proPlan?.features.join(" ")).not.toMatch(/1-minute/i);
+    expect(proPlan?.features).toContain("Up to 100 tracked wallets");
+    expect(proPlan?.features).toContain("Real-time Telegram stream (<2s priority dispatch)");
+    expect(proPlan?.features).toContain("Unlimited Telegram alerts / day");
 
     expect(advancedPlan).toBeDefined();
     expect(advancedPlan?.price).toBe("Roadmap");
@@ -48,7 +46,7 @@ describe("Pricing Table Consistency & Business Rules", () => {
     const livePlans = PRICING_PLANS.filter((plan) => !plan.disabled);
 
     for (const plan of livePlans) {
-      expect(plan.features.join(" ")).not.toMatch(/smart money|sub-minute|100\+ tracked wallets/i);
+      expect(plan.features.join(" ")).not.toMatch(/sub-minute|500\+ tracked wallets/i);
     }
 
     const advancedPlan = PRICING_PLANS.find((p) => p.id === "advanced");

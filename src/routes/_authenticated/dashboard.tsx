@@ -195,7 +195,7 @@ function Dashboard() {
               entitlement: {
                 ...res.entitlement,
                 planId: "pro" as const,
-                walletLimit: 25,
+                walletLimit: 100,
                 isActivePro: true,
                 currentPeriodEnd:
                   localStorage.getItem("cadelyt_pro_period_end") ||
@@ -213,7 +213,7 @@ function Dashboard() {
         ok: true as const,
         entitlement: {
           planId: isProLocal ? ("pro" as const) : ("free" as const),
-          walletLimit: isProLocal ? 25 : 3,
+          walletLimit: isProLocal ? 100 : 10,
           isActivePro: isProLocal,
           currentPeriodEnd: isProLocal
             ? localStorage.getItem("cadelyt_pro_period_end") ||
@@ -231,7 +231,7 @@ function Dashboard() {
   const isPro = Boolean(
     isProLocal || (entitlementQuery.data?.ok && entitlementQuery.data.entitlement?.isActivePro)
   );
-  const walletLimit = isPro ? 25 : (limitQuery.data ?? 3);
+  const walletLimit = isPro ? 100 : (limitQuery.data ?? 10);
   const user = userQuery.data;
 
   const [localTelegramLinked, setLocalTelegramLinked] = useState(() => {

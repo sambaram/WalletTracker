@@ -11,10 +11,13 @@ import {
   ArrowRight,
   TrendingUp,
   Clock,
+  Lock,
+  Sparkles,
 } from "lucide-react";
 import { getWatchlistConfluenceFn, type EnrichedConfluenceSignal } from "@/lib/portfolio.functions";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function shortAddress(addr: string): string {
@@ -40,9 +43,13 @@ function formatUsd(amount: number | null | undefined): string {
 export function ConfluenceRadarCard({
   className,
   onInspectToken,
+  isPro,
+  onUpgradeClick,
 }: {
   className?: string;
   onInspectToken?: ((mint: string) => void) | undefined;
+  isPro?: boolean | undefined;
+  onUpgradeClick?: (() => void) | undefined;
 }) {
   const getConfluence = useServerFn(getWatchlistConfluenceFn);
 
@@ -53,6 +60,7 @@ export function ConfluenceRadarCard({
       if (!res.ok) throw new Error(res.error);
       return res;
     },
+    enabled: Boolean(isPro),
     staleTime: 30_000,
     refetchInterval: 30_000,
   });
@@ -84,21 +92,56 @@ export function ConfluenceRadarCard({
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-sans uppercase font-medium bg-white/[0.08] text-zinc-200 border border-white/20">
                 Multi-Wallet Consensus
               </span>
+              {!isPro && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-sans font-semibold bg-white text-black">
+                  PRO ONLY
+                </span>
+              )}
             </div>
             <p className="text-[11px] font-sans text-zinc-400 mt-0.5">
-              100% Deterministic Algorithm · Flags when $\ge 2$ tracked wallets accumulate the same mint
+              Instant alerts when $\ge 2$ tracked wallets accumulate the same token in &le; 5 minutes
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] text-zinc-400 font-mono">
-          <Users className="w-3.5 h-3.5 text-zinc-500" />
-          <span>{trackedCount} Wallets Evaluated</span>
-        </div>
+        {isPro && (
+          <div className="flex items-center gap-2 text-[11px] text-zinc-400 font-mono">
+            <Users className="w-3.5 h-3.5 text-zinc-500" />
+            <span>{trackedCount} Wallets Evaluated</span>
+          </div>
+        )}
       </div>
 
       {/* Body */}
-      {query.isLoading ? (
+      {!isPro ? (
+        <div className="py-7 text-center space-y-3 relative">
+          <div className="w-11 h-11 rounded-2xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-white mx-auto">
+            <Lock className="w-5 h-5" />
+          </div>
+          <div className="max-w-md mx-auto space-y-1">
+            <h4 className="text-xs font-semibold text-white">
+              Unlock Smart Money Confluence Alerts
+            </h4>
+            <p className="text-[11px] text-zinc-400 leading-relaxed font-sans">
+              Pro members get real-time alerts whenever 2 or more watchlist wallets buy the same contract within 5 minutes. Spot high-conviction cluster accumulation before the market reacts.
+            </p>
+          </div>
+          <div className="pt-2">
+            <Button
+              size="sm"
+              onClick={onUpgradeClick || (() => {
+                if (typeof window !== "undefined") {
+                  window.location.assign("/dashboard#billing-checkout");
+                }
+              })}
+              className="h-8 px-4 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold shadow-[0_4px_16px_rgba(255,255,255,0.25)] cursor-pointer"
+            >
+              <Sparkles className="w-3 h-3 mr-1.5" />
+              Upgrade to Pro ($49 / mo)
+            </Button>
+          </div>
+        </div>
+      ) : query.isLoading ? (
         <div className="py-6 space-y-3">
           <Skeleton className="h-16 w-full bg-zinc-900/80" />
           <Skeleton className="h-16 w-full bg-zinc-900/80" />

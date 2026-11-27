@@ -49,7 +49,7 @@ export function DashboardSidebar({
   className,
   onCloseMobile,
 }: DashboardSidebarProps) {
-  const effectiveLimit = isPro ? 25 : walletLimit;
+  const effectiveLimit = isPro ? 100 : walletLimit;
   const navItems: {
     id: DashboardTab;
     label: string;

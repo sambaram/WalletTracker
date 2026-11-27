@@ -30,11 +30,14 @@ export const PRICING_PLANS: PlanItem[] = [
     price: "$0",
     period: "/ month",
     features: [
-      "Up to 3 tracked wallets",
-      "Core activity monitoring",
-      "Standard telemetry stream",
-      "Real-time whale wallet tracking",
-      "Noise & micro-SOL dust filtering",
+      "Up to 10 tracked wallets",
+      "7-day Leaderboard: Top 11 – Top 50 (unlocks with 3+ wallets)",
+      "Top 10 Leaderboard: Locked & blurred",
+      "Telegram alerts: Standard delivery (15–20s cadence)",
+      "Daily alert limit: Up to 50 alerts / day",
+      "Zero-Noise & micro-SOL dust filtering",
+      "Wallet tags: Basic (1 group)",
+      "Confluence radar: Not included",
       "No credit card required",
     ],
     cta: "Start free",
@@ -44,18 +47,20 @@ export const PRICING_PLANS: PlanItem[] = [
   {
     id: "pro",
     name: "Pro Pilot",
-    price: "49 USD",
-    period: "/ month (or 149 USD w/ Dedicated Node)",
+    price: "$49 USD",
+    period: "/ month (or 49 USDC / SOL via wallet)",
     badge: "Popular",
     popular: true,
     features: [
-      "Up to 25 tracked wallets",
-      "Zero-noise MEV filtering (clean signals only)",
-      "Scammer & address-poisoning detection",
-      "1-hop AML source-of-funds audit",
-      "5-minute sync cadence",
-      "Real-time alert notifications",
-      "Sub-340ms priority Telegram alert dispatch",
+      "Up to 100 tracked wallets",
+      "Full 7-day Leaderboard: Top 1 – Top 100 unlocked with Win-rate & PnL filtering",
+      "Real-time Telegram stream (<2s priority dispatch)",
+      "Unlimited Telegram alerts / day",
+      "Smart Money Confluence alerts (>=2 watchlist wallets buying the same token within 5m)",
+      "Unlimited custom tags & per-wallet forensic notes",
+      "1-click Solana payment via Phantom / Solflare (49 USDC or SOL equivalent)",
+      "Zero-Noise MEV filtering (clean signals only)",
+      "1-hop AML & scammer source-of-funds screening",
       "Deep address forensics & fund genealogy",
     ],
     cta: "Get Pro Pilot",
@@ -70,7 +75,7 @@ export const PRICING_PLANS: PlanItem[] = [
     badge: "In Development",
     disabled: true,
     features: [
-      "100+ tracked wallets",
+      "500+ tracked wallets",
       "Sub-minute RPC streaming",
       "Custom alert webhooks & filters",
       "Multi-wallet portfolio analytics",
@@ -118,7 +123,7 @@ export function PricingTable() {
         ok: true,
         entitlement: {
           planId: isProLocal ? ("pro" as const) : ("free" as const),
-          walletLimit: isProLocal ? 25 : 3,
+          walletLimit: isProLocal ? 100 : 10,
           isActivePro: isProLocal,
           currentPeriodEnd: null,
           billingEnabled: true,
@@ -226,6 +231,12 @@ export function PricingTable() {
                   <span className="text-xs font-sans text-zinc-500">{plan.period}</span>
                 )}
               </div>
+
+              {isProPlan && (
+                <div className="mt-3.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-2.5 text-[11px] font-sans text-emerald-300 leading-snug">
+                  💡 <strong>1 winning trade pays for the year:</strong> Catching just one early signal from the Top 10 Leaderboard or &lt;2s alerts easily covers your entire subscription.
+                </div>
+              )}
 
               <ul className="mt-8 space-y-3.5 text-sm font-light text-zinc-400">
                 {plan.features.map((f) => (
