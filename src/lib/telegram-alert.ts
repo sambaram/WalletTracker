@@ -32,6 +32,7 @@ export type FormattableActivity = {
   transaction_fee_lamports?: number | null;
   token_mint?: string | null;
   token_symbol?: string | null;
+  token_amount?: string | number | null;
   swap_direction?: "buy" | "sell" | null;
   sol_delta_lamports?: string | number | bigint | null;
   intelligence?: {
@@ -320,8 +321,15 @@ export function formatTelegramAlert(
   }
   if (activity.token_mint) {
     const mintStr = sanitizeField(activity.token_mint);
-    const symStr = activity.token_symbol ? ` (${sanitizeField(activity.token_symbol)})` : "";
+    const symStr = activity.token_symbol
+      ? ` (${sanitizeField(activity.token_symbol)})`
+      : mintStr.endsWith("pump")
+        ? " (Pump.fun)"
+        : "";
     lines.push(`Token: ${mintStr}${symStr}`);
+  }
+  if (activity.token_amount) {
+    lines.push(`Token Amount: ${sanitizeField(String(activity.token_amount))}`);
   }
 
   // Involvement (Observed Only vs Participating / Signer)

@@ -792,7 +792,9 @@ export async function runSync(
         ) ??
         norm?.token_deltas.find(
           (delta) => delta.mint !== "So11111111111111111111111111111111111111112",
-        );
+        ) ??
+        norm?.token_deltas[0];
+      const targetMint = targetDelta?.mint ?? null;
       return {
         id: row.id,
         wallet_id: wallet.id,
@@ -809,7 +811,14 @@ export async function runSync(
         wallet_fee_lamports: norm?.intelligence?.wallet_fee_lamports ?? null,
         network_fee_lamports: norm?.intelligence?.transaction_fee_lamports ?? null,
         mev_tip: norm?.intelligence?.mev_tip ?? null,
-        token_mint: targetDelta?.mint ?? null,
+        token_mint: targetMint,
+        token_symbol:
+          (targetDelta as { symbol?: string })?.symbol ??
+          (targetMint?.endsWith("pump") ? "Pump.fun" : null),
+        token_amount:
+          targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
+            ? Math.abs(targetDelta.uiAmountDelta).toLocaleString(undefined, { maximumFractionDigits: 4 })
+            : null,
         swap_direction: targetDelta
           ? targetDelta.amountDelta.startsWith("-")
             ? ("sell" as const)

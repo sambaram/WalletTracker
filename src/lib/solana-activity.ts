@@ -145,9 +145,10 @@ export const HELIUS_TIP_ACCOUNTS: ReadonlySet<string> = new Set([
 ]);
 
 export const DEX_PROGRAM_IDS: ReadonlySet<string> = new Set([
-  // Pump.fun
+  // Pump.fun & Pump Routers
   "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",
   "BSfD6SHZigAfDWSQu55ngqdaHg9bRe2DDec9g7Poh9dL",
+  "6Vo3245eszAb5wuqEMw8mGdbfRUdKbHhDHP5LcaGuTAB", // Pump.fun / BloXroute bot router
   // Raydium
   "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8", // AMM v4
   "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C", // CPMM
@@ -1185,6 +1186,77 @@ function collectTransactionProgramIds(tx: RawTransaction | null): string[] {
 }
 
 /**
+ * Fallback extractor for DEX swaps where the monitored wallet is referenced
+ * in an aggregator/router/bot transaction (e.g. as an account in a bot bundle)
+ * without a personal token account delta directly owned by walletAddress.
+ */
+export function extractTransactionSwapDeltas(meta: RawTransaction["meta"]): {
+  deltas: TokenDelta[];
+  solDeltaLamports: string | null;
+} {
+  if (!meta) return { deltas: [], solDeltaLamports: null };
+  const pre = (meta.preTokenBalances ?? []) as TokenBalanceEntry[];
+  const post = (meta.postTokenBalances ?? []) as TokenBalanceEntry[];
+  if (pre.length === 0 && post.length === 0) {
+    return { deltas: [], solDeltaLamports: null };
+  }
+
+  const preMap = new Map<number, TokenBalanceEntry>();
+  pre.forEach((p) => preMap.set(p.accountIndex, p));
+  const postMap = new Map<number, TokenBalanceEntry>();
+  post.forEach((p) => postMap.set(p.accountIndex, p));
+
+  const allIndices = new Set<number>([...preMap.keys(), ...postMap.keys()]);
+  const tokenDeltas: TokenDelta[] = [];
+
+  for (const idx of allIndices) {
+    const before = preMap.get(idx);
+    const after = postMap.get(idx);
+    const ref = after ?? before;
+    if (!ref) continue;
+    const mint = ref.mint;
+    const decimals = ref.uiTokenAmount?.decimals ?? 0;
+    const beforeRaw = BigInt(before?.uiTokenAmount?.amount || "0");
+    const afterRaw = BigInt(after?.uiTokenAmount?.amount || "0");
+    const diff = afterRaw - beforeRaw;
+    if (diff === 0n) continue;
+    const uiDiff = (after?.uiTokenAmount?.uiAmount ?? 0) - (before?.uiTokenAmount?.uiAmount ?? 0);
+    tokenDeltas.push({
+      mint,
+      decimals,
+      amountDelta: diff.toString(),
+      uiAmountDelta: uiDiff,
+    });
+  }
+
+  const QUOTE_MINTS = new Set([
+    "So11111111111111111111111111111111111111112",
+    "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+  ]);
+
+  const nonQuoteTokens = tokenDeltas.filter((td) => !QUOTE_MINTS.has(td.mint));
+  const prioritized =
+    nonQuoteTokens.find((td) => (td.uiAmountDelta ?? 0) > 0) ??
+    nonQuoteTokens.find((td) => (td.uiAmountDelta ?? 0) < 0) ??
+    tokenDeltas[0];
+
+  let solDeltaLamports: string | null = null;
+  if (meta.preBalances && meta.postBalances && meta.preBalances.length > 0) {
+    const fee = BigInt(meta.fee ?? 0);
+    const diffLamports = BigInt(meta.postBalances[0] ?? 0) - BigInt(meta.preBalances[0] ?? 0) + fee;
+    if (diffLamports !== 0n) {
+      solDeltaLamports = diffLamports.toString();
+    }
+  }
+
+  return {
+    deltas: prioritized ? [prioritized] : tokenDeltas,
+    solDeltaLamports,
+  };
+}
+
+/**
  * Builds a normalized activity row from a signature entry and (optionally)
  * its fetched transaction, attaching rich activity intelligence.
  */
@@ -1200,13 +1272,13 @@ export function normalizeActivity(
   const status = normalizeStatus(meta, info.err);
   const accountKeys = tx?.transaction?.message?.accountKeys ?? null;
   const tokenComputation = computeTokenDeltasDetailed(meta, walletAddress, accountKeys);
-  const tokenDeltas = tokenComputation.deltas;
+  let tokenDeltas = tokenComputation.deltas;
   // A missing transaction or metadata response is not evidence of a transfer.
   const metadataUnavailable = tx === null || meta === null;
 
   const failure = status === "failed" ? decodeFailureIntelligence(meta?.err ?? info.err, tx) : null;
   const mev_tip = detectMevTip(tx, status);
-  const involvement = deriveWalletInvolvement({
+  let involvement = deriveWalletInvolvement({
     tx,
     walletAddress,
     tokenDeltas,
@@ -1220,6 +1292,27 @@ export function normalizeActivity(
         tx,
         failure,
       });
+
+  if (
+    !metadataUnavailable &&
+    tokenDeltas.length === 0 &&
+    (classification === "swap" || hasDexInvocation(tx, failure))
+  ) {
+    const fallbackSwap = extractTransactionSwapDeltas(meta);
+    if (fallbackSwap.deltas.length > 0) {
+      tokenDeltas = fallbackSwap.deltas;
+    }
+    if (
+      (!involvement.sol_delta_lamports || involvement.sol_delta_lamports === "0") &&
+      fallbackSwap.solDeltaLamports
+    ) {
+      involvement = {
+        ...involvement,
+        sol_delta_lamports: fallbackSwap.solDeltaLamports,
+        has_sol_balance_change: true,
+      };
+    }
+  }
 
   let fee_lamports: number | null;
   if (tx?.meta?.fee === undefined || tx?.meta?.fee === null) {

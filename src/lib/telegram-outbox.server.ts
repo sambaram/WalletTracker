@@ -380,13 +380,18 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
                 !td.amountDelta.startsWith("-") &&
                 td.mint !== "So11111111111111111111111111111111111111112",
             ) ??
-            token_deltas.find((td) => td.mint !== "So11111111111111111111111111111111111111112");
+            token_deltas.find((td) => td.mint !== "So11111111111111111111111111111111111111112") ??
+            token_deltas[0];
           const targetMint = targetDelta?.mint ?? null;
           const swapDirection = targetDelta
             ? targetDelta.amountDelta.startsWith("-")
               ? "sell"
               : "buy"
             : null;
+          const solDeltaLamports =
+            intelligence?.sol_delta_lamports ??
+            intelligence?.wallet?.sol_delta_lamports ??
+            null;
 
           return {
             id: String(d["id"] ?? ""),
@@ -407,7 +412,15 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
             intelligence: intelligence ? { aml: intelligence.aml ?? null } : null,
             mev_tip: intelligence?.mev_tip ?? null,
             token_mint: targetMint,
+            token_symbol:
+              (targetDelta as { symbol?: string })?.symbol ??
+              (targetMint?.endsWith("pump") ? "Pump.fun" : null),
+            token_amount:
+              targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
+                ? Math.abs(targetDelta.uiAmountDelta).toLocaleString(undefined, { maximumFractionDigits: 4 })
+                : null,
             swap_direction: swapDirection,
+            sol_delta_lamports: solDeltaLamports,
           };
         });
         return { activities, error: null };

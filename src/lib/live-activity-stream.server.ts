@@ -367,7 +367,18 @@ export async function handleLiveActivityStreamRequest(
                     ) ??
                     row.token_deltas?.find(
                       (delta) => delta.mint !== "So11111111111111111111111111111111111111112",
-                    );
+                    ) ??
+                    row.token_deltas?.[0];
+
+                  const targetMint = targetDelta?.mint ?? null;
+                  const tokenAmount =
+                    targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
+                      ? Math.abs(targetDelta.uiAmountDelta).toLocaleString(undefined, { maximumFractionDigits: 4 })
+                      : null;
+                  const solDeltaLamports =
+                    row.sol_delta_lamports ??
+                    row.intelligence?.sol_delta_lamports ??
+                    null;
 
                   void import("./telegram-outbox.server")
                     .then(({ createSupabaseOutboxDb, processOutboxAlerts }) =>
@@ -394,14 +405,18 @@ export async function handleLiveActivityStreamRequest(
                               wallet_fee_lamports: row.wallet_fee_lamports ?? null,
                               network_fee_lamports: row.transaction_fee_lamports ?? null,
                               mev_tip: row.mev_tip ?? null,
-                              token_mint: targetDelta?.mint ?? null,
+                              token_mint: targetMint,
+                              token_symbol:
+                                (targetDelta as { symbol?: string })?.symbol ??
+                                (targetMint?.endsWith("pump") ? "Pump.fun" : null),
+                              token_amount: tokenAmount,
                               swap_direction: targetDelta
                                 ? targetDelta.amountDelta.startsWith("-")
                                   ? ("sell" as const)
                                   : ("buy" as const)
                                 : null,
                               token_deltas: row.token_deltas ?? [],
-                              sol_delta_lamports: row.sol_delta_lamports ?? null,
+                              sol_delta_lamports: solDeltaLamports,
                             },
                           ],
                         },

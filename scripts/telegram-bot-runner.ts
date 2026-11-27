@@ -600,8 +600,22 @@ async function processOutboxBatch(): Promise<void> {
 
       const { intelligence, token_deltas } = unpackTokenDeltasAndIntelligence(actRow.token_deltas);
       const targetDelta =
-        token_deltas.find((td) => !td.amountDelta.startsWith("-") && td.symbol !== "SOL") ||
+        token_deltas.find(
+          (td) => !td.amountDelta.startsWith("-") && td.mint !== "So11111111111111111111111111111111111111112",
+        ) ||
+        token_deltas.find((td) => td.mint !== "So11111111111111111111111111111111111111112") ||
         token_deltas[0];
+
+      const swapDirection = targetDelta
+        ? targetDelta.amountDelta.startsWith("-")
+          ? ("sell" as const)
+          : ("buy" as const)
+        : null;
+
+      const solDeltaLamports =
+        intelligence?.sol_delta_lamports ??
+        intelligence?.wallet?.sol_delta_lamports ??
+        null;
 
       const formattable = {
         signature: actRow.signature,
@@ -612,7 +626,18 @@ async function processOutboxBatch(): Promise<void> {
         slot: actRow.slot,
         block_time: actRow.block_time,
         token_mint: targetDelta?.mint || null,
-        token_symbol: targetDelta?.symbol || null,
+        token_symbol: (targetDelta as any)?.symbol || (targetDelta?.mint?.endsWith("pump") ? "Pump.fun" : null),
+        token_amount:
+          targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
+            ? Math.abs(targetDelta.uiAmountDelta).toLocaleString(undefined, { maximumFractionDigits: 4 })
+            : null,
+        swap_direction: swapDirection,
+        sol_delta_lamports: solDeltaLamports,
+        involvement: intelligence?.involvement || null,
+        is_signer: intelligence?.is_signer ?? null,
+        is_fee_payer: intelligence?.is_fee_payer ?? null,
+        wallet_fee_lamports: intelligence?.wallet_fee_lamports ?? null,
+        network_fee_lamports: intelligence?.transaction_fee_lamports ?? actRow.fee_lamports,
         intelligence: intelligence || null,
       };
 

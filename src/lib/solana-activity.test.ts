@@ -2293,4 +2293,57 @@ describe("Window 2 — Meteora, Raydium CPMM and Pump.fun pool edge cases", () =
     expect(row?.intelligence.sol_delta_lamports).toBe("50000000");
     expect(row?.intelligence.involvement).toBe("SIGNER_FEE_PAYER");
   });
+
+  it("extracts transaction-level swap deltas when the tracked wallet is an involved non-owner in a swap", () => {
+    const BOT_WALLET = "sAdNbe1cKNMDqDsa4npB3TfL62T14uAo2MsUQfLvzLT";
+    const BUYER_WALLET = "AFx5jrq7TTsqHTakr5pERV33C6tB5maUDrFEDMvB2xQC";
+    const PUMP_MINT = "28EYW8iJzPxfP227WBuNHQiPTUbRcqwBiedLyzudpump";
+
+    const tx: RawTransaction = {
+      slot: 12345,
+      blockTime: 1700000000,
+      transaction: {
+        message: {
+          accountKeys: [
+            BUYER_WALLET,
+            "6Vo3245eszAb5wuqEMw8mGdbfRUdKbHhDHP5LcaGuTAB",
+            BOT_WALLET,
+          ],
+          instructions: [
+            { programId: "6Vo3245eszAb5wuqEMw8mGdbfRUdKbHhDHP5LcaGuTAB", accounts: [BUYER_WALLET, BOT_WALLET], data: "" },
+          ],
+        },
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [100000000, 0, 500000000],
+        postBalances: [20000000, 0, 500000000],
+        preTokenBalances: [
+          {
+            accountIndex: 0,
+            mint: PUMP_MINT,
+            owner: BUYER_WALLET,
+            uiTokenAmount: { amount: "0", decimals: 6, uiAmount: 0 },
+          },
+        ],
+        postTokenBalances: [
+          {
+            accountIndex: 0,
+            mint: PUMP_MINT,
+            owner: BUYER_WALLET,
+            uiTokenAmount: { amount: "500000000", decimals: 6, uiAmount: 500 },
+          },
+        ],
+      },
+    };
+
+    const row = normalizeActivity(dlmmInfo, tx, BOT_WALLET);
+    expect(row).not.toBeNull();
+    expect(row?.classification).toBe("swap");
+    expect(row?.token_deltas).toEqual([
+      { mint: PUMP_MINT, amountDelta: "500000000", decimals: 6, uiAmountDelta: 500 },
+    ]);
+    expect(row?.intelligence.sol_delta_lamports).toBe("-79995000");
+  });
 });
