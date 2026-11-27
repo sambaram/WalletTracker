@@ -22,6 +22,7 @@ import { Route as AuthenticatedDashboardRouteImport } from './routes/_authentica
 import { Route as ApiTelegramWebhookRouteImport } from './routes/api/telegram-webhook'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as ApiCronSyncWalletsRouteImport } from './routes/api/cron/sync-wallets'
+import { Route as ApiWebhooksQuicknodeStreamRouteImport } from './routes/api/webhooks/quicknode-stream'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -87,6 +88,12 @@ const ApiCronSyncWalletsRoute = ApiCronSyncWalletsRouteImport.update({
   path: '/api/cron/sync-wallets',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWebhooksQuicknodeStreamRoute =
+  ApiWebhooksQuicknodeStreamRouteImport.update({
+    id: '/api/webhooks/quicknode-stream',
+    path: '/api/webhooks/quicknode-stream',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -101,6 +108,7 @@ export interface FileRoutesByFullPath {
   '/api/telegram-webhook': typeof ApiTelegramWebhookRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/api/cron/sync-wallets': typeof ApiCronSyncWalletsRoute
+  '/api/webhooks/quicknode-stream': typeof ApiWebhooksQuicknodeStreamRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -115,6 +123,7 @@ export interface FileRoutesByTo {
   '/api/telegram-webhook': typeof ApiTelegramWebhookRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/api/cron/sync-wallets': typeof ApiCronSyncWalletsRoute
+  '/api/webhooks/quicknode-stream': typeof ApiWebhooksQuicknodeStreamRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -131,6 +140,7 @@ export interface FileRoutesById {
   '/api/telegram-webhook': typeof ApiTelegramWebhookRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/api/cron/sync-wallets': typeof ApiCronSyncWalletsRoute
+  '/api/webhooks/quicknode-stream': typeof ApiWebhooksQuicknodeStreamRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -147,6 +157,7 @@ export interface FileRouteTypes {
     | '/api/telegram-webhook'
     | '/auth/callback'
     | '/api/cron/sync-wallets'
+    | '/api/webhooks/quicknode-stream'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -161,6 +172,7 @@ export interface FileRouteTypes {
     | '/api/telegram-webhook'
     | '/auth/callback'
     | '/api/cron/sync-wallets'
+    | '/api/webhooks/quicknode-stream'
   id:
     | '__root__'
     | '/'
@@ -176,6 +188,7 @@ export interface FileRouteTypes {
     | '/api/telegram-webhook'
     | '/auth/callback'
     | '/api/cron/sync-wallets'
+    | '/api/webhooks/quicknode-stream'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -190,6 +203,7 @@ export interface RootRouteChildren {
   WalletIntelligenceRoute: typeof WalletIntelligenceRoute
   ApiTelegramWebhookRoute: typeof ApiTelegramWebhookRoute
   ApiCronSyncWalletsRoute: typeof ApiCronSyncWalletsRoute
+  ApiWebhooksQuicknodeStreamRoute: typeof ApiWebhooksQuicknodeStreamRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -285,6 +299,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronSyncWalletsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/webhooks/quicknode-stream': {
+      id: '/api/webhooks/quicknode-stream'
+      path: '/api/webhooks/quicknode-stream'
+      fullPath: '/api/webhooks/quicknode-stream'
+      preLoaderRoute: typeof ApiWebhooksQuicknodeStreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -321,6 +342,7 @@ const rootRouteChildren: RootRouteChildren = {
   WalletIntelligenceRoute: WalletIntelligenceRoute,
   ApiTelegramWebhookRoute: ApiTelegramWebhookRoute,
   ApiCronSyncWalletsRoute: ApiCronSyncWalletsRoute,
+  ApiWebhooksQuicknodeStreamRoute: ApiWebhooksQuicknodeStreamRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

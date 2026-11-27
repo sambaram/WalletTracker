@@ -67,6 +67,8 @@ function Dashboard() {
         ["overview", "wallets", "activity", "intelligence", "referral", "billing", "settings"].includes(tabParam)
       ) {
         setActiveTab(tabParam);
+      } else if (params.get("scan") || params.get("wallet")) {
+        setActiveTab("intelligence");
       }
     };
 
@@ -232,6 +234,11 @@ function Dashboard() {
   const walletLimit = isPro ? 25 : (limitQuery.data ?? 3);
   const user = userQuery.data;
 
+  const [localTelegramLinked, setLocalTelegramLinked] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("cadelyt_telegram_linked") === "true";
+  });
+
   const getTelegramStatus = useServerFn(getTelegramLinkStatus);
   const telegramStatusQuery = useQuery({
     queryKey: ["telegram-link-status", user?.id],
@@ -246,7 +253,22 @@ function Dashboard() {
     staleTime: 30_000,
     retry: false,
   });
-  const isTelegramLinked = Boolean(telegramStatusQuery.data?.isLinked);
+
+  useEffect(() => {
+    if (telegramStatusQuery.data?.isLinked) {
+      if (typeof window !== "undefined") {
+        localStorage.setItem("cadelyt_telegram_linked", "true");
+      }
+      setLocalTelegramLinked(true);
+    } else if (telegramStatusQuery.isFetched && telegramStatusQuery.data?.isLinked === false) {
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("cadelyt_telegram_linked");
+      }
+      setLocalTelegramLinked(false);
+    }
+  }, [telegramStatusQuery.data?.isLinked, telegramStatusQuery.isFetched]);
+
+  const isTelegramLinked = Boolean(telegramStatusQuery.data?.isLinked ?? localTelegramLinked);
 
   // Selected wallet reference (always falls back to first wallet if current selection was removed)
   const selectedWallet = useMemo(() => {

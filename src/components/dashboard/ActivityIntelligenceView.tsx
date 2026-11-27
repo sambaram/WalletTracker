@@ -113,7 +113,8 @@ const SEVERITY_CHIP: Record<AmlRiskLevel, string> = {
 function readScanParamAddress(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = new URLSearchParams(window.location.search).get("scan");
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get("scan") || params.get("wallet");
     const clean = raw?.trim() ?? "";
     return clean && isValidSolanaAddress(clean) ? clean : null;
   } catch {
@@ -195,8 +196,9 @@ export function ActivityIntelligenceView({
     try {
       if (typeof window !== "undefined") {
         const url = new URL(window.location.href);
-        if (url.searchParams.has("scan")) {
+        if (url.searchParams.has("scan") || url.searchParams.has("wallet")) {
           url.searchParams.delete("scan");
+          url.searchParams.delete("wallet");
           window.history.replaceState({}, "", url.toString());
         }
       }

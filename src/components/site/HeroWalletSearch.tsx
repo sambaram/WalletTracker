@@ -136,18 +136,25 @@ export const SAMPLE_WALLETS: SampleWallet[] = [
 
 interface HeroWalletSearchProps {
   onStartTracking: (address?: string) => void;
+  initialAddress?: string | undefined;
+  autoOpen?: boolean | undefined;
 }
 
-export function HeroWalletSearch({ onStartTracking }: HeroWalletSearchProps) {
-  const [addressInput, setAddressInput] = React.useState("");
+export function HeroWalletSearch({
+  onStartTracking,
+  initialAddress,
+  autoOpen = false,
+}: HeroWalletSearchProps) {
+  const [addressInput, setAddressInput] = React.useState(initialAddress ?? "");
   const [error, setError] = React.useState<string | null>(null);
   const [selectedActivity, setSelectedActivity] = React.useState<ActivityRow | null>(null);
   const [selectedAddress, setSelectedAddress] = React.useState<string>(
-    "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+    initialAddress || "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
   );
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const hasAutoOpened = React.useRef(false);
 
-  const handleInspectAddress = (addr: string, customRow?: ActivityRow) => {
+  const handleInspectAddress = React.useCallback((addr: string, customRow?: ActivityRow) => {
     const trimmed = addr.trim();
     if (!trimmed) {
       setError("Please paste or type a Solana wallet address.");
@@ -208,7 +215,18 @@ export function HeroWalletSearch({ onStartTracking }: HeroWalletSearchProps) {
 
     setSelectedActivity(generatedRow);
     setDrawerOpen(true);
-  };
+  }, []);
+
+  React.useEffect(() => {
+    if (initialAddress) {
+      setAddressInput(initialAddress);
+      setSelectedAddress(initialAddress);
+      if (autoOpen && !hasAutoOpened.current && isValidSolanaAddress(initialAddress.trim())) {
+        hasAutoOpened.current = true;
+        handleInspectAddress(initialAddress);
+      }
+    }
+  }, [initialAddress, autoOpen, handleInspectAddress]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

@@ -1,10 +1,20 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { MarketingLayout, PageIntro } from "@/components/site/MarketingLayout";
 import { ProductPreview } from "@/components/site/ProductPreview";
 import { Reveal } from "@/components/site/Reveal";
+import { HeroWalletSearch } from "@/components/site/HeroWalletSearch";
+import { WalletConnectModal } from "@/components/wallet/WalletConnectModal";
+
+export const walletIntelligenceSearchSchema = z.object({
+  wallet: z.string().optional(),
+  scan: z.string().optional(),
+});
 
 export const Route = createFileRoute("/wallet-intelligence")({
+  validateSearch: walletIntelligenceSearchSchema,
   head: () => ({
     meta: [
       { title: "Wallet Intelligence — CADELYT" },
@@ -43,12 +53,41 @@ const items = [
 ];
 
 function Page() {
+  const search = Route.useSearch();
+  const targetWallet = (search?.wallet || search?.scan)?.trim();
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !targetWallet) return;
+    const isAuthed =
+      Boolean(localStorage.getItem("cadelyt_wallet_address")) ||
+      Boolean(localStorage.getItem("sb-zafbemoqtnhtbccubfgu-auth-token"));
+
+    if (isAuthed) {
+      void navigate({
+        to: "/dashboard",
+        search: { tab: "intelligence", scan: targetWallet },
+      });
+    }
+  }, [targetWallet, navigate]);
+
   return (
     <MarketingLayout>
       <PageIntro eyebrow="Wallet Intelligence" title="Every move, on the record.">
         Follow any public Solana wallet and see exactly what it does — classified from on-chain
         evidence.
       </PageIntro>
+
+      {/* Address Reconnaissance & Interactive Forensics Drawer */}
+      <div className="mx-auto max-w-4xl px-6 mb-12">
+        <HeroWalletSearch
+          initialAddress={targetWallet}
+          autoOpen={Boolean(targetWallet)}
+          onStartTracking={() => setWalletModalOpen(true)}
+        />
+      </div>
+
       <div className="mx-auto max-w-5xl px-6">
         <ProductPreview />
       </div>
@@ -67,6 +106,8 @@ function Page() {
           </Link>
         </Button>
       </div>
+
+      <WalletConnectModal open={walletModalOpen} onOpenChange={setWalletModalOpen} />
     </MarketingLayout>
   );
 }

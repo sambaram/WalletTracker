@@ -309,28 +309,52 @@ export const getTelegramLinkStatus = createServerFn({ method: "GET" })
     let isLinked = false;
     let chatIdMasked: string | null = null;
 
+    let supabaseClient: any;
     try {
-      // Query caller's own link via RLS-scoped client
-      type LinkClient = {
-        from: (t: string) => {
-          select: (c: string) => {
-            eq: (
-              col: string,
-              val: string,
-            ) => {
-              maybeSingle: () => Promise<{
-                data: { chat_id?: string } | null;
-              }>;
-            };
-          };
-        };
-      };
-      const linkClient = context.supabase as unknown as LinkClient;
-      const { data: linkRow } = await linkClient
-        .from("telegram_links")
-        .select("chat_id")
-        .eq("user_id", context.userId)
-        .maybeSingle();
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      if (supabaseAdmin) {
+        supabaseClient = supabaseAdmin;
+      }
+    } catch {
+      // Fallback to caller context client
+    }
+    if (!supabaseClient) {
+      supabaseClient = context.supabase;
+    }
+
+    try {
+      // Check caller's own link via user_id
+      let linkRow: { chat_id?: string } | null = null;
+      if (context.userId) {
+        const res = await supabaseClient
+          .from("telegram_links")
+          .select("chat_id")
+          .eq("user_id", context.userId)
+          .maybeSingle();
+        linkRow = res?.data ?? null;
+      }
+
+      // If not found and walletAddress is present, check formatted wallet UUID
+      const walletAddr =
+        (context as any).walletAddress || (context.claims as any)?.user_metadata?.wallet_address;
+      if (!linkRow?.chat_id && walletAddr) {
+        try {
+          const { formatWalletUuid } = await import("./wallets.functions");
+          const walletUserId = formatWalletUuid(walletAddr);
+          if (walletUserId && walletUserId !== context.userId) {
+            const res = await supabaseClient
+              .from("telegram_links")
+              .select("chat_id")
+              .eq("user_id", walletUserId)
+              .maybeSingle();
+            if (res?.data?.chat_id) {
+              linkRow = res.data;
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
 
       if (linkRow?.chat_id) {
         isLinked = true;
@@ -343,34 +367,7 @@ export const getTelegramLinkStatus = createServerFn({ method: "GET" })
 
     let lastDelivery: TelegramLastDelivery | null = null;
     try {
-      type OutboxClient = {
-        from: (t: string) => {
-          select: (c: string) => {
-            eq: (
-              col: string,
-              val: string,
-            ) => {
-              order: (
-                col: string,
-                opts: { ascending: boolean },
-              ) => {
-                limit: (n: number) => {
-                  maybeSingle: () => Promise<{
-                    data: {
-                      status?: "delivered" | "failed" | "pending";
-                      delivered_at?: string | null;
-                      last_attempt_at?: string | null;
-                      last_error?: string | null;
-                    } | null;
-                  }>;
-                };
-              };
-            };
-          };
-        };
-      };
-      const outboxClient = context.supabase as unknown as OutboxClient;
-      const { data: deliveryRow } = await outboxClient
+      const { data: deliveryRow } = await supabaseClient
         .from("telegram_alert_deliveries")
         .select("status, delivered_at, last_attempt_at, last_error")
         .eq("user_id", context.userId)
@@ -410,7 +407,14 @@ export const getTelegramLinkStatus = createServerFn({ method: "GET" })
 export const getTelegramAlertPreferences = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<TelegramAlertPreferencesResult> => {
-    return executeLoadTelegramAlertPreferences(context.userId, context.supabase);
+    let clientToUse: unknown = context.supabase;
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      if (supabaseAdmin) clientToUse = supabaseAdmin;
+    } catch {
+      // fallback
+    }
+    return executeLoadTelegramAlertPreferences(context.userId, clientToUse);
   });
 
 export const updateTelegramAlertPreferences = createServerFn({ method: "POST" })
@@ -554,6 +558,20 @@ export const unlinkTelegram = createServerFn({ method: "POST" })
           throw new Error("Could not unlink Telegram account. Please try again.");
         }
       }
+
+      const walletAddr =
+        (context as any).walletAddress || (context.claims as any)?.user_metadata?.wallet_address;
+      if (walletAddr) {
+        try {
+          const { formatWalletUuid } = await import("./wallets.functions");
+          const walletUserId = formatWalletUuid(walletAddr);
+          if (walletUserId && walletUserId !== context.userId && typeof db.unlinkUser === "function") {
+            await db.unlinkUser(walletUserId).catch(() => {});
+          }
+        } catch {
+          // ignore
+        }
+      }
     } catch (err: unknown) {
       if (err instanceof Error && err.message.includes("Could not unlink")) {
         throw err;
@@ -576,6 +594,7 @@ export async function executeSendTelegramTestAlert(
     text: string,
     config: { botToken: string; chatId: string; timeoutMs: number },
   ) => Promise<{ ok: boolean; error?: string; messageId?: number }>,
+  walletAddress?: string,
 ) {
   type LinkClient = {
     from: (t: string) => {
@@ -592,11 +611,30 @@ export async function executeSendTelegramTestAlert(
     };
   };
   const linkClient = supabase as unknown as LinkClient;
-  const { data: linkRow } = await linkClient
+  let { data: linkRow } = await linkClient
     .from("telegram_links")
     .select("chat_id")
     .eq("user_id", userId)
     .maybeSingle();
+
+  if (!linkRow?.chat_id && walletAddress) {
+    try {
+      const { formatWalletUuid } = await import("./wallets.functions");
+      const walletUserId = formatWalletUuid(walletAddress);
+      if (walletUserId && walletUserId !== userId) {
+        const res = await linkClient
+          .from("telegram_links")
+          .select("chat_id")
+          .eq("user_id", walletUserId)
+          .maybeSingle();
+        if (res?.data?.chat_id) {
+          linkRow = res.data;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
 
   if (!linkRow?.chat_id) {
     throw new Error("Telegram is not connected. Please link your account first.");
@@ -637,5 +675,20 @@ export async function executeSendTelegramTestAlert(
 export const sendTelegramTestAlert = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    return await executeSendTelegramTestAlert(context.userId, context.supabase);
+    let clientToUse: unknown = context.supabase;
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      if (supabaseAdmin) clientToUse = supabaseAdmin;
+    } catch {
+      // fallback
+    }
+    const walletAddr =
+      (context as any).walletAddress || (context.claims as any)?.user_metadata?.wallet_address;
+    return await executeSendTelegramTestAlert(
+      context.userId,
+      clientToUse,
+      undefined,
+      undefined,
+      walletAddr,
+    );
   });
