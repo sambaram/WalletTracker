@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Plus, ShieldAlert, Sparkles, Check, AlertCircle, Wallet } from "lucide-react";
 import { toast } from "sonner";
-import { isValidSolanaAddress } from "@/lib/solana";
+import { isValidSolanaAddress, validateTrackableWallet } from "@/lib/solana";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +39,9 @@ export function WalletTrackerForm({
   const trimmedAddress = address.trim();
   const hasInput = trimmedAddress.length > 0;
   const isValid = hasInput ? isValidSolanaAddress(trimmedAddress) : true;
+  const validation = hasInput && isValid ? validateTrackableWallet(trimmedAddress) : { ok: true };
+  const isBlocked = hasInput && isValid && !validation.ok;
+  const blockError = isBlocked ? validation.error : null;
   const isDuplicate =
     hasInput && isValid && Boolean(existingAddresses?.includes(trimmedAddress));
   const isAtCapacity = walletCount >= effectiveLimit && !isDuplicate;
@@ -160,17 +163,17 @@ export function WalletTrackerForm({
                 {hasInput && (
                   <span
                     className={`text-[10px] font-sans flex items-center gap-1 ${
-                      isValid ? "text-white" : "text-zinc-400"
+                      isValid && !isBlocked ? "text-white" : "text-zinc-400"
                     }`}
                   >
-                    {isValid ? (
+                    {!isValid ? (
                       <>
-                        <Check className="h-3 w-3 text-white" />{" "}
-                        {isDuplicate ? "Already tracked — replaces old entry" : "Valid Base58"}
+                        <AlertCircle className="h-3 w-3" /> Invalid Solana Address
                       </>
                     ) : (
                       <>
-                        <AlertCircle className="h-3 w-3" /> Invalid Solana Address
+                        <Check className="h-3 w-3 text-white" />{" "}
+                        {isDuplicate ? "Already tracked — replaces old entry" : "Valid Base58"}
                       </>
                     )}
                   </span>

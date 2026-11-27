@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { isValidSolanaAddress } from "./solana";
+import { isValidSolanaAddress, BLOCKED_SYSTEM_AND_DEX_PROGRAMS, validateTrackableWallet } from "./solana";
+export { BLOCKED_SYSTEM_AND_DEX_PROGRAMS, validateTrackableWallet };
 
 export function formatWalletUuid(input: string): string {
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input)) {
@@ -96,67 +97,6 @@ function tagsWithWalletGroup(
   return normalizeWalletTags([...tags, WALLET_GROUP_TAGS[group]]);
 }
 
-
-export const BLOCKED_SYSTEM_AND_DEX_PROGRAMS: Readonly<Record<string, string>> = {
-  // Solana System & Token Programs
-  "11111111111111111111111111111111": "Solana System Program",
-  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA": "SPL Token Program",
-  "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb": "Token-2022 Program",
-  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL": "Associated Token Program",
-  "ComputeBudget111111111111111111111111111111": "Compute Budget Program",
-  "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr": "Memo Program",
-  "Stake11111111111111111111111111111111111111": "Stake Program",
-  "Vote111111111111111111111111111111111111111": "Vote Program",
-  "Config1111111111111111111111111111111111111": "Config Program",
-  "SysvarRent111111111111111111111111111111111": "Sysvar Rent",
-  "SysvarC1ock11111111111111111111111111111111": "Sysvar Clock",
-
-  // Core DEX Programs & Liquidity Routers
-  "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4": "Jupiter v6 Router",
-  "JUP4Fb2cqiRUcaTHdrPC8h2gNsA2ETXiPDD33WcGuJB": "Jupiter v4 Router",
-  "JUP2jxvXaqu7NQY1GmNF4m1vodw12LVXYxbFL2uEJUr": "Jupiter v2",
-  "JUP3c2Uh3WA4Ng34tw6kPd2G4C5BB21Pd7uar2YNTij": "Jupiter v3",
-  "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8": "Raydium AMM v4",
-  "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C": "Raydium CPMM",
-  "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaWDAeGnUi5Yn": "Raydium CLMM",
-  "5quBtoiQq8rwRtFsSyWvWPG2KgpT7HGLocR14ceRxPnM": "Raydium Route",
-  "routeUGWgMrbtMSNmqStKuAcR2T513RuthdKD29BXgnq": "Raydium Router",
-  "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P": "Pump.fun Program",
-  "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA": "PumpSwap",
-  "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo": "Meteora DLMM",
-  "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB": "Meteora Dynamic Pools",
-  "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc": "Orca Whirlpool",
-  "9W959DqEETiGZocYWCQPaJ6sBmUzgfxXfqGeTEdp3aQP": "Orca Swap v2",
-  "DjVE6JNiYqPL2QXyCUUh8rNjHrbz9hXHNYt99MQ59qw1": "Orca Swap v1",
-  "srmqPvymJeFKQ4zGQed1GFppgkRHL9kaELCbyksJtPX": "OpenBook DEX",
-  "PhoeNiXZ8ByJGLkxNfZRnkUfjvmuYqLR89jjFHGqdXY": "Phoenix DEX",
-  "MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagNT3uznWduMm": "Moonshot Program",
-
-  // Jito MEV Tip Accounts
-  "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5": "Jito Tip Account 1",
-  "HFqU5x63VTxvQssQn138i2NN7MQBecAr5FVLMEjCJxx3": "Jito Tip Account 2",
-  "Cw8CFyM9FkoMi7K7Crf6HNQqf4uEMzpKw6QNghXLvLkY": "Jito Tip Account 3",
-  "ADaUMid9yfUytqMBgopwjb2DTLSokTSzL1zt6iGPaS49": "Jito Tip Account 4",
-  "DfXygSm4jCyNCybVYYK6DwvWqjKee8pbDmJGcLWNDXjh": "Jito Tip Account 5",
-  "ADuUkR4vqLUMWXxW9gh6D6L8pMSawimctcNZ5pGwDcEt": "Jito Tip Account 6",
-  "DttWaMuVvTiduZRnguLF7jNxTgiMBZ1hyAumKUiL2KRL": "Jito Tip Account 7",
-  "3AVi9Tg9Uo68tJfuvoKvqKNWKkC5wPdSSdeBnizKZ6jT": "Jito Tip Account 8",
-};
-
-export function validateTrackableWallet(address: string): { ok: boolean; error?: string } {
-  const clean = address.trim();
-  if (!isValidSolanaAddress(clean)) {
-    return { ok: false, error: "Not a valid Solana public address." };
-  }
-  const blockedEntity = BLOCKED_SYSTEM_AND_DEX_PROGRAMS[clean];
-  if (blockedEntity) {
-    return {
-      ok: false,
-      error: "Cannot track " + blockedEntity + " (" + clean.slice(0, 4) + "…" + clean.slice(-4) + "). System programs and DEX liquidity pools emit thousands of transactions per minute and flood notification channels. Please monitor a smart money or individual trader wallet instead.",
-    };
-  }
-  return { ok: true };
-}
 
 const addSchema = z.object({
   address: z.string().trim().refine((addr) => validateTrackableWallet(addr).ok, (addr) => ({ message: validateTrackableWallet(addr).error || "Not a valid Solana public address" })),
