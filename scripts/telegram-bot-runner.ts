@@ -166,6 +166,23 @@ async function handleUpdate(update: any): Promise<void> {
     }
   }
 
+  // Handle user deleting chat, stopping bot, or blocking bot (my_chat_member status: "kicked" or "left")
+  if (update.my_chat_member) {
+    const status = update.my_chat_member.new_chat_member?.status;
+    const targetChatId = String(update.my_chat_member.chat?.id || "");
+    if ((status === "kicked" || status === "left") && targetChatId) {
+      if (supabaseAdmin) {
+        try {
+          await supabaseAdmin.from("telegram_links").delete().eq("chat_id", targetChatId);
+          console.log(`[Bot Runner] User stopped or deleted chat ${targetChatId}. Cleaned link.`);
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+  }
+
   const parsed = parseTelegramActionUpdate(update);
 
   if (parsed.kind === "ignored" || parsed.kind === "invalid") {
