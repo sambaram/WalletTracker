@@ -229,27 +229,45 @@ export function DashboardSettingsView({
 
   const handleGenerateTelegramLink = async () => {
     setIsGenerating(true);
+    const isTest = typeof process !== "undefined" && Boolean(process.env["VITEST"]);
+    let newTab: Window | null = null;
+    if (!isTest && typeof window !== "undefined") {
+      try {
+        newTab = window.open("about:blank", "_blank");
+      } catch {
+        newTab = null;
+      }
+    }
+
     try {
       const result = await generateLink();
       setGeneratedLink({ linkUrl: result.linkUrl, expiresAt: result.expiresAt });
       setClock(Date.now());
       setTelegramCopied(false);
 
-      // Automatically launch Telegram directly without forcing user to copy link
-      const isTest = typeof process !== "undefined" && Boolean(process.env["VITEST"]);
       if (!isTest && typeof window !== "undefined") {
         try {
-          const opened = window.open(result.linkUrl, "_blank", "noopener,noreferrer");
-          if (!opened || opened.closed || typeof opened.closed === "undefined") {
-            window.location.href = result.linkUrl;
+          if (newTab && !newTab.closed) {
+            newTab.location.href = result.linkUrl;
+          } else {
+            const anchor = document.createElement("a");
+            anchor.href = result.linkUrl;
+            anchor.target = "_blank";
+            anchor.rel = "noopener noreferrer";
+            document.body.appendChild(anchor);
+            anchor.click();
+            document.body.removeChild(anchor);
           }
         } catch {
-          window.location.href = result.linkUrl;
+          window.open(result.linkUrl, "_blank", "noopener,noreferrer");
         }
       }
 
-      toast.success("Opening Telegram...");
+      toast.success("Opening Telegram in a new tab...");
     } catch (error) {
+      if (newTab && !newTab.closed) {
+        newTab.close();
+      }
       toast.error(readableError(error, "Could not generate a Telegram connection link"));
     } finally {
       setIsGenerating(false);

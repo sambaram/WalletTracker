@@ -77,21 +77,40 @@ export function DashboardOverview({
 
   const handleQuickConnectTelegram = async () => {
     setIsConnectingTelegram(true);
+    const isTest = typeof process !== "undefined" && Boolean(process.env["VITEST"]);
+    let newTab: Window | null = null;
+    if (!isTest && typeof window !== "undefined") {
+      try {
+        newTab = window.open("about:blank", "_blank");
+      } catch {
+        newTab = null;
+      }
+    }
+
     try {
       const result = await generateLink();
-      const isTest = typeof process !== "undefined" && Boolean(process.env["VITEST"]);
       if (!isTest && typeof window !== "undefined") {
         try {
-          const opened = window.open(result.linkUrl, "_blank", "noopener,noreferrer");
-          if (!opened || opened.closed || typeof opened.closed === "undefined") {
-            window.location.href = result.linkUrl;
+          if (newTab && !newTab.closed) {
+            newTab.location.href = result.linkUrl;
+          } else {
+            const anchor = document.createElement("a");
+            anchor.href = result.linkUrl;
+            anchor.target = "_blank";
+            anchor.rel = "noopener noreferrer";
+            document.body.appendChild(anchor);
+            anchor.click();
+            document.body.removeChild(anchor);
           }
         } catch {
-          window.location.href = result.linkUrl;
+          window.open(result.linkUrl, "_blank", "noopener,noreferrer");
         }
       }
-      toast.success("Opening Telegram...");
+      toast.success("Opening Telegram in a new tab...");
     } catch {
+      if (newTab && !newTab.closed) {
+        newTab.close();
+      }
       toast.error("Could not connect to Telegram. Please try again.");
     } finally {
       setIsConnectingTelegram(false);
