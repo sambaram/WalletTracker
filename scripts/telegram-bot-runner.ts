@@ -15,7 +15,10 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { createSupabaseTelegramDb, consumeAndLinkTelegramChat } from "../src/lib/telegram-link.server";
+import {
+  createSupabaseTelegramDb,
+  consumeAndLinkTelegramChat,
+} from "../src/lib/telegram-link.server";
 import { parseTelegramActionUpdate } from "../src/lib/telegram-link-webhook";
 import { formatTelegramAirdropPoints } from "../src/lib/telegram-points";
 import {
@@ -38,7 +41,10 @@ function loadEnvFile(filename: string): void {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) continue;
       const [key, ...rest] = trimmed.split("=");
-      const val = rest.join("=").replace(/^["']|["']$/g, "").trim();
+      const val = rest
+        .join("=")
+        .replace(/^["']|["']$/g, "")
+        .trim();
       if (key && !process.env[key.trim()]) {
         process.env[key.trim()] = val;
       }
@@ -84,7 +90,9 @@ if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
     console.error("[Bot Runner] Failed to initialize Supabase client:", err);
   }
 } else {
-  console.warn("[Bot Runner] SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY missing. Database features will be limited.");
+  console.warn(
+    "[Bot Runner] SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY missing. Database features will be limited.",
+  );
 }
 
 // --- 2. Telegram Bot API Wrapper ---
@@ -220,7 +228,10 @@ async function handleUpdate(update: any): Promise<void> {
   // 2. Direct Wallet Linking (/link <wallet_address>)
   if (parsed.kind === "direct_link") {
     if (!supabaseAdmin) {
-      await sendTelegramMessage(chatId, "⚠️ Database connection is not available. Please try again shortly.");
+      await sendTelegramMessage(
+        chatId,
+        "⚠️ Database connection is not available. Please try again shortly.",
+      );
       return;
     }
     try {
@@ -281,8 +292,14 @@ async function handleUpdate(update: any): Promise<void> {
       }
 
       const [wallets, activity] = await Promise.all([
-        supabaseAdmin.from("tracked_wallets").select("id", { count: "exact", head: true }).eq("user_id", linkRow.user_id),
-        supabaseAdmin.from("wallet_activity").select("id", { count: "exact", head: true }).eq("user_id", linkRow.user_id),
+        supabaseAdmin
+          .from("tracked_wallets")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", linkRow.user_id),
+        supabaseAdmin
+          .from("wallet_activity")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", linkRow.user_id),
       ]);
 
       const text = formatTelegramAirdropPoints(
@@ -597,7 +614,9 @@ async function processOutboxBatch(): Promise<void> {
       // Fetch activity details
       const { data: actRow } = await supabaseAdmin
         .from("wallet_activity")
-        .select("id, wallet_id, signature, status, classification, address, slot, block_time, token_deltas, fee_lamports")
+        .select(
+          "id, wallet_id, signature, status, classification, address, slot, block_time, token_deltas, fee_lamports",
+        )
         .eq("id", activityId)
         .maybeSingle();
 
@@ -623,11 +642,15 @@ async function processOutboxBatch(): Promise<void> {
 
       // Resolve symbol, price and market cap so this daemon sends the same alert
       // body as the web/cron senders (contract address + MC are actionable).
-      let market: { symbol: string | null; priceUsd: number | null; marketCapUsd: number | null } | null =
-        null;
+      let market: {
+        symbol: string | null;
+        priceUsd: number | null;
+        marketCapUsd: number | null;
+      } | null = null;
       if (tokenMint) {
         try {
-          const { resolveTokenMarketSnapshots } = await import("../src/lib/token-intelligence.server");
+          const { resolveTokenMarketSnapshots } =
+            await import("../src/lib/token-intelligence.server");
           const snapshots = await resolveTokenMarketSnapshots([tokenMint]);
           market = snapshots[tokenMint] ?? null;
         } catch {
@@ -640,9 +663,7 @@ async function processOutboxBatch(): Promise<void> {
           : null;
 
       const solDeltaLamports =
-        intelligence?.sol_delta_lamports ??
-        intelligence?.wallet?.sol_delta_lamports ??
-        null;
+        intelligence?.sol_delta_lamports ?? intelligence?.wallet?.sol_delta_lamports ?? null;
 
       const formattable = {
         signature: actRow.signature,
@@ -769,7 +790,8 @@ async function startLongPolling(): Promise<void> {
           ].join("\n"),
         });
         await callTelegram("setMyShortDescription", {
-          short_description: "Real-time Solana wallet tracking, Zero-Noise filter & AML security screening (<340ms).",
+          short_description:
+            "Real-time Solana wallet tracking, Zero-Noise filter & AML security screening (<340ms).",
         });
         await callTelegram("setMyCommands", {
           commands: [
@@ -789,7 +811,9 @@ async function startLongPolling(): Promise<void> {
     } catch (err: any) {
       stats.lastError = `Bot verification failed: ${err.message}`;
       console.warn(`[Bot Runner] Bot verification attempt failed: ${err.message}`);
-      console.warn("[Bot Runner] Will retry in 10 seconds. Check TELEGRAM_BOT_TOKEN if persistent.");
+      console.warn(
+        "[Bot Runner] Will retry in 10 seconds. Check TELEGRAM_BOT_TOKEN if persistent.",
+      );
       await new Promise((r) => setTimeout(r, 10000));
     }
   }
@@ -840,17 +864,24 @@ function startHealthServer(): http.Server {
     const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
 
     // GET / or /healthz or /health
-    if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/healthz" || url.pathname === "/health")) {
+    if (
+      req.method === "GET" &&
+      (url.pathname === "/" || url.pathname === "/healthz" || url.pathname === "/health")
+    ) {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
-        JSON.stringify({
-          status: "healthy",
-          service: "cadelyt-telegram-bot",
-          bot: `@${BOT_USERNAME}`,
-          uptime_seconds: Math.floor(process.uptime()),
-          polling_enabled: POLLING_ENABLED,
-          stats,
-        }, null, 2),
+        JSON.stringify(
+          {
+            status: "healthy",
+            service: "cadelyt-telegram-bot",
+            bot: `@${BOT_USERNAME}`,
+            uptime_seconds: Math.floor(process.uptime()),
+            polling_enabled: POLLING_ENABLED,
+            stats,
+          },
+          null,
+          2,
+        ),
       );
       return;
     }
@@ -875,8 +906,11 @@ function startHealthServer(): http.Server {
       return;
     }
 
-        // QuickNode Streams Webhook receiver on Fly.io
-    if (req.method === "POST" && (url.pathname === "/api/webhooks/quicknode-stream" || url.pathname === "/quicknode")) {
+    // QuickNode Streams Webhook receiver on Fly.io
+    if (
+      req.method === "POST" &&
+      (url.pathname === "/api/webhooks/quicknode-stream" || url.pathname === "/quicknode")
+    ) {
       const { handleQuickNodeStreamRequest } = await import("../src/lib/quicknode-stream.server");
       const headers = new Headers();
       for (const [k, v] of Object.entries(req.headers)) {
