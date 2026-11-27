@@ -620,6 +620,24 @@ async function processOutboxBatch(): Promise<void> {
       const { intelligence, token_deltas } = unpackTokenDeltasAndIntelligence(actRow.token_deltas);
       const { tokenMint, tokenAmountUi, swapDirection } = deriveAlertTokenContext(token_deltas);
 
+      // Resolve symbol, price and market cap so this daemon sends the same alert
+      // body as the web/cron senders (contract address + MC are actionable).
+      let market: { symbol: string | null; priceUsd: number | null; marketCapUsd: number | null } | null =
+        null;
+      if (tokenMint) {
+        try {
+          const { resolveTokenMarketSnapshots } = await import("../src/lib/token-intelligence.server");
+          const snapshots = await resolveTokenMarketSnapshots([tokenMint]);
+          market = snapshots[tokenMint] ?? null;
+        } catch {
+          market = null;
+        }
+      }
+      const valueUsd =
+        tokenAmountUi !== null && typeof market?.priceUsd === "number"
+          ? tokenAmountUi * market.priceUsd
+          : null;
+
       const solDeltaLamports =
         intelligence?.sol_delta_lamports ??
         intelligence?.wallet?.sol_delta_lamports ??
@@ -634,9 +652,11 @@ async function processOutboxBatch(): Promise<void> {
         slot: actRow.slot,
         block_time: actRow.block_time,
         token_mint: tokenMint,
-        token_symbol: null,
+        token_symbol: market?.symbol ?? null,
         token_amount: tokenAmountUi !== null ? String(tokenAmountUi) : null,
         token_amount_ui: tokenAmountUi,
+        value_usd: valueUsd,
+        token_market_cap_usd: market?.marketCapUsd ?? null,
         token_deltas,
         swap_direction: swapDirection,
         sol_delta_lamports: solDeltaLamports,

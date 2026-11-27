@@ -18,20 +18,42 @@ afterEach(() => {
 });
 
 describe("resolveTokenMarketSnapshots", () => {
-  it("returns the symbol and USD price used by alert enrichment", async () => {
+  it("returns the symbol, USD price and market cap used by alert enrichment", async () => {
     const fetchImpl = dexFetch([
       {
         chainId: "solana",
         dexId: "pumpfun",
         baseToken: { address: WINSTON_MINT, name: "Winston", symbol: "WINSTON" },
         priceUsd: "0.00017165",
+        marketCap: 1_240_000,
+        fdv: 2_100_000,
         liquidity: { usd: 42_000 },
       },
     ]);
 
     const result = await resolveTokenMarketSnapshots([WINSTON_MINT], { fetchImpl });
 
-    expect(result[WINSTON_MINT]).toEqual({ symbol: "WINSTON", priceUsd: 0.00017165 });
+    expect(result[WINSTON_MINT]).toEqual({
+      symbol: "WINSTON",
+      priceUsd: 0.00017165,
+      marketCapUsd: 1_240_000,
+    });
+  });
+
+  it("falls back to FDV when the DEX omits the market cap", async () => {
+    const fetchImpl = dexFetch([
+      {
+        chainId: "solana",
+        baseToken: { address: WINSTON_MINT, symbol: "WINSTON" },
+        priceUsd: "0.00017165",
+        fdv: 2_100_000,
+        liquidity: { usd: 42_000 },
+      },
+    ]);
+
+    const result = await resolveTokenMarketSnapshots([WINSTON_MINT], { fetchImpl });
+
+    expect(result[WINSTON_MINT]?.marketCapUsd).toBe(2_100_000);
   });
 
   it("labels wrapped SOL as SOL without needing a DEX pair", async () => {

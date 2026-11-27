@@ -14,6 +14,7 @@
  */
 
 import { explorerTxUrl, shortAddress } from "./solana";
+import { formatCompactUsd } from "./solana-format";
 
 export type AlertTokenDelta = {
   mint?: string | null;
@@ -44,6 +45,8 @@ export type FormattableActivity = {
   token_amount_ui?: number | null;
   /** USD estimate derived from a live price feed; omitted when unknown. */
   value_usd?: number | null;
+  /** Reported market cap / FDV of the traded token, in USD. */
+  token_market_cap_usd?: number | null;
   /** On-chain token balance deltas, used to mirror the dashboard FLOW column. */
   token_deltas?: ReadonlyArray<AlertTokenDelta> | null;
   swap_direction?: "buy" | "sell" | "swap" | null;
@@ -510,6 +513,16 @@ export function formatTelegramAlert(
   const flowText = flowLegs.filter(Boolean).join(" → ");
   if (flowText || usdValue) {
     lines.push([flowText, usdValue ? `≈${usdValue}` : ""].filter(Boolean).join(" · "));
+  }
+
+  // Contract address (tap-and-hold to copy inside Telegram) + market cap, so the
+  // alert is actionable without opening the dashboard.
+  const marketCapText = formatCompactUsd(activity.token_market_cap_usd);
+  const showContract = Boolean(mint) && !QUOTE_MINTS.has(mint);
+  if (showContract || marketCapText) {
+    const contractPart = showContract ? `CA: ${mint}` : "";
+    const capPart = marketCapText ? `MC ${marketCapText}` : "";
+    lines.push([contractPart, capPart].filter(Boolean).join(" · "));
   }
 
   const walletPart =

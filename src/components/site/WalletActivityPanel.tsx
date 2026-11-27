@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import React, { useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, Search, Terminal, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, RefreshCw, Search, Terminal, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   CHECKPOINT_SAVE_FAILED_MESSAGE,
@@ -16,6 +16,7 @@ import { checkLocalOfacSanction } from "@/lib/aml-sanctions";
 import {
   describeSolDeltaSemantics,
   formatClassificationLabel,
+  formatCompactUsd,
   formatRelativeTime,
   formatSignedLamportsToSol,
   parseIntegerBigInt,
@@ -184,6 +185,25 @@ function formatFee(lamports: number | null | undefined) {
   if (lamports === null || lamports === undefined) return null;
   if (lamports === 0) return "0 SOL";
   return `${(lamports / LAMPORTS_PER_SOL).toFixed(9)} SOL`;
+}
+
+/**
+ * Copies a token contract address so users can paste it straight into a DEX,
+ * explorer or wallet. Falls back to a toast telling them to select the visible
+ * address when the clipboard API is blocked.
+ */
+export async function copyContractAddress(mint: string): Promise<boolean> {
+  try {
+    if (typeof navigator === "undefined" || !navigator.clipboard) {
+      throw new Error("clipboard_unavailable");
+    }
+    await navigator.clipboard.writeText(mint);
+    toast.success("Contract address copied");
+    return true;
+  } catch {
+    toast.error("Copy blocked — long-press the address to select it");
+    return false;
+  }
 }
 
 /**
@@ -404,7 +424,31 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                 ${actionDetail.tokenSymbol}
               </span>
             )}
+            {actionDetail.tokenMint && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void copyContractAddress(actionDetail.tokenMint as string);
+                }}
+                title={`Copy contract ${actionDetail.tokenMint}`}
+                aria-label="Copy token contract address"
+                className="shrink-0 rounded p-0.5 text-slate-500 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+              >
+                <Copy className="h-3 w-3" />
+              </button>
+            )}
           </div>
+          {(() => {
+            const meta = actionDetail.tokenMint ? tokenMap[actionDetail.tokenMint] : undefined;
+            const marketCap = formatCompactUsd(meta?.marketCapUsd ?? meta?.fdvUsd ?? null);
+            if (!marketCap) return null;
+            return (
+              <div className="mt-0.5 font-mono text-[9px] uppercase tracking-wider text-slate-500">
+                MC {marketCap}
+              </div>
+            );
+          })()}
           {(() => {
             const aml = resolveRowAml(row);
             const badges = rowAmlBadges(row);
@@ -689,6 +733,43 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                     <div className="pt-1 text-[11px] font-sans text-zinc-400 flex items-center justify-between">
                       <span>Recipient: {shortAddress(row.mev_tip.recipient, 8)}</span>
                       <span>Status: {tipPres.statusBadge}</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {actionDetail.tokenMint && (() => {
+                const meta = tokenMap[actionDetail.tokenMint];
+                const marketCap = formatCompactUsd(meta?.marketCapUsd ?? meta?.fdvUsd ?? null);
+                const liquidity = formatCompactUsd(meta?.liquidityUsd ?? null);
+                return (
+                  <div className="rounded-xl border border-white/[0.09] bg-black/45 px-3.5 py-2.5">
+                    <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
+                      Token Contract
+                    </span>
+                    <div className="mt-0.5 flex items-start justify-between gap-3">
+                      <p className="font-mono text-[11px] text-zinc-200 break-all select-all">
+                        {actionDetail.tokenMint}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void copyContractAddress(actionDetail.tokenMint as string);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded border border-white/20 bg-white/[0.06] px-2 py-0.5 text-[10px] font-sans uppercase tracking-wider text-zinc-200 hover:bg-white/[0.12] hover:text-white transition-colors cursor-pointer"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Copy
+                      </button>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-3 font-mono text-[11px] text-zinc-400">
+                      {meta?.symbol && <span className="text-zinc-300">${meta.symbol}</span>}
+                      {marketCap && <span>MC {marketCap}</span>}
+                      {liquidity && <span>Liq {liquidity}</span>}
+                      {!marketCap && !liquidity && (
+                        <span className="text-zinc-500">Market data unavailable</span>
+                      )}
                     </div>
                   </div>
                 );

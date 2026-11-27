@@ -1292,7 +1292,7 @@ describe("processOutboxAlerts token market enrichment", () => {
     };
 
     const resolveTokenMarket = vi.fn(async () => ({
-      [mint]: { symbol: "WINSTON", priceUsd: 0.00017165 },
+      [mint]: { symbol: "WINSTON", priceUsd: 0.00017165, marketCapUsd: 1_240_000 },
     }));
 
     const result = await processOutboxAlerts(
@@ -1319,8 +1319,9 @@ describe("processOutboxAlerts token market enrichment", () => {
     expect(sentTexts[0]).toContain("$WINSTON");
     expect(sentTexts[0]).toContain("0.5 SOL → 213.9K WINSTON");
     expect(sentTexts[0]).toContain("≈$36.72");
-    // The raw mint must never leak into the alert body.
-    expect(sentTexts[0]).not.toContain(mint);
+    // Contract address + market cap travel with the alert for instant copy.
+    expect(sentTexts[0]).toContain(`CA: ${mint}`);
+    expect(sentTexts[0]).toContain("MC $1.24M");
   });
 
   it("still delivers when market enrichment fails", async () => {

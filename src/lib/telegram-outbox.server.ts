@@ -435,13 +435,21 @@ export type OutboxDispatchServices = {
 
 export type TokenMarketResolver = (
   mints: string[],
-) => Promise<Record<string, { symbol?: string | null; priceUsd?: number | null }>>;
+) => Promise<
+  Record<string, { symbol?: string | null; priceUsd?: number | null; marketCapUsd?: number | null }>
+>;
 
-type ResolvedMarketSnapshot = { symbol: string | null; priceUsd: number | null };
+type ResolvedMarketSnapshot = {
+  symbol: string | null;
+  priceUsd: number | null;
+  marketCapUsd: number | null;
+};
 
 async function defaultResolveTokenMarket(
   mints: string[],
-): Promise<Record<string, { symbol?: string | null; priceUsd?: number | null }>> {
+): Promise<
+  Record<string, { symbol?: string | null; priceUsd?: number | null; marketCapUsd?: number | null }>
+> {
   const { resolveTokenMarketSnapshots } = await import("./token-intelligence.server");
   return resolveTokenMarketSnapshots(mints);
 }
@@ -528,6 +536,10 @@ async function loadMarketSnapshots(
         priceUsd:
           typeof snapshot?.priceUsd === "number" && Number.isFinite(snapshot.priceUsd)
             ? snapshot.priceUsd
+            : null,
+        marketCapUsd:
+          typeof snapshot?.marketCapUsd === "number" && Number.isFinite(snapshot.marketCapUsd)
+            ? snapshot.marketCapUsd
             : null,
       });
     }
@@ -837,6 +849,7 @@ export async function processOutboxAlerts(
       token_amount: act.token_amount ?? null,
       token_amount_ui: tokenAmountUi,
       value_usd: valueUsd,
+      token_market_cap_usd: market?.marketCapUsd ?? null,
       token_deltas: act.token_deltas ?? null,
       swap_direction: act.swap_direction ?? null,
       sol_delta_lamports: act.sol_delta_lamports ?? null,

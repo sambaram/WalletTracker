@@ -254,8 +254,8 @@ describe("formatTelegramAlert", () => {
     const out = formatTelegramAlert(activity);
     expect(out).toContain("🟢 BUY");
     expect(out).toContain("$BONK");
-    // The raw mint never appears in the alert body.
-    expect(out).not.toContain("DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263");
+    // The full contract address is printed so users can copy it immediately.
+    expect(out).toContain("CA: DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263");
   });
 
   it("formats swap action as 🔄 SWAP for pure currency / stablecoin swaps", () => {
@@ -285,6 +285,37 @@ describe("formatTelegramAlert", () => {
 
     expect(out).not.toContain("$Pump.fun");
     expect(out).toContain("7YC2…pump");
+  });
+
+  it("prints the contract address and market cap so the alert is actionable", () => {
+    const mint = "9hDgsB43KGcB8Dmq5w2YLFdLsdLGzFvtmuRd9dhH84";
+    const out = formatTelegramAlert({
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+      swap_direction: "buy",
+      token_mint: mint,
+      token_symbol: "9hDg",
+      token_amount_ui: 54_300_000,
+      token_market_cap_usd: 1_240_000,
+      sol_delta_lamports: "-5000000000",
+    });
+
+    expect(out).toContain(`CA: ${mint}`);
+    expect(out).toContain("MC $1.24M");
+  });
+
+  it("omits the contract line for quote assets such as wrapped SOL", () => {
+    const out = formatTelegramAlert({
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+      swap_direction: "swap",
+      token_mint: "So11111111111111111111111111111111111111112",
+      token_symbol: "SOL",
+    });
+
+    expect(out).not.toContain("CA: So11111111111111111111111111111111111111112");
   });
 
   it("renders a dashboard-parity flow line from WSOL and token deltas", () => {

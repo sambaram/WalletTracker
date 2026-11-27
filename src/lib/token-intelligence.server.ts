@@ -187,6 +187,8 @@ export interface TokenSecurityIntelligence {
   priceUsd: number | null;
   liquidityUsd: number | null;
   fdvUsd: number | null;
+  /** Reported circulating market cap (falls back to FDV when the DEX omits it). */
+  marketCapUsd?: number | null;
   volume24hUsd: number | null;
   dexId: string | null;
   pairAddress: string | null;
@@ -346,6 +348,7 @@ interface DexPairRaw {
   priceUsd?: string;
   liquidity?: { usd?: number };
   fdv?: number;
+  marketCap?: number;
   volume?: { h24?: number };
   info?: { imageUrl?: string };
 }
@@ -502,6 +505,14 @@ export async function scanTokenSecurityAndMarket(
     const rawFdv = pair?.fdv ?? null;
     const fdvUsd = rawFdv !== null && Number.isFinite(rawFdv) && rawFdv >= 0 ? rawFdv : null;
 
+    // DexScreener reports both values; market cap is preferred and FDV is the
+    // documented fallback (below) so the UI/alert can always show one number.
+    const rawMarketCap = pair?.marketCap ?? rawFdv;
+    const marketCapUsd =
+      rawMarketCap !== null && Number.isFinite(rawMarketCap) && rawMarketCap >= 0
+        ? rawMarketCap
+        : null;
+
     const rawVol = pair?.volume?.h24 ?? null;
     const volume24hUsd = rawVol !== null && Number.isFinite(rawVol) && rawVol >= 0 ? rawVol : null;
 
@@ -522,6 +533,7 @@ export async function scanTokenSecurityAndMarket(
       priceUsd,
       liquidityUsd,
       fdvUsd,
+      marketCapUsd,
       volume24hUsd,
       dexId: pair?.dexId ?? null,
       pairAddress: pair?.pairAddress ?? null,
@@ -547,6 +559,7 @@ export async function scanTokenSecurityAndMarket(
 export interface TokenMarketSnapshot {
   symbol: string | null;
   priceUsd: number | null;
+  marketCapUsd: number | null;
 }
 
 const MARKET_SNAPSHOT_TTL_MS = 5 * 60 * 1000;
@@ -610,14 +623,21 @@ export async function resolveTokenMarketSnapshots(
     const rawPrice = pair?.priceUsd ? Number(pair.priceUsd) : null;
     const priceUsd = rawPrice !== null && Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : null;
 
+    const rawMarketCap = pair?.marketCap ?? pair?.fdv ?? null;
+    const marketCapUsd =
+      rawMarketCap !== null && Number.isFinite(rawMarketCap) && rawMarketCap >= 0
+        ? rawMarketCap
+        : null;
+
     const value: TokenMarketSnapshot = {
       symbol: symbol ? symbol.slice(0, 24) : null,
       priceUsd,
+      marketCapUsd,
     };
 
     // Never cache or return an empty snapshot: a transient DEX failure should be
     // retried on the next alert instead of muting enrichment for the whole TTL.
-    if (value.symbol === null && value.priceUsd === null) continue;
+    if (value.symbol === null && value.priceUsd === null && value.marketCapUsd === null) continue;
 
     if (marketSnapshotCache.size >= MARKET_SNAPSHOT_MAX) {
       const oldestKey = marketSnapshotCache.keys().next().value;

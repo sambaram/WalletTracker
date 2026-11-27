@@ -242,7 +242,8 @@ const QUOTE_MINTS = new Set([
 
 function isQuoteAsset(mint?: string | null, symbol?: string | null): boolean {
   if (mint && QUOTE_MINTS.has(mint)) return true;
-  if (symbol && (symbol === "SOL" || symbol === "WSOL" || symbol === "USDC" || symbol === "USDT")) return true;
+  if (symbol && (symbol === "SOL" || symbol === "WSOL" || symbol === "USDC" || symbol === "USDT"))
+    return true;
   return false;
 }
 
@@ -346,11 +347,19 @@ export function resolveActivityAction(
 
   if (isExplicitSwap || isImpliedSwap) {
     const isSolQuote = solDeltaRaw !== null && solDeltaRaw !== 0n;
-    const isPositiveQuote = positiveDelta ? isQuoteAsset(positiveDelta.mint, positiveDelta.symbol) : false;
-    const isNegativeQuote = negativeDelta ? isQuoteAsset(negativeDelta.mint, negativeDelta.symbol) : false;
+    const isPositiveQuote = positiveDelta
+      ? isQuoteAsset(positiveDelta.mint, positiveDelta.symbol)
+      : false;
+    const isNegativeQuote = negativeDelta
+      ? isQuoteAsset(negativeDelta.mint, negativeDelta.symbol)
+      : false;
 
     // A. SOL <-> Stablecoin / Quote Token swap (e.g. SOL <-> USDC or SOL <-> USDT) => Pure SWAP!
-    if (isSolQuote && (isPositiveQuote || isNegativeQuote) && !analyzedDeltas.some((d) => !isQuoteAsset(d.mint, d.symbol))) {
+    if (
+      isSolQuote &&
+      (isPositiveQuote || isNegativeQuote) &&
+      !analyzedDeltas.some((d) => !isQuoteAsset(d.mint, d.symbol))
+    ) {
       const quoteDelta = (isPositiveQuote ? positiveDelta : negativeDelta)!;
       const isSolToQuote = solDeltaRaw! < 0n; // Sol spent, quote token gained
       const flow = isSolToQuote
@@ -689,4 +698,24 @@ export function resolveActivityAction(
     valueUsd: null,
     valueSol: null,
   };
+}
+
+/**
+ * Compact USD magnitude for token market caps / FDV: 1_240_000 -> "$1.24M".
+ * Returns null when the value is unknown so callers can omit the field entirely.
+ */
+export function formatCompactUsd(value: number | null | undefined): string | null {
+  if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  const abs = Math.abs(value);
+  const trim = (amount: number, digits: number): string =>
+    amount
+      .toFixed(digits)
+      .replace(/(\.\d*?)0+$/, "$1")
+      .replace(/\.$/, "");
+  if (abs >= 1_000_000_000) return `$${trim(abs / 1_000_000_000, 2)}B`;
+  if (abs >= 1_000_000) return `$${trim(abs / 1_000_000, 2)}M`;
+  if (abs >= 1_000) return `$${trim(abs / 1_000, 1)}K`;
+  return `$${trim(abs, 2)}`;
 }
