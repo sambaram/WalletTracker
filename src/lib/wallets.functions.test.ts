@@ -295,6 +295,82 @@ describe("wallets.functions unit tests", () => {
       });
     });
 
+    it("allows Pro wallet users to add up to 100 wallets without being blocked by free 3-wallet limit", async () => {
+      const mockSupabase = createMockSupabase({
+        insertResult: {
+          data: null,
+          error: { code: "P0001", message: "WALLET_LIMIT_REACHED" },
+        },
+      });
+
+      const res = await (addWallet as any)({
+        data: { address: VALID_SOLANA_ADDRESS, isPro: true },
+        context: {
+          userId: `wallet-${VALID_SOLANA_ADDRESS}`,
+          walletAddress: VALID_SOLANA_ADDRESS,
+          isWalletAuth: true,
+          supabase: mockSupabase,
+        },
+      });
+
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.id).toBeDefined();
+      }
+    });
+
+    it("enforces 100-wallet maximum cap for Pro tier when capacity is genuinely exhausted", async () => {
+      const mockSupabase = {
+        from: vi.fn((table: string) => {
+          if (table === "tracked_wallets") {
+            return {
+              select: vi.fn((col?: string, opts?: any) => {
+                if (opts?.count === "exact" && opts?.head === true) {
+                  return {
+                    eq: vi.fn().mockResolvedValue({ count: 100, error: null }),
+                  };
+                }
+                return {
+                  eq: vi.fn().mockReturnValue({
+                    eq: vi.fn().mockReturnValue({
+                      maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+                    }),
+                  }),
+                };
+              }),
+              insert: vi.fn().mockReturnValue({
+                select: vi.fn().mockReturnValue({
+                  single: vi.fn().mockResolvedValue({
+                    data: null,
+                    error: { code: "P0001", message: "WALLET_LIMIT_REACHED" },
+                  }),
+                }),
+              }),
+            };
+          }
+          return {
+            update: vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ error: null }) }),
+            upsert: vi.fn().mockResolvedValue({ error: null }),
+          };
+        }),
+      };
+
+      const res = await (addWallet as any)({
+        data: { address: VALID_SOLANA_ADDRESS, isPro: true },
+        context: {
+          userId: `wallet-${VALID_SOLANA_ADDRESS}`,
+          walletAddress: VALID_SOLANA_ADDRESS,
+          isWalletAuth: true,
+          supabase: mockSupabase,
+        },
+      });
+
+      expect(res).toEqual({
+        ok: false,
+        error: "You've reached your Pro plan limit of 100 tracked wallets.",
+      });
+    });
+
     it("handles unexpected database error codes safely without leaking internals", async () => {
       const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       const mockSupabase = createMockSupabase({

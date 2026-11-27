@@ -166,7 +166,7 @@ function Dashboard() {
     queryFn: async () => {
       const isProLocal = typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
       if (isProLocal) {
-        return 25;
+        return 100;
       }
       try {
         const { data: u, error } = await supabase.auth.getUser();
@@ -320,8 +320,14 @@ function Dashboard() {
   };
 
   // Actions
-  async function handleAddWallet(data: { address: string; label: string; tags: string[] }) {
-    const res = await add({ data });
+  async function handleAddWallet(data: { address: string; label?: string; tags?: string[] }) {
+    const payload = {
+      address: data.address,
+      label: data.label || undefined,
+      tags: data.tags || [],
+      isPro: Boolean(isPro),
+    };
+    const res = await add({ data: payload });
     if (res.ok) {
       if (typeof window !== "undefined") {
         let existing: SyncableWallet[] = [];

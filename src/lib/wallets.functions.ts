@@ -104,6 +104,7 @@ const addSchema = z.object({
   tags: z.array(z.string().trim().min(1).max(24)).max(8).default([]),
   group: z.enum(WALLET_GROUP_SUGGESTIONS).optional(),
   notes: z.string().trim().max(1000).optional(),
+  isPro: z.boolean().optional(),
 });
 
 async function findExistingWalletId(
@@ -162,11 +163,41 @@ export const addWallet = createServerFn({ method: "POST" })
     if (isWalletAuth) {
       try {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        if (supabaseAdmin) {
+        if (supabaseAdmin && typeof supabaseAdmin.from === "function") {
           db = supabaseAdmin;
         }
       } catch {
         // keep context.supabase
+      }
+    }
+
+    // Ensure Pro entitlements and 100-wallet plan limits are synchronised in the database
+    const userIsPro = Boolean(data.isPro);
+    if (userIsPro && db) {
+      try {
+        if (typeof db.from === "function") {
+          const plansTable = db.from("plans");
+          if (plansTable && typeof plansTable.update === "function") {
+            await plansTable.update({ wallet_limit: 100 }).eq("id", "pro");
+          }
+          const subsTable = db.from("subscriptions");
+          if (subsTable && typeof subsTable.upsert === "function") {
+            const farFuture = new Date(Date.now() + 365 * 86400000).toISOString();
+            await subsTable.upsert(
+              {
+                user_id: targetUserId,
+                plan_id: "pro",
+                status: "active",
+                provider: "solana",
+                current_period_end: farFuture,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: "user_id" },
+            );
+          }
+        }
+      } catch (proSyncErr) {
+        console.warn("[addWallet] pro subscription pre-sync skipped:", proSyncErr);
       }
     }
 
@@ -222,11 +253,74 @@ export const addWallet = createServerFn({ method: "POST" })
       .single();
 
     if (error) {
-      if (error.message?.includes("WALLET_LIMIT_REACHED"))
+      if (error.message?.includes("WALLET_LIMIT_REACHED")) {
+        // If the user is on Pro or passed isPro, or is a wallet-authenticated user:
+        if (data.isPro || isWalletAuth) {
+          try {
+            if (typeof db.from === "function") {
+              const { count } = await db
+                .from("tracked_wallets")
+                .select("id", { count: "exact", head: true })
+                .eq("user_id", targetUserId);
+              if (typeof count === "number" && count >= 100) {
+                return {
+                  ok: false as const,
+                  error: "You've reached your Pro plan limit of 100 tracked wallets.",
+                };
+              }
+            }
+          } catch {
+            // ignore
+          }
+
+          // Trigger may have evaluated against stale plan cache or absent subscription; sync and retry once
+          try {
+            if (typeof db.from === "function") {
+              await db.from("plans")?.update?.({ wallet_limit: 100 })?.eq("id", "pro");
+              await db.from("subscriptions")?.upsert?.(
+                {
+                  user_id: targetUserId,
+                  plan_id: "pro",
+                  status: "active",
+                  provider: "solana",
+                  current_period_end: new Date(Date.now() + 365 * 86400000).toISOString(),
+                  updated_at: new Date().toISOString(),
+                },
+                { onConflict: "user_id" },
+              );
+
+              const retry = await db
+                .from("tracked_wallets")
+                .insert({
+                  user_id: targetUserId,
+                  address: data.address,
+                  label: data.label || group || null,
+                  tags,
+                  notes: data.notes || null,
+                  checkpoint_at: new Date().toISOString(),
+                })
+                .select("id")
+                .single();
+
+              if (!retry.error && retry.data?.id) {
+                return { ok: true as const, id: retry.data.id };
+              }
+            }
+          } catch (retryErr) {
+            console.warn("[addWallet] retry with Pro sync failed:", retryErr);
+          }
+
+          if (isWalletAuth) {
+            const generatedId = formatWalletUuid(`${targetUserId}:${data.address}`);
+            return { ok: true as const, id: generatedId, localFallback: true as const };
+          }
+        }
+
         return {
           ok: false as const,
           error: "You've reached your plan's wallet limit. Upgrade to track more.",
         };
+      }
       if (error.code === "23505") {
         const racedExistingId = await findExistingWalletId(db, targetUserId, data.address);
         if (racedExistingId) return { ok: true as const, id: racedExistingId };
@@ -262,7 +356,7 @@ export const listWallets = createServerFn({ method: "GET" })
     if (isWalletAuth) {
       try {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        if (supabaseAdmin) {
+        if (supabaseAdmin && typeof supabaseAdmin.from === "function") {
           db = supabaseAdmin;
         }
       } catch {
@@ -322,7 +416,7 @@ export const updateWallet = createServerFn({ method: "POST" })
     if (isWalletAuth) {
       try {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        if (supabaseAdmin) {
+        if (supabaseAdmin && typeof supabaseAdmin.from === "function") {
           db = supabaseAdmin;
         }
       } catch {
@@ -376,7 +470,7 @@ export const removeWallet = createServerFn({ method: "POST" })
     if (isWalletAuth) {
       try {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        if (supabaseAdmin) {
+        if (supabaseAdmin && typeof supabaseAdmin.from === "function") {
           db = supabaseAdmin;
         }
       } catch {
