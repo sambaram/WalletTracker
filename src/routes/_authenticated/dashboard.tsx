@@ -24,6 +24,7 @@ import { TrackedWalletsList, type TrackedWalletItem } from "@/components/dashboa
 import { ActivityIntelligenceView } from "@/components/dashboard/ActivityIntelligenceView";
 import { DashboardSettingsView } from "@/components/dashboard/DashboardSettingsView";
 import { ReferralEarningsView } from "@/components/dashboard/ReferralEarningsView";
+import { getTelegramLinkStatus } from "@/lib/telegram-settings.functions";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
@@ -230,6 +231,22 @@ function Dashboard() {
   );
   const walletLimit = isPro ? 25 : (limitQuery.data ?? 3);
   const user = userQuery.data;
+
+  const getTelegramStatus = useServerFn(getTelegramLinkStatus);
+  const telegramStatusQuery = useQuery({
+    queryKey: ["telegram-link-status", user?.id],
+    queryFn: async () => {
+      try {
+        return await getTelegramStatus();
+      } catch {
+        return null;
+      }
+    },
+    enabled: Boolean(user?.id),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const isTelegramLinked = Boolean(telegramStatusQuery.data?.isLinked);
 
   // Selected wallet reference (always falls back to first wallet if current selection was removed)
   const selectedWallet = useMemo(() => {
@@ -470,6 +487,7 @@ function Dashboard() {
           onSelectWallet={setSelectedWalletId}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onQuickAddWallet={() => setActiveTab("wallets")}
+          isTelegramLinked={isTelegramLinked}
         />
 
         <main className="flex-1 px-4 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10 max-w-5xl w-full mx-auto">
@@ -486,6 +504,7 @@ function Dashboard() {
                 setSelectedWalletId(id);
                 setActiveTab("activity");
               }}
+              isTelegramLinked={isTelegramLinked}
             />
           )}
 

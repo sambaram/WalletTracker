@@ -1,6 +1,6 @@
 import React from "react";
 import { Link } from "@tanstack/react-router";
-import { Menu, Plus } from "lucide-react";
+import { Menu, Plus, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { shortAddress } from "@/lib/solana";
 import type { DashboardTab } from "./DashboardSidebar";
@@ -13,6 +13,7 @@ interface DashboardHeaderProps {
   onSelectWallet: (id: string | null) => void;
   onOpenMobileMenu: () => void;
   onQuickAddWallet?: (() => void) | undefined;
+  isTelegramLinked?: boolean | undefined;
 }
 
 export function DashboardHeader({
@@ -23,6 +24,7 @@ export function DashboardHeader({
   onSelectWallet,
   onOpenMobileMenu,
   onQuickAddWallet,
+  isTelegramLinked,
 }: DashboardHeaderProps) {
   const tabTitles: Record<DashboardTab, string> = {
     overview: "Overview",
@@ -72,6 +74,27 @@ export function DashboardHeader({
               ))}
             </select>
           </div>
+        )}
+
+        {/* Telegram Quick Status / Connect Button */}
+        {isTelegramLinked ? (
+          <button
+            onClick={() => onTabChange("settings")}
+            title="Telegram Telemetry Active"
+            className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-400 font-sans hover:bg-emerald-500/20 transition-all cursor-pointer shadow-[0_2px_10px_rgba(16,185,129,0.15)]"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+            <span className="hidden sm:inline font-medium text-[11px] tracking-wide">Telegram Live</span>
+          </button>
+        ) : (
+          <button
+            onClick={() => onTabChange("settings")}
+            title="Connect Telegram Alerts"
+            className="flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-3 py-1 text-xs text-sky-300 font-sans hover:bg-sky-500/25 transition-all cursor-pointer shadow-[0_2px_10px_rgba(56,189,248,0.2)] animate-pulse"
+          >
+            <Send className="h-3 w-3" />
+            <span className="font-semibold text-[11px] tracking-wide">Connect Telegram</span>
+          </button>
         )}
 
         {/* Live Network Status */}

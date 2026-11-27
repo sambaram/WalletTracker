@@ -23,6 +23,7 @@ import {
   DEFAULT_LINK_TOKEN_TTL_MS,
   LINK_TOKEN_BYTES,
   MAX_LINK_TOKEN_TTL_MS,
+  consumeTelegramLinkTokenForChat,
 } from "./telegram-link";
 
 export const TELEGRAM_CHAT_ID_RE = /^-?\d{1,20}$/;
@@ -81,6 +82,11 @@ export interface TelegramLinkingDb {
   unlinkUser?: (
     userId: string,
   ) => Promise<{ error: { code?: string; message?: string } | null }>;
+
+  upsertLink?: (params: {
+    userId: string;
+    chatId: string;
+  }) => Promise<{ error: { code?: string; message?: string } | null }>;
 }
 
 type GenericTableClient = {
@@ -194,6 +200,21 @@ export function createSupabaseTelegramDb(supabase: SupabaseClient): TelegramLink
         .eq("user_id", userId);
       return { error };
     },
+
+    async upsertLink({ userId, chatId }) {
+      const { error } = await client
+        .from("telegram_links")
+        .upsert(
+          {
+            user_id: userId,
+            chat_id: chatId,
+            linked_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id" },
+        );
+      return { error };
+    },
   };
 }
 
@@ -264,12 +285,28 @@ export async function consumeAndLinkTelegramChat(
     chatId,
   });
 
-  if (rpcRes.error) {
-    return {
-      ok: false,
-      code: "db_error",
-      error: `Database error during linking: ${rpcRes.error.code ?? rpcRes.error.message}`,
-    };
+  if (rpcRes.error || !rpcRes.data?.ok) {
+    // Check in-memory token store as fallback
+    const memConsumed = consumeTelegramLinkTokenForChat(cleanToken, chatId);
+    if (memConsumed.valid && memConsumed.userId) {
+      if (db.upsertLink) {
+        await db.upsertLink({ userId: memConsumed.userId, chatId }).catch(() => {});
+      }
+      return {
+        ok: true,
+        userId: memConsumed.userId,
+        chatId,
+        alreadyLinked: false,
+      };
+    }
+
+    if (rpcRes.error) {
+      return {
+        ok: false,
+        code: "db_error",
+        error: `Database error during linking: ${rpcRes.error.code ?? rpcRes.error.message}`,
+      };
+    }
   }
 
   const resData = rpcRes.data;

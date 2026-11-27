@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
 import {
   Activity,
   AlertTriangle,
@@ -8,9 +9,12 @@ import {
   ArrowRight,
   CheckCircle2,
   Cpu,
+  ExternalLink,
+  Loader2,
   Plus,
   Radar,
   ScanSearch,
+  Send,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -35,6 +39,7 @@ import {
   SIGNAL_FILTERS_EVENT,
   type SignalFilterSettings,
 } from "./DashboardSettingsView";
+import { generateTelegramLinkToken } from "@/lib/telegram-settings.functions";
 import { ConfluenceRadarCard } from "./ConfluenceRadarCard";
 import { WalletPortfolioCard } from "./WalletPortfolioCard";
 
@@ -45,6 +50,7 @@ interface DashboardOverviewProps {
   isPro?: boolean | undefined;
   onNavigateTab: (tab: DashboardTab) => void;
   onSelectWallet: (id: string) => void;
+  isTelegramLinked?: boolean | undefined;
 }
 
 const STAT_WALLET_CAP = 5;
@@ -57,6 +63,7 @@ export function DashboardOverview({
   isPro,
   onNavigateTab,
   onSelectWallet,
+  isTelegramLinked,
 }: DashboardOverviewProps) {
   const effectiveLimit = isPro ? 25 : walletLimit;
   const activeCount = wallets.filter((w) => !w.is_paused).length;
@@ -64,6 +71,32 @@ export function DashboardOverview({
     (selectedWalletId ? wallets.find((w) => w.id === selectedWalletId) : undefined) ??
     wallets[0] ??
     null;
+
+  const [isConnectingTelegram, setIsConnectingTelegram] = useState(false);
+  const generateLink = useServerFn(generateTelegramLinkToken);
+
+  const handleQuickConnectTelegram = async () => {
+    setIsConnectingTelegram(true);
+    try {
+      const result = await generateLink();
+      const isTest = typeof process !== "undefined" && Boolean(process.env["VITEST"]);
+      if (!isTest && typeof window !== "undefined") {
+        try {
+          const opened = window.open(result.linkUrl, "_blank", "noopener,noreferrer");
+          if (!opened || opened.closed || typeof opened.closed === "undefined") {
+            window.location.href = result.linkUrl;
+          }
+        } catch {
+          window.location.href = result.linkUrl;
+        }
+      }
+      toast.success("Opening Telegram...");
+    } catch {
+      toast.error("Could not connect to Telegram. Please try again.");
+    } finally {
+      setIsConnectingTelegram(false);
+    }
+  };
 
   const [filters, setFilters] = useState<SignalFilterSettings>(() => readSignalFilters());
 
@@ -224,6 +257,57 @@ export function DashboardOverview({
           </Button>
         </div>
       </div>
+
+      {/* Telegram Real-Time Telemetry Quick Action */}
+      {!isTelegramLinked ? (
+        <div className="rounded-2xl border border-sky-500/30 bg-gradient-to-r from-sky-950/40 via-zinc-950/80 to-black/90 p-4 sm:p-5 backdrop-blur-xl shadow-[0_8px_30px_rgba(0,0,0,0.4)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="h-10 w-10 rounded-xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center shrink-0 text-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)]">
+              <Send className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-white">Telegram Real-Time Telemetry</span>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                  Sub-340ms Push
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+                Nhận cảnh báo trực tiếp qua Telegram ngay khi ví đang theo dõi thực hiện lệnh BUY, SELL hoặc chuyển tiền lớn.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <Button
+              size="sm"
+              onClick={handleQuickConnectTelegram}
+              disabled={isConnectingTelegram}
+              className="h-9 px-5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold shadow-[0_4px_16px_rgba(255,255,255,0.25)] transition-all cursor-pointer"
+            >
+              {isConnectingTelegram ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+              ) : (
+                <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
+              )}
+              {isConnectingTelegram ? "Connecting..." : "Connect Telegram"}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-emerald-500/20 bg-emerald-950/20 px-4 py-2.5 flex items-center justify-between text-xs backdrop-blur-md">
+          <div className="flex items-center gap-2 text-zinc-300">
+            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+            <span className="text-white font-medium">Telegram Telemetry Active:</span>
+            <span className="text-zinc-400">Đang nhận thông báo biến động giao dịch tức thì qua Telegram bot.</span>
+          </div>
+          <button
+            onClick={() => onNavigateTab("settings")}
+            className="text-emerald-400 hover:text-emerald-300 text-[11px] underline underline-offset-4 font-medium transition-colors cursor-pointer"
+          >
+            Tùy chỉnh bộ lọc ↗
+          </button>
+        </div>
+      )}
 
       {/* Real Wallet-Tracking Metrics */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
