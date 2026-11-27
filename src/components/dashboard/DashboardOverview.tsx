@@ -19,6 +19,8 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Wallet,
+  Trophy,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -42,6 +44,7 @@ import {
 import { generateTelegramLinkToken } from "@/lib/telegram-settings.functions";
 import { ConfluenceRadarCard } from "./ConfluenceRadarCard";
 import { WalletPortfolioCard } from "./WalletPortfolioCard";
+import { getLeaderboardFn } from "@/lib/leaderboard.functions";
 
 interface DashboardOverviewProps {
   wallets: TrackedWalletItem[];
@@ -130,6 +133,18 @@ export function DashboardOverview({
   }, []);
 
   const list = useServerFn(listWalletActivity);
+  const fetchLeaderboard = useServerFn(getLeaderboardFn);
+
+  const leaderboardQuery = useQuery({
+    queryKey: ["7d-leaderboard-overview"],
+    queryFn: async () => {
+      const res = await fetchLeaderboard({ data: { sortBy: "winrate" } });
+      return res.ok ? res : null;
+    },
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+
   // Aggregate activity that has already been synced at least once. Reading a
   // never-synced wallet would auto-trigger an RPC backfill for every target on
   // dashboard open, so those wait for the Live Activity tab.
@@ -426,6 +441,80 @@ export function DashboardOverview({
         isPro={isPro}
         onUpgradeClick={() => onNavigateTab("billing")}
       />
+
+      {/* 7-Day Alpha Leaderboard Quick Glance */}
+      <div className="rounded-2xl border border-white/[0.08] bg-black/60 backdrop-blur-xl p-5 sm:p-6 shadow-[0_8px_30px_rgba(0,0,0,0.5)] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300">
+              <Trophy className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-zinc-500 flex items-center gap-2">
+                <span>7-Day Smart Money Leaderboard</span>
+                <span className="h-1 w-1 rounded-full bg-emerald-400" />
+                <span className="text-zinc-400">Live Win Rates &amp; PnL</span>
+              </div>
+              <div className="text-sm font-bold text-white mt-0.5">
+                Top Performing Tracked Wallets
+              </div>
+            </div>
+          </div>
+
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => onNavigateTab("leaderboard")}
+            className="h-8 rounded-full border border-white/10 hover:bg-white/[0.08] hover:text-white text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+          >
+            <span>View Full Leaderboard</span>
+            <ArrowRight className="h-3 w-3" />
+          </Button>
+        </div>
+
+        {leaderboardQuery.isLoading ? (
+          <div className="py-6 text-center text-xs font-mono text-zinc-500">
+            Scanning 7-day DEX win rates across tracked wallets...
+          </div>
+        ) : (leaderboardQuery.data?.entries ?? []).length === 0 ? (
+          <div className="py-6 text-center text-xs text-zinc-500">
+            No tracked wallets have recorded 7-day swaps yet.
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-3">
+            {(leaderboardQuery.data?.entries ?? []).slice(0, 3).map((entry) => (
+              <div
+                key={entry.address}
+                onClick={() => onNavigateTab("leaderboard")}
+                className="group rounded-xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/[0.18] p-3.5 transition-all cursor-pointer space-y-2"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-xs font-semibold text-amber-300 flex items-center gap-1">
+                    {entry.rank === 1 ? "🥇 #1" : entry.rank === 2 ? "🥈 #2" : "🥉 #3"}
+                  </span>
+                  <span className="text-[10px] font-mono text-zinc-400 truncate max-w-[120px]">
+                    {entry.label || shortAddress(entry.address, 4)}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between pt-1">
+                  <div>
+                    <span className="text-[10px] text-zinc-500 block uppercase">Win Rate</span>
+                    <span className="text-sm font-mono font-bold text-emerald-400">
+                      {entry.totalTrades > 0 ? `${entry.winRate}%` : "No Swaps"}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] text-zinc-500 block uppercase">7D Profit</span>
+                    <span className="text-sm font-mono font-bold text-white">
+                      {entry.totalProfitSol > 0 ? `+${entry.totalProfitSol} SOL` : `${entry.totalProfitSol} SOL`}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Live On-Chain Portfolio Holdings (Active Tracked Target) */}
       {featuredWallet && (

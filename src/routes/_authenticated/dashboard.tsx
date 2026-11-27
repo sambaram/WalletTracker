@@ -22,6 +22,7 @@ import { DashboardOverview } from "@/components/dashboard/DashboardOverview";
 import { WalletTrackerForm } from "@/components/dashboard/WalletTrackerForm";
 import { TrackedWalletsList, type TrackedWalletItem } from "@/components/dashboard/TrackedWalletsList";
 import { ActivityIntelligenceView } from "@/components/dashboard/ActivityIntelligenceView";
+import { LeaderboardView } from "@/components/dashboard/LeaderboardView";
 import { DashboardSettingsView } from "@/components/dashboard/DashboardSettingsView";
 import { ReferralEarningsView } from "@/components/dashboard/ReferralEarningsView";
 import { getTelegramLinkStatus } from "@/lib/telegram-settings.functions";
@@ -64,7 +65,7 @@ function Dashboard() {
       const tabParam = params.get("tab") as DashboardTab | null;
       if (
         tabParam &&
-        ["overview", "wallets", "activity", "intelligence", "referral", "billing", "settings"].includes(tabParam)
+        ["overview", "wallets", "activity", "intelligence", "leaderboard", "referral", "billing", "settings"].includes(tabParam)
       ) {
         setActiveTab(tabParam);
       } else if (params.get("scan") || params.get("wallet")) {
@@ -640,6 +641,27 @@ function Dashboard() {
               selectedWalletId={selectedWalletId}
               onNavigateTab={setActiveTab}
               onSelectWallet={setSelectedWalletId}
+            />
+          )}
+
+          {/* TAB 4.5: 7-DAY LEADERBOARD */}
+          {activeTab === "leaderboard" && (
+            <LeaderboardView
+              isPro={isPro}
+              walletCount={wallets.length}
+              onNavigateTab={setActiveTab}
+              onTrackWallet={async (address) => {
+                await handleAddWallet({ address, label: "", tags: ["smart-money"] });
+              }}
+              onInspectWallet={(address) => {
+                const found = wallets.find((w) => w.address.toLowerCase() === address.toLowerCase());
+                if (found) {
+                  setSelectedWalletId(found.id);
+                  setActiveTab("activity");
+                } else {
+                  setActiveTab("intelligence");
+                }
+              }}
             />
           )}
 

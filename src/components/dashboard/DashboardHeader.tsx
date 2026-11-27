@@ -31,6 +31,7 @@ export function DashboardHeader({
     wallets: "Tracked Wallets",
     activity: "Live Stream",
     intelligence: "Intelligence",
+    leaderboard: "7D Leaderboard",
     referral: "Referral & Earn",
     billing: "Billing",
     settings: "Settings",

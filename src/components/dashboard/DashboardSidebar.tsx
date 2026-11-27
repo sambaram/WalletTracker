@@ -10,6 +10,7 @@ import {
   Settings,
   ChevronRight,
   Users,
+  Trophy,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ export type DashboardTab =
   | "wallets"
   | "activity"
   | "intelligence"
+  | "leaderboard"
   | "referral"
   | "billing"
   | "settings";
@@ -83,6 +85,20 @@ export function DashboardSidebar({
       id: "intelligence",
       label: "Activity Intelligence",
       icon: Cpu,
+    },
+    {
+      id: "leaderboard",
+      label: "7D Leaderboard",
+      icon: Trophy,
+      badge: isPro ? (
+        <span className="text-[9px] font-sans uppercase tracking-widest text-emerald-400 border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 rounded-md font-semibold">
+          TOP 100
+        </span>
+      ) : (
+        <span className="text-[9px] font-mono text-amber-300/90 border border-amber-500/20 bg-amber-500/10 px-1.5 py-0.5 rounded-md">
+          ALPHA
+        </span>
+      ),
     },
     {
       id: "referral",
