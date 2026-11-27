@@ -3,10 +3,8 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isValidSolanaAddress } from "./solana";
-import {
-  fetchWalletPortfolioSnapshot,
-  type WalletPortfolioSnapshot,
-} from "./portfolio.server";
+import { fetchWalletPortfolioSnapshot, type WalletPortfolioSnapshot } from "./portfolio.server";
+import { withHumanRead } from "./rpc-read-context.server";
 import {
   detectSmartMoneyConfluence,
   type ConfluenceSignal,
@@ -30,8 +28,7 @@ const getPortfolioSchema = z.object({
 });
 
 export type GetPortfolioResult =
-  | { ok: true; portfolio: WalletPortfolioSnapshot }
-  | { ok: false; error: string };
+  { ok: true; portfolio: WalletPortfolioSnapshot } | { ok: false; error: string };
 
 /**
  * Fetches real-time portfolio snapshot: SOL + SPL balances with DexScreener pricing
@@ -42,7 +39,15 @@ export const getWalletPortfolioFn = createServerFn({ method: "POST" })
   .validator((d: unknown) => getPortfolioSchema.parse(d))
   .handler(async ({ data }): Promise<GetPortfolioResult> => {
     try {
-      const snapshot = await fetchWalletPortfolioSnapshot(data.address);
+      // RIGHT-OF-WAY: a person is waiting on this snapshot, so its RPC reads
+      // run in the interactive lane. If the node cannot answer within the
+      // human deadline the plane refuses the read fast instead of stacking it
+      // behind background work; the component keeps its last rendered values.
+      const snapshot = await withHumanRead(
+        "wallet-portfolio",
+        () => fetchWalletPortfolioSnapshot(data.address),
+        { entityKey: data.address },
+      );
       return { ok: true, portfolio: snapshot };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load wallet portfolio";
@@ -107,7 +112,9 @@ export const getWatchlistConfluenceFn = createServerFn({ method: "GET" })
       // 2. Fetch recent activity rows for these wallets (last 100 rows per batch)
       const { data: activities, error: actErr } = await db
         .from("wallet_activity")
-        .select("id, wallet_id, signature, block_time, classification, involvement, status, token_deltas")
+        .select(
+          "id, wallet_id, signature, block_time, classification, involvement, status, token_deltas",
+        )
         .in("wallet_id", walletIds)
         .order("block_time", { ascending: false })
         .limit(300);

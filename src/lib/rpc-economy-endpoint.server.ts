@@ -24,6 +24,7 @@ import {
   readDailyCreditBudget,
   readUsdPerCredit,
 } from "./rpc-economy";
+import { getRpcReadPlaneSnapshot } from "./solana-rpc.server";
 
 const MAX_DAYS = 90;
 const MIN_DAYS = 1;
@@ -102,6 +103,11 @@ export async function handleRpcEconomyRequest(request: Request): Promise<Respons
       spent_today_credits: spentToday,
       remaining_credits: remainingCredits,
     },
+    // Right-of-Way scheduling is part of the economics story: how much work
+    // was refused before occupying a slot, how capacity adapted to provider
+    // 429s, and how reads were distributed across the human/chain clocks.
+    // Aggregate only — never an entity key, address, or operation label.
+    read_plane: getRpcReadPlaneSnapshot(),
     pricing: {
       usd_per_credit: usdPerCredit,
       estimated_usd_saved: estimateUsdSaved(lifetimeSavedCredits, usdPerCredit),

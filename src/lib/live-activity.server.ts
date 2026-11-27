@@ -12,20 +12,17 @@ import {
   type RpcConfig,
   type SignatureInfo,
 } from "./solana-rpc.server";
-import {
-  normalizeActivity,
-  type NormalizedActivity,
-} from "./solana-activity";
+import { normalizeActivity, type NormalizedActivity } from "./solana-activity";
 import {
   ACTIVITY_TABLE,
   unpackTokenDeltasAndIntelligence,
   type ActivityRow,
 } from "./activity.functions";
 import type { SolanaLogNotification } from "./quicknode-wss.server";
+import { withLiveRead } from "./rpc-read-context.server";
 
 export type LiveProcessResult =
-  | { ok: true; row: ActivityRow; inserted: boolean }
-  | { ok: false; reason: string };
+  { ok: true; row: ActivityRow; inserted: boolean } | { ok: false; reason: string };
 
 /**
  * PROCESS-LOCAL SINGLE-FLIGHT & FINALIZED TRANSACTION CACHE
@@ -176,7 +173,12 @@ export async function fetchRawTransactionSingleFlight(
  */
 export async function processLiveNotification(
   config: RpcConfig,
-  wallet: { id: string; address: string; checkpoint_signature?: string | null; user_id?: string | null },
+  wallet: {
+    id: string;
+    address: string;
+    checkpoint_signature?: string | null;
+    user_id?: string | null;
+  },
   notification: SolanaLogNotification,
   supabase: SupabaseClient,
   fetchImpl: typeof fetch = fetch,
@@ -190,13 +192,22 @@ export async function processLiveNotification(
   // 1. Fetch transaction metadata via process-local single-flight & 60s finalized cache
   let rawTx: RawTransaction | null = null;
   try {
-    rawTx = await fetchRawTransactionSingleFlight(
-      config,
-      notification.signature,
-      fetchImpl,
-      TRANSACTION_CACHE_TTL_MS,
-      3,
-      350,
+    // RIGHT-OF-WAY: this read feeds the live feed a person may be watching.
+    // It gets the refresh lane — a real deadline and a fair share of capacity,
+    // but it yields to interactive requests. It can never be starved by bulk
+    // backfill, and it can never starve a human-facing read.
+    rawTx = await withLiveRead(
+      "live-activity-transaction",
+      () =>
+        fetchRawTransactionSingleFlight(
+          config,
+          notification.signature,
+          fetchImpl,
+          TRANSACTION_CACHE_TTL_MS,
+          3,
+          350,
+        ),
+      { entityKey: wallet.address },
     );
   } catch (error) {
     console.error("processLiveNotification:getTransaction", error);
@@ -232,7 +243,8 @@ export async function processLiveNotification(
 
   if (insertError?.code === "P0003" && wallet.user_id) {
     try {
-      const { createOwnerScopedSupabaseClient } = await import("@/integrations/supabase/client.server");
+      const { createOwnerScopedSupabaseClient } =
+        await import("@/integrations/supabase/client.server");
       const ownerClient = createOwnerScopedSupabaseClient(wallet.user_id);
       if (ownerClient) {
         const retry = await (ownerClient as any)
@@ -248,7 +260,11 @@ export async function processLiveNotification(
   }
 
   if (insertError) {
-    console.error("processLiveNotification:insert", insertError.code, (insertError as any)?.message);
+    console.error(
+      "processLiveNotification:insert",
+      insertError.code,
+      (insertError as any)?.message,
+    );
     return { ok: false, reason: `Database insert failed: ${insertError.code}` };
   }
 
@@ -265,9 +281,7 @@ export async function processLiveNotification(
   // re-scans and deduplicates any row inserted by this live path.
 
   // 6. Format the enriched ActivityRow for delivery
-  const { token_deltas, intelligence } = unpackTokenDeltasAndIntelligence(
-    rowToInsert.token_deltas,
-  );
+  const { token_deltas, intelligence } = unpackTokenDeltasAndIntelligence(rowToInsert.token_deltas);
 
   const clientRow: ActivityRow = {
     id: recordId,
@@ -281,7 +295,9 @@ export async function processLiveNotification(
     created_at: createdAt,
     ...(intelligence?.involvement ? { involvement: intelligence.involvement } : {}),
     ...(intelligence?.is_signer !== undefined ? { is_signer: intelligence.is_signer } : {}),
-    ...(intelligence?.is_fee_payer !== undefined ? { is_fee_payer: intelligence.is_fee_payer } : {}),
+    ...(intelligence?.is_fee_payer !== undefined
+      ? { is_fee_payer: intelligence.is_fee_payer }
+      : {}),
     ...(intelligence?.is_writable !== undefined ? { is_writable: intelligence.is_writable } : {}),
     sol_delta_lamports:
       intelligence?.sol_delta_lamports ?? intelligence?.wallet?.sol_delta_lamports ?? null,

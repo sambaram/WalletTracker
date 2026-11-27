@@ -14,6 +14,7 @@ import {
   type SignatureInfo,
   type RawTransaction,
 } from "./solana-rpc.server";
+import { withHumanRead } from "./rpc-read-context.server";
 import {
   normalizeActivity,
   type ActivityIntelligence,
@@ -137,6 +138,10 @@ function clientMessageForRpcError(kind: SolanaRpcError["kind"]): string {
       return "Could not reach the Solana RPC endpoint. Try again.";
     case "malformed":
       return "Solana RPC returned an unexpected response. Try again later.";
+    case "deadline_exceeded":
+      // The read plane refused a promise it could not keep; the UI keeps the
+      // last saved activity visible. This is a scheduling outcome, not a fault.
+      return "The network is busy right now. Try again in a moment.";
     default:
       return "Solana RPC request failed. Try again later.";
   }
@@ -1132,16 +1137,27 @@ export const syncWalletActivity = createServerFn({ method: "POST" })
       }
 
       const observationServices = await loadObservationSyncServices();
-      const result = await runSync(
-        {
-          walletId: data.walletId,
-          address: data.address,
-          limit: data.limit,
-          userId: targetUserId,
-          isPro,
-          supabase: db,
-        },
-        { ...DEFAULT_SYNC_SERVICES, ...observationServices },
+      // RIGHT-OF-WAY: this request runs on the human clock. Every RPC read
+      // inside `runSync` inherits the interactive lane and ~1.5s deadline, so
+      // it is scheduled ahead of cron/backfill traffic and is never queued
+      // past the point where the answer could still be useful. On a miss the
+      // read plane refuses fast and the UI keeps the last saved activity
+      // instead of hanging on a spinner.
+      const result = await withHumanRead(
+        "sync-wallet-activity",
+        () =>
+          runSync(
+            {
+              walletId: data.walletId,
+              address: data.address,
+              limit: data.limit,
+              userId: targetUserId,
+              isPro,
+              supabase: db,
+            },
+            { ...DEFAULT_SYNC_SERVICES, ...observationServices },
+          ),
+        { entityKey: data.address ?? data.walletId },
       );
 
       // Durable economy accounting is debounced: a user-triggered sync rarely

@@ -13,6 +13,20 @@
 
 import { z } from "zod";
 import { recordRpcCall, recordRpcCreditsSaved } from "./rpc-economy";
+import { SolanaRpcError, type RpcErrorKind } from "./rpc-errors";
+import {
+  DEFAULT_INITIAL_CAPACITY,
+  DEFAULT_MAX_CAPACITY,
+  DEFAULT_MAX_QUEUE_DEPTH,
+  MAX_CAPACITY_HARD_LIMIT,
+  MIN_CAPACITY,
+  MIN_USEFUL_READ_MS,
+  RpcReadPlane,
+  type RpcReadContext,
+} from "./rpc-right-of-way";
+import { getRpcReadContext } from "./rpc-read-context.server";
+
+export { SolanaRpcError, type RpcErrorKind } from "./rpc-errors";
 
 /** Hard ceiling so a bad response can never balloon memory. */
 const MAX_SIGNATURES_PER_PAGE = 1000;
@@ -21,28 +35,10 @@ export const MAX_ACTIVITY_LIMIT = 100;
 
 const DEFAULT_TIMEOUT_MS = 12_000;
 
-export type RpcErrorKind =
-  | "not_configured"
-  | "unauthorized"
-  | "rate_limited"
-  | "timeout"
-  | "network"
-  | "malformed"
-  | "rpc_error";
-
-export class SolanaRpcError extends Error {
-  readonly kind: RpcErrorKind;
-  readonly status?: number;
-  readonly retryAfterMs?: number | null;
-
-  constructor(kind: RpcErrorKind, message: string, status?: number, retryAfterMs?: number | null) {
-    super(message);
-    this.name = "SolanaRpcError";
-    this.kind = kind;
-    if (status !== undefined) this.status = status;
-    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
-  }
-}
+// `SolanaRpcError` / `RpcErrorKind` live in `rpc-errors.ts` so the read-plane
+// scheduler can throw typed errors without importing this transport module
+// (which would create an ESM cycle). They are re-exported above, so every
+// existing importer keeps working unchanged.
 
 export type RpcTier = "free" | "pro";
 
@@ -566,6 +562,77 @@ export class RpcConcurrencyLimiter {
 export const defaultRpcLimiter = new RpcConcurrencyLimiter(10, 100);
 
 /**
+ * Structural interface shared by the legacy semaphore and the Right-of-Way
+ * read plane. Keeping it narrow is what allows a zero-risk rollout: tests and
+ * callers can keep injecting `RpcConcurrencyLimiter`, while the production
+ * default gains deadline awareness.
+ */
+export type RpcAcquireLimiter = {
+  acquire: (signal?: AbortSignal, context?: RpcReadContext) => Promise<() => void>;
+  noteSuccess?: () => void;
+  noteRateLimited?: () => void;
+};
+
+function readBoundedInt(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, Math.floor(parsed)));
+}
+
+const readPlaneCeiling = readBoundedInt(
+  process.env["RPC_MAX_CONCURRENCY"],
+  DEFAULT_MAX_CAPACITY,
+  MIN_CAPACITY,
+  MAX_CAPACITY_HARD_LIMIT,
+);
+const readPlaneInitial = Math.min(
+  readBoundedInt(
+    process.env["RPC_INITIAL_CONCURRENCY"],
+    DEFAULT_INITIAL_CAPACITY,
+    MIN_CAPACITY,
+    MAX_CAPACITY_HARD_LIMIT,
+  ),
+  readPlaneCeiling,
+);
+
+/**
+ * Process-wide Right-of-Way read plane.
+ *
+ * Replaces the FIFO semaphore as the default gate for outbound reads:
+ *
+ *   - interactive traffic is scheduled ahead of bulk work,
+ *   - a read that cannot meet its inherited deadline is refused *before* it
+ *     occupies a slot (the caller serves saved data instead of hanging),
+ *   - capacity adapts with AIMD to the provider's real 429 ceiling.
+ *
+ * `RPC_MAX_CONCURRENCY` is the hard ceiling (default 20); `RPC_INITIAL_CONCURRENCY`
+ * is the starting point (default 10). Setting the ceiling to the old constant
+ * (10) reproduces the previous steady state without the FIFO pathology.
+ */
+export const defaultReadPlane = new RpcReadPlane({
+  initialCapacity: readPlaneInitial,
+  maxCapacity: readPlaneCeiling,
+  maxQueueDepth: readBoundedInt(
+    process.env["RPC_MAX_QUEUE_DEPTH"],
+    DEFAULT_MAX_QUEUE_DEPTH,
+    1,
+    2_000,
+  ),
+  serviceTimeMs: readBoundedInt(process.env["RPC_SERVICE_TIME_MS"], 250, 1, 60_000),
+  metrics: rpcMetrics,
+});
+
+/** Aggregate, non-secret scheduling state for `/api/rpc-economy`. */
+export function getRpcReadPlaneSnapshot(): ReturnType<RpcReadPlane["snapshot"]> {
+  return defaultReadPlane.snapshot();
+}
+
+/**
  * Releases an error response body without buffering it.
  *
  * WHY: on a 429/5xx storm every attempt otherwise leaves an unread body on the
@@ -592,10 +659,14 @@ export async function callRpc(
   method: string,
   params: unknown[],
   fetchImpl: typeof fetch,
-  limiter: RpcConcurrencyLimiter = defaultRpcLimiter,
+  limiter: RpcAcquireLimiter = defaultReadPlane,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  const release = await limiter.acquire(signal);
+  // DEADLINE INHERITANCE: this read inherits the lane/deadline of whichever
+  // human request or job caused it. No context means machine work, which the
+  // plane defaults to the bulk lane — it can never masquerade as human traffic.
+  const readContext = getRpcReadContext();
+  const release = await limiter.acquire(signal, readContext);
 
   // CREDIT ACCOUNTING: record the attempt at the point it is certain to reach
   // the node. A slot rejected by the semaphore never gets here, so a queue-full
@@ -606,7 +677,14 @@ export async function callRpc(
   try {
     rpcMetrics.totalRequests++;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), config.timeoutMs);
+    // A read may not outlive the deadline it inherited. A human-facing call
+    // gets min(provider timeout, time left on the human's clock); otherwise the
+    // 12s HTTP timeout can defeat the 1.5s scheduling guarantee.
+    const deadlineRemainingMs = readContext
+      ? readContext.deadlineAt - Date.now()
+      : Number.POSITIVE_INFINITY;
+    const timeoutMs = Math.max(1, Math.min(config.timeoutMs, deadlineRemainingMs));
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     let onCallerAbort: (() => void) | undefined;
 
     if (signal) {
@@ -631,7 +709,7 @@ export async function callRpc(
         throw new SolanaRpcError("timeout", `RPC ${method} was aborted by caller.`);
       }
       if (error instanceof Error && error.name === "AbortError") {
-        throw new SolanaRpcError("timeout", `RPC ${method} timed out after ${config.timeoutMs}ms.`);
+        throw new SolanaRpcError("timeout", `RPC ${method} timed out after ${timeoutMs}ms.`);
       }
       throw new SolanaRpcError("network", `RPC ${method} failed: network error.`);
     } finally {
@@ -721,7 +799,16 @@ export async function callRpc(
       );
     }
 
+    limiter.noteSuccess?.();
     return payload.result;
+  } catch (error) {
+    // AIMD: provider pushback is the ground truth for capacity. Report it so
+    // the plane halves concurrency and drops speculative work before the next
+    // wave of requests makes the 429 storm worse.
+    if (error instanceof SolanaRpcError && error.kind === "rate_limited") {
+      limiter.noteRateLimited?.();
+    }
+    throw error;
   } finally {
     release();
   }
@@ -737,9 +824,9 @@ export async function callRpcWithRetry(
   params: unknown[],
   fetchImpl: typeof fetch = fetch,
   maxRetries = MAX_RPC_RETRIES,
-  options?: { signal?: AbortSignal; limiter?: RpcConcurrencyLimiter },
+  options?: { signal?: AbortSignal; limiter?: RpcAcquireLimiter },
 ): Promise<unknown> {
-  const limiter = options?.limiter ?? defaultRpcLimiter;
+  const limiter = options?.limiter ?? defaultReadPlane;
   const signal = options?.signal;
   let attempt = 0;
   let lastError: unknown = null;
@@ -758,7 +845,22 @@ export async function callRpcWithRetry(
       if (attempt <= maxRetries && isRetryableRpcError(error) && !signal?.aborted) {
         rpcMetrics.retriesCount++;
         const retryAfterMs = error instanceof SolanaRpcError ? error.retryAfterMs : null;
-        const delayMs = calculateBackoffDelay(attempt, retryAfterMs);
+        let delayMs = calculateBackoffDelay(attempt, retryAfterMs);
+
+        // DEADLINE INHERITANCE: never sleep past the caller's deadline. A
+        // retry that lands after the human has given up is pure credit burn;
+        // reject now so the caller serves saved data immediately.
+        const readContext = getRpcReadContext();
+        if (readContext) {
+          const remainingMs = readContext.deadlineAt - Date.now();
+          if (remainingMs <= MIN_USEFUL_READ_MS) {
+            throw new SolanaRpcError(
+              "deadline_exceeded",
+              `RPC ${method} deadline expired before retry ${attempt}.`,
+            );
+          }
+          delayMs = Math.min(delayMs, Math.max(0, remainingMs - MIN_USEFUL_READ_MS));
+        }
 
         await new Promise<void>((resolve, reject) => {
           let settled = false;
