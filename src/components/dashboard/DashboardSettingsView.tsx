@@ -232,7 +232,21 @@ export function DashboardSettingsView({
       setGeneratedLink({ linkUrl: result.linkUrl, expiresAt: result.expiresAt });
       setClock(Date.now());
       setTelegramCopied(false);
-      toast.success("Telegram connection link generated");
+
+      // Automatically launch Telegram directly without forcing user to copy link
+      const isTest = typeof process !== "undefined" && Boolean(process.env["VITEST"]);
+      if (!isTest && typeof window !== "undefined") {
+        try {
+          const opened = window.open(result.linkUrl, "_blank", "noopener,noreferrer");
+          if (!opened || opened.closed || typeof opened.closed === "undefined") {
+            window.location.href = result.linkUrl;
+          }
+        } catch {
+          window.location.href = result.linkUrl;
+        }
+      }
+
+      toast.success("Opening Telegram...");
     } catch (error) {
       toast.error(readableError(error, "Could not generate a Telegram connection link"));
     } finally {
@@ -470,47 +484,49 @@ export function DashboardSettingsView({
             {hasActiveTelegramLink && telegramLink && (
               <div className="space-y-3 rounded-xl border border-white/15 bg-white/[0.04] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[10px] uppercase tracking-[0.16em] text-zinc-400 font-sans">
-                    Single-use link ready
+                  <span className="text-[10px] uppercase tracking-[0.16em] text-emerald-400 font-sans font-medium">
+                    Link ready • Auto-Redirecting
                   </span>
                   <span
-                    className="font-sans text-xs text-white"
+                    className="font-sans text-xs text-zinc-300"
                     aria-label="Telegram link time remaining"
                   >
                     Expires in {formatCountdown(secondsRemaining)}
                   </span>
                 </div>
 
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <a
+                    href={telegramLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 h-9 px-4 rounded-full bg-white text-black font-semibold text-xs hover:bg-zinc-200 transition-all shadow-[0_4px_16px_rgba(255,255,255,0.2)]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    Open Telegram Directly
+                  </a>
+
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={handleCopyTelegramLink}
+                    className="h-9 rounded-full border border-white/[0.12] px-3.5 text-xs text-zinc-300 hover:text-white hover:bg-white/[0.06]"
+                  >
+                    {telegramCopied ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    {telegramCopied ? "Copied" : "Copy Link"}
+                  </Button>
+                </div>
+
                 <code
                   data-testid="telegram-link-url"
-                  className="block break-all rounded-lg border border-white/[0.08] bg-black/50 px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-200"
+                  className="block break-all rounded-lg border border-white/[0.08] bg-black/50 px-3 py-2 font-mono text-[11px] leading-relaxed text-zinc-400"
                 >
                   {telegramLink}
                 </code>
-
-                <a
-                  href={telegramLink}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-2 break-all text-xs font-medium text-white underline decoration-white/40 underline-offset-4 hover:text-zinc-200"
-                >
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                  Open in Telegram
-                </a>
-
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={handleCopyTelegramLink}
-                  className="h-8 rounded-full border border-white/[0.08] px-3 text-xs text-zinc-200"
-                >
-                  {telegramCopied ? (
-                    <Check className="h-3.5 w-3.5 text-white" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                  {telegramCopied ? "Copied" : "Copy Link"}
-                </Button>
               </div>
             )}
 
