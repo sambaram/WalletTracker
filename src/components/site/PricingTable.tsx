@@ -232,12 +232,6 @@ export function PricingTable() {
                 )}
               </div>
 
-              {isProPlan && (
-                <div className="mt-3.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-2.5 text-[11px] font-sans text-emerald-300 leading-snug">
-                  💡 <strong>1 winning trade pays for the year:</strong> Catching just one early signal from the Top 10 Leaderboard or &lt;2s alerts easily covers your entire subscription.
-                </div>
-              )}
-
               <ul className="mt-8 space-y-3.5 text-sm font-light text-zinc-400">
                 {plan.features.map((f) => (
                   <li key={f} className="flex items-start gap-3">
