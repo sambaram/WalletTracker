@@ -273,7 +273,7 @@ export function DashboardOverview({
                 </span>
               </div>
               <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
-                Nhận cảnh báo trực tiếp qua Telegram ngay khi ví đang theo dõi thực hiện lệnh BUY, SELL hoặc chuyển tiền lớn.
+                Receive instant push alerts on Telegram whenever tracked wallets execute BUY, SELL, or major transfers.
               </p>
             </div>
           </div>
@@ -298,13 +298,13 @@ export function DashboardOverview({
           <div className="flex items-center gap-2 text-zinc-300">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
             <span className="text-white font-medium">Telegram Telemetry Active:</span>
-            <span className="text-zinc-400">Đang nhận thông báo biến động giao dịch tức thì qua Telegram bot.</span>
+            <span className="text-zinc-400">Streaming real-time transaction telemetry to your linked Telegram chat.</span>
           </div>
           <button
             onClick={() => onNavigateTab("settings")}
             className="text-emerald-400 hover:text-emerald-300 text-[11px] underline underline-offset-4 font-medium transition-colors cursor-pointer"
           >
-            Tùy chỉnh bộ lọc ↗
+            Configure Filters ↗
           </button>
         </div>
       )}
