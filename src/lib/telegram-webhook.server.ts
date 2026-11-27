@@ -109,7 +109,7 @@ export function formatTelegramHelpMessage(): string {
     "/wallets - List monitored wallets and sync state",
     "/link &lt;wallet_address&gt; - Activate alerts for your Telegram chat",
     "/status - Check tracking, noise-filter, and security status",
-    "/points - View tracking activity and Season 1 points",
+    "/stats - View monitored activity statistics",
     "/referral - View your referral link",
     "/help - Show this guide",
     "",
@@ -289,7 +289,7 @@ export async function handleTelegramWebhookRequest(
     });
   }
 
-  // 4. Handle Airdrop Season 1 Points
+  // 4. Handle Tracking Activity Stats (/stats or /points)
   if (parsed.kind === "points_command") {
     if (botToken) {
       const pointsDb = supabaseAdmin as unknown as TelegramPointsDb;
@@ -408,6 +408,24 @@ export async function handleTelegramWebhookRequest(
           }
         }
         text = formatTelegramStatusMessage({ linked, activeWallets, pausedWallets });
+      } else if (parsed.command === "/start") {
+        const statusDb = supabaseAdmin as unknown as TelegramCallbackDb;
+        const linked = await resolveTelegramLinkedStatus(parsed.chatId, statusDb);
+        if (linked) {
+          text = [
+            "✅ <b>CADELYT Telegram Alerts are Active & Connected!</b>",
+            "",
+            "Your Telegram account is permanently linked to your CADELYT dashboard. You do <b>NOT</b> need to reconnect or run /start again.",
+            "",
+            "⚡ <b>Real-time push alerts are streaming</b> for your monitored wallets.",
+            "🛡 Zero-Noise MEV filtering & AML risk screening are active.",
+            "",
+            "Commands: /wallets · /status · /help",
+            "Dashboard: https://cadelyt.com/dashboard",
+          ].join("\n");
+        } else {
+          text = formatTelegramHelpMessage();
+        }
       } else {
         text = formatTelegramHelpMessage();
       }
@@ -454,13 +472,38 @@ export async function handleTelegramWebhookRequest(
     }
 
     if (botToken) {
-      const errorText =
-        result.code === "chat_already_claimed"
-          ? "⚠️ This Telegram account is already linked to another CADELYT account. Disconnect it from your old account first."
-          : "⚠️ This connection link has expired or was already used. Open Settings at https://cadelyt.com/dashboard to generate a fresh link.";
-      await sendTelegramMessage(errorText, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch).catch(
-        () => {},
-      );
+      let isAlreadyLinked = false;
+      if (result.code !== "chat_already_claimed") {
+        try {
+          const statusDb = (customDb ?? supabaseAdmin) as unknown as TelegramCallbackDb;
+          isAlreadyLinked = await resolveTelegramLinkedStatus(parsed.chatId, statusDb);
+        } catch {
+          isAlreadyLinked = false;
+        }
+      }
+
+      if (isAlreadyLinked) {
+        const alreadyLinkedText = [
+          "✅ <b>CADELYT Telegram Alerts are already Connected & Active!</b>",
+          "",
+          "Your chat is permanently linked to your CADELYT account. You do <b>NOT</b> need to connect again.",
+          "",
+          "⚡ Real-time alerts for your monitored wallets are active.",
+          "Commands: /wallets · /status · /help",
+          "Dashboard: https://cadelyt.com/dashboard",
+        ].join("\n");
+        await sendTelegramMessage(alreadyLinkedText, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch, {
+          parse_mode: "HTML",
+        }).catch(() => {});
+      } else {
+        const errorText =
+          result.code === "chat_already_claimed"
+            ? "⚠️ This Telegram account is already linked to another CADELYT account. Disconnect it from your old account first."
+            : "⚠️ This connection link has expired or was already used. Open Settings at https://cadelyt.com/dashboard to generate a fresh link.";
+        await sendTelegramMessage(errorText, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch).catch(
+          () => {},
+        );
+      }
     }
 
     // Definitive business outcomes (e.g. invalid chat ID, expired or already-consumed token):

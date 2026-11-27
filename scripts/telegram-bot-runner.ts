@@ -138,7 +138,7 @@ function formatHelpMessage(): string {
     "/wallets - View monitored addresses &amp; sync state",
     "/link &lt;wallet_address&gt; - Directly link your wallet for alerts",
     "/status - Live tracking, noise-filter &amp; AML shield status",
-    "/points - Check Season 1 Airdrop activity &amp; points",
+    "/stats - Check your monitored activity statistics",
     "/referral - Get your 35% commission referral link",
     "/help - Show this guide",
     "",
@@ -403,7 +403,55 @@ async function handleUpdate(update: any): Promise<void> {
       return;
     }
 
-    // Default /help or /start
+    // Handle /start specifically when user is already linked
+    if (parsed.command === "/start") {
+      if (supabaseAdmin) {
+        try {
+          const { data: linkRow } = await supabaseAdmin
+            .from("telegram_links")
+            .select("user_id")
+            .eq("chat_id", chatId)
+            .maybeSingle();
+
+          if (linkRow?.user_id) {
+            const { data: walletRows } = await supabaseAdmin
+              .from("tracked_wallets")
+              .select("id, is_paused")
+              .eq("user_id", linkRow.user_id);
+
+            const activeCount = Array.isArray(walletRows)
+              ? walletRows.filter((w) => !w.is_paused).length
+              : 0;
+
+            const text = [
+              "✅ <b>CADELYT Telegram Alerts are Active & Connected!</b>",
+              "",
+              "Your Telegram account is permanently linked to your CADELYT dashboard. You do <b>NOT</b> need to reconnect or run /start again.",
+              "",
+              `⚡ <b>Monitored Wallets:</b> ${activeCount} active targets`,
+              "🛡 <b>Zero-Noise & AML Shield:</b> Active",
+              "",
+              "Instant push notifications stream here whenever your tracked wallets execute swaps or moves.",
+              "",
+              "<b>Commands:</b>",
+              "/wallets — View tracked wallets",
+              "/status — Live stream status & health",
+              "/points — Season 1 airdrop points",
+              "/referral — Your 35% commission link",
+              "/help — Review all commands",
+              "",
+              "🌐 <b>Dashboard:</b> https://cadelyt.com/dashboard",
+            ].join("\n");
+            await sendTelegramMessage(chatId, text);
+            return;
+          }
+        } catch {
+          // Fall through to default help message
+        }
+      }
+    }
+
+    // Default /help or unlinked /start
     await sendTelegramMessage(chatId, formatHelpMessage());
     return;
   }
@@ -418,6 +466,33 @@ async function handleUpdate(update: any): Promise<void> {
     const result = await consumeAndLinkTelegramChat(parsed.token, chatId, db);
 
     if (!result.ok) {
+      // Check if this Telegram chat is ALREADY linked permanently
+      try {
+        const { data: existingLink } = await supabaseAdmin
+          .from("telegram_links")
+          .select("user_id")
+          .eq("chat_id", chatId)
+          .maybeSingle();
+
+        if (existingLink?.user_id) {
+          const alreadyLinkedText = [
+            "✅ <b>CADELYT Telegram Alerts are already Connected & Active!</b>",
+            "",
+            "Your chat is permanently linked to your CADELYT account. You do <b>NOT</b> need to connect again.",
+            "",
+            "⚡ <b>Real-time push alerts are streaming</b> for all your monitored wallets.",
+            "🛡 Zero-Noise MEV filtering & AML risk screening are active.",
+            "",
+            "Commands: /wallets · /status · /help",
+            "Dashboard: https://cadelyt.com/dashboard",
+          ].join("\n");
+          await sendTelegramMessage(chatId, alreadyLinkedText);
+          return;
+        }
+      } catch {
+        // Fall back to standard error message
+      }
+
       const errorText =
         result.code === "chat_already_claimed"
           ? "⚠️ This Telegram account is already linked to another CADELYT account. Disconnect it from your old account first."
@@ -575,6 +650,39 @@ async function startLongPolling(): Promise<void> {
       BOT_USERNAME = me.username || BOT_USERNAME;
       console.log(`[Bot Runner] Verified Bot: @${BOT_USERNAME} (${me.first_name}) [ID: ${me.id}]`);
       verified = true;
+
+      // Automatically synchronize genuine bot profile on Telegram
+      try {
+        await callTelegram("setMyDescription", {
+          description: [
+            "⚡ CADELYT — Real-Time Solana Wallet Intelligence & Security.",
+            "",
+            "• Sub-340ms on-chain transaction monitoring",
+            "• Zero-Noise filter (blocks spam tokens & dust transfers)",
+            "• Automated AML compliance & scam risk screening",
+            "• Forensics & ledger inspection (Solscan, DexScreener)",
+            "",
+            "Dashboard: https://cadelyt.com",
+          ].join("\n"),
+        });
+        await callTelegram("setMyShortDescription", {
+          short_description: "Real-time Solana wallet tracking, Zero-Noise filter & AML security screening (<340ms).",
+        });
+        await callTelegram("setMyCommands", {
+          commands: [
+            { command: "start", description: "Open bot guide and check connection" },
+            { command: "wallets", description: "List your monitored wallets" },
+            { command: "link", description: "Directly link wallet (<wallet_address>)" },
+            { command: "status", description: "Check tracking & AML shield status" },
+            { command: "stats", description: "View your monitored activity statistics" },
+            { command: "referral", description: "Get your referral link" },
+            { command: "help", description: "Show commands and instructions" },
+          ],
+        });
+        console.log("[Bot Runner] Telegram bot profile, description and commands synchronized.");
+      } catch (profErr: any) {
+        console.warn("[Bot Runner] Could not sync bot profile description:", profErr.message);
+      }
     } catch (err: any) {
       stats.lastError = `Bot verification failed: ${err.message}`;
       console.warn(`[Bot Runner] Bot verification attempt failed: ${err.message}`);

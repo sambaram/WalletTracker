@@ -215,7 +215,7 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
         return { kind: "command", chatId, command: "/referral" };
       }
 
-      if (/^\/points(?:@\w+)?\s*$/.test(text)) {
+      if (/^\/(?:points|stats)(?:@\w+)?\s*$/.test(text)) {
         return { kind: "points_command", chatId };
       }
 
