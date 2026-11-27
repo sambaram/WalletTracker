@@ -1,0 +1,32 @@
+# fly.toml app configuration file for Cadelyt Telegram Bot Daemon
+# For more info: https://fly.io/docs/reference/configuration/
+
+app = "cadelyt-telegram-bot"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile.telegram-bot"
+
+[env]
+  PORT = "8080"
+  NODE_ENV = "production"
+  TELEGRAM_POLLING_MODE = "true"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = false    # Must be false so the bot stays online 24/7
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

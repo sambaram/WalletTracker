@@ -41,3 +41,6 @@ dist-ssr
 # Vercel
 .vercel
 .env*
+scratch/
+solana-trader-leads.csv
+alert-*.svg
