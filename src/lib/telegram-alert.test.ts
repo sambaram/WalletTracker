@@ -305,7 +305,7 @@ describe("formatTelegramAlert", () => {
     expect(out).toContain("MC $1.24M");
   });
 
-  it("omits the contract line for quote assets such as wrapped SOL", () => {
+  it("keeps the contract line for every action label, including quote swaps", () => {
     const out = formatTelegramAlert({
       signature: VALID_SIG,
       status: "success",
@@ -315,7 +315,7 @@ describe("formatTelegramAlert", () => {
       token_symbol: "SOL",
     });
 
-    expect(out).not.toContain("CA: So11111111111111111111111111111111111111112");
+    expect(out).toContain("CA: So11111111111111111111111111111111111111112");
   });
 
   it("renders a dashboard-parity flow line from WSOL and token deltas", () => {
@@ -402,7 +402,7 @@ describe("deriveAlertTokenContext", () => {
 });
 
 describe("buildTelegramAlertKeyboard", () => {
-  it("generates read-only tracking and forensics buttons", () => {
+  it("generates read-only tracking buttons plus a one-tap contract copy", () => {
     const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
     const kb = buildTelegramAlertKeyboard({
       tokenMint: mint,
@@ -411,35 +411,36 @@ describe("buildTelegramAlertKeyboard", () => {
     });
 
     expect(kb).toBeDefined();
-    expect(kb?.inline_keyboard.length).toBe(1);
+    expect(kb?.inline_keyboard.length).toBe(2);
 
-    const row = kb!.inline_keyboard[0]!;
-    expect(row).toEqual([
+    expect(kb!.inline_keyboard[0]).toEqual([
       { text: "Solscan Tx", url: `https://solscan.io/tx/${VALID_SIG}` },
       {
         text: "DexScreener",
         url: `https://dexscreener.com/solana/${mint}`,
       },
     ]);
+    expect(kb!.inline_keyboard[1]).toEqual([{ text: "📋 Copy CA", copy_text: { text: mint } }]);
     expect(JSON.stringify(kb)).not.toContain("callback_data");
     expect(JSON.stringify(kb)).not.toContain("jup.ag");
     expect(JSON.stringify(kb)).not.toContain("Inspect Forensics");
   });
 
-  it("returns Solscan button for native WSOL or an absent mint", () => {
+  it("still offers a copy button for native WSOL or an absent signature", () => {
+    const mint = "So11111111111111111111111111111111111111112";
     const kb = buildTelegramAlertKeyboard({
-      tokenMint: "So11111111111111111111111111111111111111112",
+      tokenMint: mint,
       signature: VALID_SIG,
     });
 
     expect(kb).toBeDefined();
-    expect(kb?.inline_keyboard.length).toBe(1);
     expect(kb!.inline_keyboard[0]).toEqual([
       {
         text: "Solscan Tx",
         url: `https://solscan.io/tx/${VALID_SIG}`,
       },
     ]);
+    expect(kb!.inline_keyboard[1]).toEqual([{ text: "📋 Copy CA", copy_text: { text: mint } }]);
   });
 
   it("returns undefined without a valid signature or token mint", () => {

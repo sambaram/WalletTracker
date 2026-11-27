@@ -32,6 +32,8 @@ export type TelegramInlineKeyboardButton = {
   text: string;
   url?: string;
   callback_data?: string;
+  /** Tap-to-copy button (Telegram Bot API 7.11+). */
+  copy_text?: { text: string };
 };
 
 export type TelegramInlineKeyboardMarkup = {

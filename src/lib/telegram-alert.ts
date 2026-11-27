@@ -515,12 +515,12 @@ export function formatTelegramAlert(
     lines.push([flowText, usdValue ? `≈${usdValue}` : ""].filter(Boolean).join(" · "));
   }
 
-  // Contract address (tap-and-hold to copy inside Telegram) + market cap, so the
-  // alert is actionable without opening the dashboard.
+  // Contract address line (kept for BUY/SELL/SWAP alike) + market cap. The
+  // one-tap copy button lives in the inline keyboard (`copy_text`), so users
+  // never have to select text with their finger.
   const marketCapText = formatCompactUsd(activity.token_market_cap_usd);
-  const showContract = Boolean(mint) && !QUOTE_MINTS.has(mint);
-  if (showContract || marketCapText) {
-    const contractPart = showContract ? `CA: ${mint}` : "";
+  if (mint || marketCapText) {
+    const contractPart = mint ? `CA: ${mint}` : "";
     const capPart = marketCapText ? `MC ${marketCapText}` : "";
     lines.push([contractPart, capPart].filter(Boolean).join(" · "));
   }
@@ -605,13 +605,15 @@ export type TelegramAlertKeyboardOptions = {
   walletAddress?: string | null | undefined;
 };
 
+type TelegramInlineKeyboardButton = {
+  text: string;
+  url?: string;
+  /** Telegram Bot API 7.11+: tapping copies `text` to the user's clipboard. */
+  copy_text?: { text: string };
+};
+
 type TelegramInlineKeyboard = {
-  inline_keyboard: Array<
-    Array<{
-      text: string;
-      url: string;
-    }>
-  >;
+  inline_keyboard: Array<Array<TelegramInlineKeyboardButton>>;
 };
 
 /**
@@ -647,6 +649,12 @@ export function buildTelegramAlertKeyboard(
 
   if (buttons.length > 0) {
     rows.push(buttons);
+  }
+
+  // One tap copies the contract address — BUY, SELL and SWAP alerts alike — so
+  // users never have to select text by hand.
+  if (mint && TOKEN_MINT_REGEX.test(mint)) {
+    rows.push([{ text: "📋 Copy CA", copy_text: { text: mint } }]);
   }
 
   return rows.length > 0 ? { inline_keyboard: rows } : undefined;

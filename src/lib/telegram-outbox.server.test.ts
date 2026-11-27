@@ -1057,6 +1057,7 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
             url: `https://dexscreener.com/solana/${tradedMint}`,
           },
         ],
+        [{ text: "📋 Copy CA", copy_text: { text: tradedMint } }],
       ]);
     });
   });

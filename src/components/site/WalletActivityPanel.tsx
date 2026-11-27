@@ -201,7 +201,7 @@ export async function copyContractAddress(mint: string): Promise<boolean> {
     toast.success("Contract address copied");
     return true;
   } catch {
-    toast.error("Copy blocked — long-press the address to select it");
+    toast.error("Could not copy contract address");
     return false;
   }
 }
@@ -431,11 +431,12 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                   e.stopPropagation();
                   void copyContractAddress(actionDetail.tokenMint as string);
                 }}
-                title={`Copy contract ${actionDetail.tokenMint}`}
+                title={`Click to copy ${actionDetail.tokenMint}`}
                 aria-label="Copy token contract address"
-                className="shrink-0 rounded p-0.5 text-slate-500 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1 rounded border border-white/10 bg-white/[0.04] px-1 py-0 text-[9px] font-mono text-slate-400 hover:border-white/30 hover:text-white transition-colors cursor-pointer"
               >
-                <Copy className="h-3 w-3" />
+                {shortAddress(actionDetail.tokenMint, 4)}
+                <Copy className="h-2.5 w-2.5" />
               </button>
             )}
           </div>
@@ -748,9 +749,17 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                       Token Contract
                     </span>
                     <div className="mt-0.5 flex items-start justify-between gap-3">
-                      <p className="font-mono text-[11px] text-zinc-200 break-all select-all">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void copyContractAddress(actionDetail.tokenMint as string);
+                        }}
+                        title={`Click to copy ${actionDetail.tokenMint}`}
+                        className="min-w-0 text-left font-mono text-[11px] text-zinc-200 hover:text-white transition-colors cursor-pointer select-none break-all"
+                      >
                         {actionDetail.tokenMint}
-                      </p>
+                      </button>
                       <button
                         type="button"
                         onClick={(e) => {
