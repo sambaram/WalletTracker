@@ -784,14 +784,19 @@ export async function runSync(
     // signature, so each alert describes the row its id actually owns.
     const insertedActivityItems = insertedRowList.map((row, idx) => {
       const norm = resolveInsertedNormalized(row, idx);
+      const isQuoteMint = (mint?: string | null) =>
+        mint === "So11111111111111111111111111111111111111112" ||
+        mint === "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" ||
+        mint === "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
+
       const targetDelta =
         norm?.token_deltas.find(
           (delta) =>
-            delta.mint !== "So11111111111111111111111111111111111111112" &&
+            !isQuoteMint(delta.mint) &&
             !delta.amountDelta.startsWith("-"),
         ) ??
         norm?.token_deltas.find(
-          (delta) => delta.mint !== "So11111111111111111111111111111111111111112",
+          (delta) => !isQuoteMint(delta.mint),
         ) ??
         norm?.token_deltas[0];
       const targetMint = targetDelta?.mint ?? null;
@@ -820,9 +825,11 @@ export async function runSync(
             ? Math.abs(targetDelta.uiAmountDelta).toLocaleString(undefined, { maximumFractionDigits: 4 })
             : null,
         swap_direction: targetDelta
-          ? targetDelta.amountDelta.startsWith("-")
-            ? ("sell" as const)
-            : ("buy" as const)
+          ? isQuoteMint(targetMint)
+            ? ("swap" as const)
+            : targetDelta.amountDelta.startsWith("-")
+              ? ("sell" as const)
+              : ("buy" as const)
           : null,
         token_deltas: norm?.token_deltas ?? [],
         sol_delta_lamports: norm?.intelligence?.sol_delta_lamports ?? null,

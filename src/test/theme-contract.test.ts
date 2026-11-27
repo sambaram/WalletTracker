@@ -58,6 +58,7 @@ describe("Global Black & White Theme Contract", () => {
       "TransactionForensicsDrawer.tsx",
       "WalletTrackerForm.tsx",
       "BillingStatusCard.tsx",
+      "LeaderboardView.tsx",
       "HeroWalletSearch.tsx",
       "PricingTable.tsx",
       "ProductPreview.tsx",

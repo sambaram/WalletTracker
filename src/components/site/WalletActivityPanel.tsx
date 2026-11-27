@@ -353,7 +353,7 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
           </div>
         </td>
 
-        {/* 3. TYPE (Pill badge — BUY: emerald, SELL: rose, TRANSFER: slate) */}
+        {/* 3. TYPE (Pill badge — BUY: emerald, SELL: rose, SWAP: sky, TRANSFER: slate) */}
         <td className="px-3 py-0 whitespace-nowrap w-[100px] font-mono text-xs">
           <div className="flex items-center gap-1.5">
             <span
@@ -363,6 +363,8 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                   "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30",
                 actionDetail.action === "SELL" &&
                   "bg-rose-500/15 text-rose-400 border border-rose-500/30",
+                actionDetail.action === "SWAP" &&
+                  "bg-sky-500/15 text-sky-400 border border-sky-500/30",
                 actionDetail.action === "TRANSFER" &&
                   "bg-slate-800 text-slate-300 border border-slate-700",
               )}

@@ -251,6 +251,21 @@ describe("formatTelegramAlert", () => {
     expect(out).toContain("Action: 🟢 BUY");
     expect(out).toContain("Token: DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 (BONK)");
   });
+
+  it("formats swap action as 🔄 SWAP for pure currency / stablecoin swaps", () => {
+    const activity: FormattableActivity = {
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+      token_mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      token_symbol: "USDC",
+      swap_direction: "swap",
+    };
+
+    const out = formatTelegramAlert(activity);
+    expect(out).toContain("Action: 🔄 SWAP");
+    expect(out).toContain("Token: EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v (USDC)");
+  });
 });
 
 describe("buildTelegramAlertKeyboard", () => {

@@ -125,6 +125,11 @@ export const MIGRATION_MANIFEST: readonly MigrationManifestEntry[] = [
     filename: "0019_curated_whale_wallets.sql",
     sha256: "4e94ea1dc1b955eb4f079d461d3d36357aab2c39870cd16de9a62e93e16fe601",
   },
+  {
+    sequence: 20,
+    filename: "0020_update_pro_plan_wallet_limit_100.sql",
+    sha256: "cda931ce004c0d5b15cf1318c55a2d537d8cd27056b5f00f5a31820ad095614d",
+  },
 ] as const;
 
 export interface ManifestAuditResult {

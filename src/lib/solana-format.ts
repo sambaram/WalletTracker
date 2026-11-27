@@ -247,8 +247,8 @@ function isQuoteAsset(mint?: string | null, symbol?: string | null): boolean {
 }
 
 export interface ActivityActionDetail {
-  action: "BUY" | "SELL" | "TRANSFER";
-  actionColor: "emerald" | "rose" | "zinc";
+  action: "BUY" | "SELL" | "SWAP" | "TRANSFER";
+  actionColor: "emerald" | "rose" | "sky" | "zinc";
   tokenSymbol: string;
   tokenName?: string | null | undefined;
   tokenLogo?: string | null | undefined;
@@ -345,8 +345,73 @@ export function resolveActivityAction(
     (Boolean(positiveDelta) && Boolean(negativeDelta));
 
   if (isExplicitSwap || isImpliedSwap) {
-    // BUY: Spent SOL (or stablecoin), gained target token
-    if (solDeltaRaw !== null && solDeltaRaw < 0n && positiveDelta) {
+    const isSolQuote = solDeltaRaw !== null && solDeltaRaw !== 0n;
+    const isPositiveQuote = positiveDelta ? isQuoteAsset(positiveDelta.mint, positiveDelta.symbol) : false;
+    const isNegativeQuote = negativeDelta ? isQuoteAsset(negativeDelta.mint, negativeDelta.symbol) : false;
+
+    // A. SOL <-> Stablecoin / Quote Token swap (e.g. SOL <-> USDC or SOL <-> USDT) => Pure SWAP!
+    if (isSolQuote && (isPositiveQuote || isNegativeQuote) && !analyzedDeltas.some((d) => !isQuoteAsset(d.mint, d.symbol))) {
+      const quoteDelta = (isPositiveQuote ? positiveDelta : negativeDelta)!;
+      const isSolToQuote = solDeltaRaw! < 0n; // Sol spent, quote token gained
+      const flow = isSolToQuote
+        ? `${solFormatted ? `${solFormatted} → ` : ""}${quoteDelta.formattedAmount} $${quoteDelta.symbol}`
+        : `${quoteDelta.formattedAmount} $${quoteDelta.symbol}${solFormatted ? ` → ${solFormatted}` : ""}`;
+      const valUsd =
+        quoteDelta.priceUsd && quoteDelta.absUi > 0
+          ? quoteDelta.absUi * quoteDelta.priceUsd
+          : quoteDelta.symbol === "USDC" || quoteDelta.symbol === "USDT"
+            ? quoteDelta.absUi
+            : solPriceUsd && absSol > 0
+              ? absSol * solPriceUsd
+              : null;
+
+      return {
+        action: "SWAP",
+        actionColor: "sky",
+        tokenSymbol: quoteDelta.symbol,
+        tokenName: quoteDelta.name,
+        tokenLogo: quoteDelta.logoUrl,
+        tokenMint: quoteDelta.mint,
+        tokenAmountFormatted: quoteDelta.formattedAmount,
+        summary: `SWAP ${flow}`,
+        flow,
+        valueUsd: valUsd,
+        valueSol: solFormatted,
+      };
+    }
+
+    // B. Quote-to-Quote Token swap (e.g. USDC <-> USDT, WSOL <-> USDC) => Pure SWAP!
+    if (positiveDelta && negativeDelta && isPositiveQuote && isNegativeQuote) {
+      const valUsd =
+        positiveDelta.priceUsd && positiveDelta.absUi > 0
+          ? positiveDelta.absUi * positiveDelta.priceUsd
+          : negativeDelta.priceUsd && negativeDelta.absUi > 0
+            ? negativeDelta.absUi * negativeDelta.priceUsd
+            : positiveDelta.symbol === "USDC" || positiveDelta.symbol === "USDT"
+              ? positiveDelta.absUi
+              : null;
+
+      const flow = `${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`;
+      return {
+        action: "SWAP",
+        actionColor: "sky",
+        tokenSymbol: positiveDelta.symbol,
+        tokenName: positiveDelta.name,
+        tokenLogo: positiveDelta.logoUrl,
+        tokenMint: positiveDelta.mint,
+        tokenAmountFormatted: positiveDelta.formattedAmount,
+        summary: `SWAP ${flow}`,
+        flow,
+        valueUsd: valUsd,
+        valueSol:
+          negativeDelta.symbol === "SOL" || negativeDelta.symbol === "WSOL"
+            ? `${negativeDelta.formattedAmount} SOL`
+            : solFormatted,
+      };
+    }
+
+    // C. Regular BUY: Spent SOL (or quote token), gained target speculative token
+    if (solDeltaRaw !== null && solDeltaRaw < 0n && positiveDelta && !isPositiveQuote) {
       const valUsd =
         solPriceUsd && absSol > 0
           ? absSol * solPriceUsd
@@ -369,8 +434,8 @@ export function resolveActivityAction(
       };
     }
 
-    // SELL: Sold target token, gained SOL (or stablecoin)
-    if (solDeltaRaw !== null && solDeltaRaw > 0n && negativeDelta) {
+    // D. Regular SELL: Sold target speculative token, gained SOL (or quote token)
+    if (solDeltaRaw !== null && solDeltaRaw > 0n && negativeDelta && !isNegativeQuote) {
       const valUsd =
         solPriceUsd && absSol > 0
           ? absSol * solPriceUsd
@@ -393,11 +458,8 @@ export function resolveActivityAction(
       };
     }
 
-    // Token to Token swap (handles WSOL / USDC / USDT quote pairs as clear BUY / SELL)
+    // E. Token to Token swap
     if (positiveDelta && negativeDelta) {
-      const isNegativeQuote = isQuoteAsset(negativeDelta.mint, negativeDelta.symbol);
-      const isPositiveQuote = isQuoteAsset(positiveDelta.mint, positiveDelta.symbol);
-
       if (isNegativeQuote && !isPositiveQuote) {
         // Spent quote asset (SOL/WSOL/USDC/USDT) to buy target token => BUY!
         const valUsd =
@@ -420,7 +482,10 @@ export function resolveActivityAction(
           summary: `BUY ${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
           flow: `${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
           valueUsd: valUsd,
-          valueSol: (negativeDelta.symbol === "SOL" || negativeDelta.symbol === "WSOL") ? `${negativeDelta.formattedAmount} SOL` : solFormatted,
+          valueSol:
+            negativeDelta.symbol === "SOL" || negativeDelta.symbol === "WSOL"
+              ? `${negativeDelta.formattedAmount} SOL`
+              : solFormatted,
         };
       }
 
@@ -446,11 +511,15 @@ export function resolveActivityAction(
           summary: `SELL ${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
           flow: `${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
           valueUsd: valUsd,
-          valueSol: (positiveDelta.symbol === "SOL" || positiveDelta.symbol === "WSOL") ? `${positiveDelta.formattedAmount} SOL` : solFormatted,
+          valueSol:
+            positiveDelta.symbol === "SOL" || positiveDelta.symbol === "WSOL"
+              ? `${positiveDelta.formattedAmount} SOL`
+              : solFormatted,
         };
       }
 
-      // Token to Token swap between two non-quote tokens: trader bought positiveDelta
+      // Token to Token swap between two non-quote tokens (e.g. BONK -> WIF):
+      // Trader swapped Token A for Token B => SWAP!
       const valUsd = positiveDelta.priceUsd
         ? positiveDelta.absUi * positiveDelta.priceUsd
         : negativeDelta.priceUsd
@@ -458,59 +527,72 @@ export function resolveActivityAction(
           : null;
 
       return {
-        action: "BUY",
-        actionColor: "emerald",
+        action: "SWAP",
+        actionColor: "sky",
         tokenSymbol: positiveDelta.symbol,
         tokenName: positiveDelta.name,
         tokenLogo: positiveDelta.logoUrl,
         tokenMint: positiveDelta.mint,
         tokenAmountFormatted: positiveDelta.formattedAmount,
-        summary: `BUY ${negativeDelta.symbol} → ${positiveDelta.symbol} (${positiveDelta.formattedAmount})`,
+        summary: `SWAP ${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
         flow: `${negativeDelta.formattedAmount} $${negativeDelta.symbol} → ${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
         valueUsd: valUsd,
         valueSol: solFormatted,
       };
     }
 
-    // Fallback swap if single delta or generic swap
+    // F. Fallback swap if single delta
     if (positiveDelta) {
+      const isQuote = isQuoteAsset(positiveDelta.mint, positiveDelta.symbol);
       return {
-        action: "BUY",
-        actionColor: "emerald",
+        action: isQuote ? "SWAP" : "BUY",
+        actionColor: isQuote ? "sky" : "emerald",
         tokenSymbol: positiveDelta.symbol,
         tokenName: positiveDelta.name,
         tokenLogo: positiveDelta.logoUrl,
         tokenMint: positiveDelta.mint,
         tokenAmountFormatted: positiveDelta.formattedAmount,
-        summary: `+${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
+        summary: `${isQuote ? "SWAP " : ""}+${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
         flow: `+${positiveDelta.formattedAmount} $${positiveDelta.symbol}`,
-        valueUsd: positiveDelta.priceUsd ? positiveDelta.absUi * positiveDelta.priceUsd : null,
+        valueUsd:
+          positiveDelta.priceUsd && positiveDelta.absUi > 0
+            ? positiveDelta.absUi * positiveDelta.priceUsd
+            : positiveDelta.symbol === "USDC" || positiveDelta.symbol === "USDT"
+              ? positiveDelta.absUi
+              : null,
         valueSol: solFormatted,
       };
     }
 
     if (negativeDelta) {
+      const isQuote = isQuoteAsset(negativeDelta.mint, negativeDelta.symbol);
       return {
-        action: "SELL",
-        actionColor: "rose",
+        action: isQuote ? "SWAP" : "SELL",
+        actionColor: isQuote ? "sky" : "rose",
         tokenSymbol: negativeDelta.symbol,
         tokenName: negativeDelta.name,
         tokenLogo: negativeDelta.logoUrl,
         tokenMint: negativeDelta.mint,
         tokenAmountFormatted: negativeDelta.formattedAmount,
-        summary: `-${negativeDelta.formattedAmount} $${negativeDelta.symbol}`,
+        summary: `${isQuote ? "SWAP " : ""}-${negativeDelta.formattedAmount} $${negativeDelta.symbol}`,
         flow: `-${negativeDelta.formattedAmount} $${negativeDelta.symbol}`,
-        valueUsd: negativeDelta.priceUsd ? negativeDelta.absUi * negativeDelta.priceUsd : null,
+        valueUsd:
+          negativeDelta.priceUsd && negativeDelta.absUi > 0
+            ? negativeDelta.absUi * negativeDelta.priceUsd
+            : negativeDelta.symbol === "USDC" || negativeDelta.symbol === "USDT"
+              ? negativeDelta.absUi
+              : null,
         valueSol: solFormatted,
       };
     }
 
+    // G. Fallback DEX swap with no token deltas detected => SWAP!
     return {
-      action: "BUY",
-      actionColor: "emerald",
+      action: "SWAP",
+      actionColor: "sky",
       tokenSymbol: "DEX",
       summary: "Token Swap",
-      flow: "Token Swap",
+      flow: "Token Swap $DEX",
       valueUsd: solPriceUsd && absSol > 0 ? absSol * solPriceUsd : null,
       valueSol: solFormatted,
     };

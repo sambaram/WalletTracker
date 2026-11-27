@@ -15,6 +15,17 @@ const LAMPORTS_PER_SOL = 1_000_000_000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const WSOL_MINT = "So11111111111111111111111111111111111111112";
 
+/**
+ * Base currencies & stablecoins excluded from speculative Win Rate & PnL trades.
+ * Pure currency swaps (SOL <-> USDC, SOL <-> USDT, USDC <-> USDT) represent cash management/hedging,
+ * not speculative token trades.
+ */
+export const QUOTE_AND_STABLE_MINTS = new Set([
+  WSOL_MINT,
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
+]);
+
 export interface WalletTradeRecord {
   mint: string;
   tokenSymbol: string;
@@ -121,10 +132,12 @@ export function calculateWallet7DayMetrics(
       solDelta = safeParseBigInt(wsolDelta.amountDelta);
     }
 
-    // Process non-SOL token changes
-    const nonSolDeltas = tokenDeltas.filter((d) => d.mint && d.mint !== WSOL_MINT);
+    // Process speculative token changes (exclude base currencies and stablecoins like SOL, WSOL, USDC, USDT)
+    const speculativeDeltas = tokenDeltas.filter(
+      (d) => d.mint && !QUOTE_AND_STABLE_MINTS.has(d.mint),
+    );
 
-    for (const delta of nonSolDeltas) {
+    for (const delta of speculativeDeltas) {
       const tokenAmount = safeParseBigInt(delta.amountDelta);
       if (tokenAmount === null || tokenAmount === 0n) continue;
 
@@ -185,8 +198,9 @@ export function calculateWallet7DayMetrics(
       }
     }
 
-    // Direct DEX swaps where non-SOL deltas might not be fully parsed, but classification is "swap"
-    if (nonSolDeltas.length === 0 && row.classification === "swap" && solDelta !== null && solDelta !== 0n) {
+    // Direct DEX swaps where token deltas were completely missing from RPC response, but classification is "swap"
+    const hasTokenDeltas = tokenDeltas.length > 0;
+    if (!hasTokenDeltas && row.classification === "swap" && solDelta !== null && solDelta !== 0n) {
       const pnlSol = Number(solDelta) / LAMPORTS_PER_SOL;
       trades.push({
         mint: "SOL-SWAP",

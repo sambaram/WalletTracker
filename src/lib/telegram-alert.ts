@@ -33,7 +33,7 @@ export type FormattableActivity = {
   token_mint?: string | null;
   token_symbol?: string | null;
   token_amount?: string | number | null;
-  swap_direction?: "buy" | "sell" | null;
+  swap_direction?: "buy" | "sell" | "swap" | null;
   sol_delta_lamports?: string | number | bigint | null;
   intelligence?: {
     aml?: FormattableAmlRisk | null;
@@ -171,7 +171,8 @@ export function shouldSkipTelegramAlert(activity: FormattableActivity): Telegram
   if (
     activity.classification === "swap" ||
     activity.swap_direction === "buy" ||
-    activity.swap_direction === "sell"
+    activity.swap_direction === "sell" ||
+    activity.swap_direction === "swap"
   ) {
     return { skip: false };
   }
@@ -313,7 +314,13 @@ export function formatTelegramAlert(
   lines.push(`Status: ${statusLabel}`);
 
   if (activity.swap_direction) {
-    lines.push(`Action: ${activity.swap_direction === "buy" ? "🟢 BUY" : "🔴 SELL"}`);
+    const actionLabel =
+      activity.swap_direction === "buy"
+        ? "🟢 BUY"
+        : activity.swap_direction === "sell"
+          ? "🔴 SELL"
+          : "🔄 SWAP";
+    lines.push(`Action: ${actionLabel}`);
   }
   const formattedSolDelta = formatSignedLamports(activity.sol_delta_lamports);
   if (formattedSolDelta && formattedSolDelta !== "0 SOL") {

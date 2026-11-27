@@ -374,19 +374,24 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
             d["token_deltas"],
           );
           const feeLamports = typeof d["fee_lamports"] === "number" ? d["fee_lamports"] : null;
+          const isQuoteMint = (mint?: string | null) =>
+            mint === "So11111111111111111111111111111111111111112" ||
+            mint === "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" ||
+            mint === "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
+
           const targetDelta =
             token_deltas.find(
-              (td) =>
-                !td.amountDelta.startsWith("-") &&
-                td.mint !== "So11111111111111111111111111111111111111112",
+              (td) => !isQuoteMint(td.mint) && !td.amountDelta.startsWith("-"),
             ) ??
-            token_deltas.find((td) => td.mint !== "So11111111111111111111111111111111111111112") ??
+            token_deltas.find((td) => !isQuoteMint(td.mint)) ??
             token_deltas[0];
           const targetMint = targetDelta?.mint ?? null;
           const swapDirection = targetDelta
-            ? targetDelta.amountDelta.startsWith("-")
-              ? "sell"
-              : "buy"
+            ? isQuoteMint(targetMint)
+              ? "swap"
+              : targetDelta.amountDelta.startsWith("-")
+                ? "sell"
+                : "buy"
             : null;
           const solDeltaLamports =
             intelligence?.sol_delta_lamports ??
@@ -538,7 +543,8 @@ export async function processOutboxAlerts(
     if (
       activity.classification === "swap" ||
       activity.swap_direction === "buy" ||
-      activity.swap_direction === "sell"
+      activity.swap_direction === "sell" ||
+      activity.swap_direction === "swap"
     ) {
       return true;
     }

@@ -359,14 +359,19 @@ export async function handleLiveActivityStreamRequest(
                 // (deduped via telegram_alert_deliveries outbox and filtered by shouldSkipTelegramAlert).
                 if (res.inserted) {
                   const row = res.row;
+                  const isQuoteMint = (mint?: string | null) =>
+                    mint === "So11111111111111111111111111111111111111112" ||
+                    mint === "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" ||
+                    mint === "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
+
                   const targetDelta =
                     row.token_deltas?.find(
                       (delta) =>
-                        delta.mint !== "So11111111111111111111111111111111111111112" &&
+                        !isQuoteMint(delta.mint) &&
                         !delta.amountDelta.startsWith("-"),
                     ) ??
                     row.token_deltas?.find(
-                      (delta) => delta.mint !== "So11111111111111111111111111111111111111112",
+                      (delta) => !isQuoteMint(delta.mint),
                     ) ??
                     row.token_deltas?.[0];
 
@@ -411,9 +416,11 @@ export async function handleLiveActivityStreamRequest(
                                 (targetMint?.endsWith("pump") ? "Pump.fun" : null),
                               token_amount: tokenAmount,
                               swap_direction: targetDelta
-                                ? targetDelta.amountDelta.startsWith("-")
-                                  ? ("sell" as const)
-                                  : ("buy" as const)
+                                ? isQuoteMint(targetMint)
+                                  ? ("swap" as const)
+                                  : targetDelta.amountDelta.startsWith("-")
+                                    ? ("sell" as const)
+                                    : ("buy" as const)
                                 : null,
                               token_deltas: row.token_deltas ?? [],
                               sol_delta_lamports: solDeltaLamports,

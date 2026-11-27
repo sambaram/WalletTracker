@@ -223,4 +223,61 @@ describe("wallet-leaderboard-algo", () => {
     expect(rankedProfit[0]?.address).toBe(ADDR_B); // 50 SOL
     expect(rankedProfit[1]?.address).toBe(ADDR_A); // 15.5 SOL
   });
+
+  it("excludes SOL <-> USDC currency swaps from win rate and trade count", () => {
+    const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+    const t1 = new Date(BASE_TIME - 300_000).toISOString();
+    const t2 = new Date(BASE_TIME - 250_000).toISOString();
+
+    const activities: ActivityRow[] = [
+      // 1. Swap SOL -> 100 USDC (spent 0.5 SOL, received 100 USDC)
+      {
+        id: "tx-usdc-1",
+        signature: "sig-usdc-1",
+        slot: 100,
+        block_time: t1,
+        status: "success",
+        fee_lamports: 5000,
+        classification: "swap",
+        created_at: t1,
+        sol_delta_lamports: "-500000000",
+        token_deltas: [
+          {
+            mint: USDC_MINT,
+            amountDelta: "100000000",
+            decimals: 6,
+            uiAmountDelta: 100,
+          },
+        ],
+      },
+      // 2. Swap 100 USDC -> SOL (spent 100 USDC, received 0.51 SOL)
+      {
+        id: "tx-usdc-2",
+        signature: "sig-usdc-2",
+        slot: 101,
+        block_time: t2,
+        status: "success",
+        fee_lamports: 5000,
+        classification: "swap",
+        created_at: t2,
+        sol_delta_lamports: "510000000",
+        token_deltas: [
+          {
+            mint: USDC_MINT,
+            amountDelta: "-100000000",
+            decimals: 6,
+            uiAmountDelta: -100,
+          },
+        ],
+      },
+    ];
+
+    const metrics = calculateWallet7DayMetrics(activities, ADDR_A, "Cash Hedger", BASE_TIME);
+    // Currency swaps must not count towards speculative trades or skew win rate
+    expect(metrics.totalTrades).toBe(0);
+    expect(metrics.winsCount).toBe(0);
+    expect(metrics.lossesCount).toBe(0);
+    expect(metrics.winRate).toBe(0);
+    expect(metrics.totalProfitSol).toBe(0);
+  });
 });
