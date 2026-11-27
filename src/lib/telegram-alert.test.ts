@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatTelegramAlert,
   buildTelegramAlertKeyboard,
+  deriveAlertTokenContext,
   isValidTransactionSignature,
   shouldSkipTelegramAlert,
   type FormattableActivity,
@@ -321,6 +322,51 @@ describe("formatTelegramAlert", () => {
     expect(out).toContain("Decu (4vw5…9Ud9) · 27 Nov 13:38 UTC");
     // Six lines at most: header, headline, flow, meta, link (+ telemetry).
     expect(out!.split("\n").length).toBeLessThanOrEqual(6);
+  });
+});
+
+describe("deriveAlertTokenContext", () => {
+  const WSOL = "So11111111111111111111111111111111111111112";
+  const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const TOKEN = "9hDgsB43KGcB8Dmq5w2YLFdLsdLGzFvtmuRd9dhH84";
+
+  it("labels a SOL -> token trade as BUY (same as the dashboard TYPE column)", () => {
+    const ctx = deriveAlertTokenContext([
+      { mint: WSOL, amountDelta: "-5000000000", decimals: 9, uiAmountDelta: -5 },
+      { mint: TOKEN, amountDelta: "54300000000000", decimals: 6, uiAmountDelta: 54_300_000 },
+    ]);
+
+    expect(ctx.tokenMint).toBe(TOKEN);
+    expect(ctx.swapDirection).toBe("buy");
+    expect(ctx.tokenAmountUi).toBe(54_300_000);
+  });
+
+  it("labels a token -> SOL trade as SELL", () => {
+    const ctx = deriveAlertTokenContext([
+      { mint: TOKEN, amountDelta: "-188900000", decimals: 6, uiAmountDelta: -188_900 },
+      { mint: WSOL, amountDelta: "722000000", decimals: 9, uiAmountDelta: 0.722 },
+    ]);
+
+    expect(ctx.swapDirection).toBe("sell");
+    expect(ctx.tokenMint).toBe(TOKEN);
+  });
+
+  it("labels SOL <-> stablecoin trades as SWAP, never BUY/SELL", () => {
+    const ctx = deriveAlertTokenContext([
+      { mint: WSOL, amountDelta: "-10000000", decimals: 9, uiAmountDelta: -0.01 },
+      { mint: USDC, amountDelta: "10000000", decimals: 6, uiAmountDelta: 10 },
+    ]);
+
+    expect(ctx.swapDirection).toBe("swap");
+  });
+
+  it("returns an empty context when the transaction moved no tokens", () => {
+    expect(deriveAlertTokenContext([])).toEqual({
+      tokenMint: null,
+      tokenAmountUi: null,
+      swapDirection: null,
+      delta: null,
+    });
   });
 });
 

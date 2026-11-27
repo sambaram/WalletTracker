@@ -18,7 +18,11 @@ import path from "node:path";
 import { createSupabaseTelegramDb, consumeAndLinkTelegramChat } from "../src/lib/telegram-link.server";
 import { parseTelegramActionUpdate } from "../src/lib/telegram-link-webhook";
 import { formatTelegramAirdropPoints } from "../src/lib/telegram-points";
-import { formatTelegramAlert, buildTelegramAlertKeyboard } from "../src/lib/telegram-alert";
+import {
+  formatTelegramAlert,
+  buildTelegramAlertKeyboard,
+  deriveAlertTokenContext,
+} from "../src/lib/telegram-alert";
 import { unpackTokenDeltasAndIntelligence } from "../src/lib/activity.functions";
 import { formatWalletUuid, validateTrackableWallet } from "../src/lib/wallets.functions";
 import { createClient } from "@supabase/supabase-js";
@@ -106,7 +110,8 @@ async function sendTelegramMessage(
   chatId: string | number,
   text: string,
   extra: {
-    parse_mode?: "HTML" | "Markdown" | "MarkdownV2";
+    /** `null` sends the text verbatim (plain text), skipping Telegram HTML parsing. */
+    parse_mode?: "HTML" | "Markdown" | "MarkdownV2" | null;
     reply_markup?: unknown;
     disable_web_page_preview?: boolean;
   } = {},
@@ -115,7 +120,7 @@ async function sendTelegramMessage(
     await callTelegram("sendMessage", {
       chat_id: chatId,
       text,
-      parse_mode: extra.parse_mode ?? "HTML",
+      parse_mode: extra.parse_mode === null ? undefined : (extra.parse_mode ?? "HTML"),
       reply_markup: extra.reply_markup,
       disable_web_page_preview: extra.disable_web_page_preview ?? true,
     });
@@ -568,6 +573,20 @@ async function processOutboxBatch(): Promise<void> {
       const activityId = record.activity_id;
       const chatId = record.chat_id;
 
+      if (!chatId) {
+        // A delivery row without a chat target can never be sent.
+        await supabaseAdmin
+          .from("telegram_alert_deliveries")
+          .update({
+            status: "failed",
+            last_error: "Missing chat target",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", record.id);
+        stats.alertsFailed += 1;
+        continue;
+      }
+
       // Claim row to prevent duplicate dispatch
       await supabaseAdmin
         .from("telegram_alert_deliveries")
@@ -599,18 +618,7 @@ async function processOutboxBatch(): Promise<void> {
         .maybeSingle();
 
       const { intelligence, token_deltas } = unpackTokenDeltasAndIntelligence(actRow.token_deltas);
-      const targetDelta =
-        token_deltas.find(
-          (td) => !td.amountDelta.startsWith("-") && td.mint !== "So11111111111111111111111111111111111111112",
-        ) ||
-        token_deltas.find((td) => td.mint !== "So11111111111111111111111111111111111111112") ||
-        token_deltas[0];
-
-      const swapDirection = targetDelta
-        ? targetDelta.amountDelta.startsWith("-")
-          ? ("sell" as const)
-          : ("buy" as const)
-        : null;
+      const { tokenMint, tokenAmountUi, swapDirection } = deriveAlertTokenContext(token_deltas);
 
       const solDeltaLamports =
         intelligence?.sol_delta_lamports ??
@@ -625,12 +633,11 @@ async function processOutboxBatch(): Promise<void> {
         wallet_label: walletRow?.label || "Tracked Wallet",
         slot: actRow.slot,
         block_time: actRow.block_time,
-        token_mint: targetDelta?.mint || null,
-        token_symbol: (targetDelta as any)?.symbol || (targetDelta?.mint?.endsWith("pump") ? "Pump.fun" : null),
-        token_amount:
-          targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
-            ? Math.abs(targetDelta.uiAmountDelta).toLocaleString(undefined, { maximumFractionDigits: 4 })
-            : null,
+        token_mint: tokenMint,
+        token_symbol: null,
+        token_amount: tokenAmountUi !== null ? String(tokenAmountUi) : null,
+        token_amount_ui: tokenAmountUi,
+        token_deltas,
         swap_direction: swapDirection,
         sol_delta_lamports: solDeltaLamports,
         involvement: intelligence?.involvement || null,
@@ -642,15 +649,29 @@ async function processOutboxBatch(): Promise<void> {
       };
 
       const alertText = formatTelegramAlert(formattable);
+      if (!alertText) {
+        await supabaseAdmin
+          .from("telegram_alert_deliveries")
+          .update({
+            status: "failed",
+            last_error: "Alert formatting failed",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", record.id);
+        stats.alertsFailed += 1;
+        continue;
+      }
+
       const keyboard = buildTelegramAlertKeyboard({
         signature: actRow.signature,
-        tokenMint: targetDelta?.mint || null,
+        tokenMint,
         walletAddress: walletRow?.address || actRow.address,
       });
 
       const sent = await sendTelegramMessage(chatId, alertText, {
         // formatTelegramAlert emits plain text (labels may contain "<" or "&"),
         // so never ask Telegram to parse it as HTML.
+        parse_mode: null,
         reply_markup: keyboard,
       });
 

@@ -15,6 +15,13 @@
 
 import { explorerTxUrl, shortAddress } from "./solana";
 
+export type AlertTokenDelta = {
+  mint?: string | null;
+  amountDelta?: string | null;
+  decimals?: number | null;
+  uiAmountDelta?: number | null;
+};
+
 export type FormattableActivity = {
   signature: string;
   status: string;
@@ -38,12 +45,7 @@ export type FormattableActivity = {
   /** USD estimate derived from a live price feed; omitted when unknown. */
   value_usd?: number | null;
   /** On-chain token balance deltas, used to mirror the dashboard FLOW column. */
-  token_deltas?: ReadonlyArray<{
-    mint?: string | null;
-    amountDelta?: string | null;
-    decimals?: number | null;
-    uiAmountDelta?: number | null;
-  }> | null;
+  token_deltas?: ReadonlyArray<AlertTokenDelta> | null;
   swap_direction?: "buy" | "sell" | "swap" | null;
   sol_delta_lamports?: string | number | bigint | null;
   intelligence?: {
@@ -100,6 +102,61 @@ function formatLamportsToSol(lamports: number | null | undefined): string | null
 }
 
 const WSOL_MINT = "So11111111111111111111111111111111111111112";
+
+/** SOL/USDC/USDT are quote assets: a swap between them is never a BUY/SELL. */
+export const QUOTE_MINTS: ReadonlySet<string> = new Set([
+  WSOL_MINT,
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+]);
+
+export type AlertTokenContext = {
+  tokenMint: string | null;
+  tokenAmountUi: number | null;
+  swapDirection: "buy" | "sell" | "swap" | null;
+  delta: AlertTokenDelta | null;
+};
+
+/**
+ * Single source of truth for "which token did this wallet trade, and in which
+ * direction". Dashboard, outbox, live stream and the bot daemon all use it, so an
+ * alert can never say SWAP for a trade the dashboard shows as BUY.
+ *
+ * NOTE: `classification` is the transaction CLASS (every DEX trade is
+ * "swap"); the direction is derived here from the token balance deltas.
+ */
+export function deriveAlertTokenContext(
+  tokenDeltas: ReadonlyArray<AlertTokenDelta> | null | undefined,
+): AlertTokenContext {
+  const deltas = tokenDeltas ?? [];
+  const isQuote = (mint: string | null | undefined): boolean =>
+    Boolean(mint && QUOTE_MINTS.has(mint));
+  const amountOf = (delta: AlertTokenDelta | undefined): string =>
+    (delta?.amountDelta ?? "").trim();
+
+  const delta =
+    deltas.find((item) => !isQuote(item.mint) && !amountOf(item).startsWith("-")) ??
+    deltas.find((item) => !isQuote(item.mint)) ??
+    deltas[0] ??
+    null;
+
+  if (!delta) {
+    return { tokenMint: null, tokenAmountUi: null, swapDirection: null, delta: null };
+  }
+
+  const tokenMint = delta.mint ?? null;
+  const tokenAmountUi =
+    typeof delta.uiAmountDelta === "number" && Number.isFinite(delta.uiAmountDelta)
+      ? Math.abs(delta.uiAmountDelta)
+      : null;
+  const swapDirection: AlertTokenContext["swapDirection"] = isQuote(tokenMint)
+    ? "swap"
+    : amountOf(delta).startsWith("-")
+      ? "sell"
+      : "buy";
+
+  return { tokenMint, tokenAmountUi, swapDirection, delta };
+}
 
 function trimTrailingZeros(value: string): string {
   return value.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");

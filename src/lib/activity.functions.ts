@@ -25,7 +25,7 @@ import {
 } from "./solana-activity";
 import { nextCheckpoint, sliceNewSignatures } from "./solana-checkpoint";
 import { readTelegramConfig, sendTelegramMessage } from "./telegram.server";
-import { formatTelegramAlert } from "./telegram-alert";
+import { formatTelegramAlert, deriveAlertTokenContext } from "./telegram-alert";
 import { isValidSolanaAddress } from "./solana";
 import { formatWalletUuid } from "./wallets.functions";
 
@@ -784,22 +784,7 @@ export async function runSync(
     // signature, so each alert describes the row its id actually owns.
     const insertedActivityItems = insertedRowList.map((row, idx) => {
       const norm = resolveInsertedNormalized(row, idx);
-      const isQuoteMint = (mint?: string | null) =>
-        mint === "So11111111111111111111111111111111111111112" ||
-        mint === "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" ||
-        mint === "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
-
-      const targetDelta =
-        norm?.token_deltas.find(
-          (delta) =>
-            !isQuoteMint(delta.mint) &&
-            !delta.amountDelta.startsWith("-"),
-        ) ??
-        norm?.token_deltas.find(
-          (delta) => !isQuoteMint(delta.mint),
-        ) ??
-        norm?.token_deltas[0];
-      const targetMint = targetDelta?.mint ?? null;
+      const { tokenMint, tokenAmountUi, swapDirection } = deriveAlertTokenContext(norm?.token_deltas);
       return {
         id: row.id,
         wallet_id: wallet.id,
@@ -816,25 +801,11 @@ export async function runSync(
         wallet_fee_lamports: norm?.intelligence?.wallet_fee_lamports ?? null,
         network_fee_lamports: norm?.intelligence?.transaction_fee_lamports ?? null,
         mev_tip: norm?.intelligence?.mev_tip ?? null,
-        token_mint: targetMint,
-        token_symbol:
-          (targetDelta as { symbol?: string })?.symbol ??
-          (targetMint?.endsWith("pump") ? "Pump.fun" : null),
-        token_amount:
-          targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
-            ? Math.abs(targetDelta.uiAmountDelta).toLocaleString(undefined, { maximumFractionDigits: 4 })
-            : null,
-        token_amount_ui:
-          targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
-            ? Math.abs(targetDelta.uiAmountDelta)
-            : null,
-        swap_direction: targetDelta
-          ? isQuoteMint(targetMint)
-            ? ("swap" as const)
-            : targetDelta.amountDelta.startsWith("-")
-              ? ("sell" as const)
-              : ("buy" as const)
-          : null,
+        token_mint: tokenMint,
+        token_symbol: null,
+        token_amount: tokenAmountUi !== null ? String(tokenAmountUi) : null,
+        token_amount_ui: tokenAmountUi,
+        swap_direction: swapDirection,
         token_deltas: norm?.token_deltas ?? [],
         sol_delta_lamports: norm?.intelligence?.sol_delta_lamports ?? null,
       };

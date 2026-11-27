@@ -14,6 +14,7 @@
 import {
   formatTelegramAlert,
   buildTelegramAlertKeyboard,
+  deriveAlertTokenContext,
   shouldSkipTelegramAlert,
   type FormattableActivity,
 } from "./telegram-alert";
@@ -375,29 +376,9 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
             d["token_deltas"],
           );
           const feeLamports = typeof d["fee_lamports"] === "number" ? d["fee_lamports"] : null;
-          const isQuoteMint = (mint?: string | null) =>
-            mint === "So11111111111111111111111111111111111111112" ||
-            mint === "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" ||
-            mint === "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
-
-          const targetDelta =
-            token_deltas.find(
-              (td) => !isQuoteMint(td.mint) && !td.amountDelta.startsWith("-"),
-            ) ??
-            token_deltas.find((td) => !isQuoteMint(td.mint)) ??
-            token_deltas[0];
-          const targetMint = targetDelta?.mint ?? null;
-          const swapDirection = targetDelta
-            ? isQuoteMint(targetMint)
-              ? "swap"
-              : targetDelta.amountDelta.startsWith("-")
-                ? "sell"
-                : "buy"
-            : null;
+          const { tokenMint, tokenAmountUi, swapDirection } = deriveAlertTokenContext(token_deltas);
           const solDeltaLamports =
-            intelligence?.sol_delta_lamports ??
-            intelligence?.wallet?.sol_delta_lamports ??
-            null;
+            intelligence?.sol_delta_lamports ?? intelligence?.wallet?.sol_delta_lamports ?? null;
 
           return {
             id: String(d["id"] ?? ""),
@@ -417,18 +398,10 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
             network_fee_lamports: intelligence?.transaction_fee_lamports ?? feeLamports,
             intelligence: intelligence ? { aml: intelligence.aml ?? null } : null,
             mev_tip: intelligence?.mev_tip ?? null,
-            token_mint: targetMint,
-            token_symbol:
-              (targetDelta as { symbol?: string })?.symbol ??
-              (targetMint?.endsWith("pump") ? "Pump.fun" : null),
-            token_amount:
-              targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
-                ? Math.abs(targetDelta.uiAmountDelta).toLocaleString(undefined, { maximumFractionDigits: 4 })
-                : null,
-            token_amount_ui:
-              targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
-                ? Math.abs(targetDelta.uiAmountDelta)
-                : null,
+            token_mint: tokenMint,
+            token_symbol: null,
+            token_amount: tokenAmountUi !== null ? String(tokenAmountUi) : null,
+            token_amount_ui: tokenAmountUi,
             token_deltas,
             swap_direction: swapDirection,
             sol_delta_lamports: solDeltaLamports,

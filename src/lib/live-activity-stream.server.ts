@@ -20,6 +20,7 @@ import { subscribeWalletLogs, type SubscriptionHandle } from "./quicknode-wss.se
 import { processLiveNotification } from "./live-activity.server";
 import { redeemStreamTicket } from "./stream-ticket.server";
 import { isValidSolanaAddress } from "./solana";
+import { deriveAlertTokenContext } from "./telegram-alert";
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
@@ -359,31 +360,9 @@ export async function handleLiveActivityStreamRequest(
                 // (deduped via telegram_alert_deliveries outbox and filtered by shouldSkipTelegramAlert).
                 if (res.inserted) {
                   const row = res.row;
-                  const isQuoteMint = (mint?: string | null) =>
-                    mint === "So11111111111111111111111111111111111111112" ||
-                    mint === "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" ||
-                    mint === "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
-
-                  const targetDelta =
-                    row.token_deltas?.find(
-                      (delta) =>
-                        !isQuoteMint(delta.mint) &&
-                        !delta.amountDelta.startsWith("-"),
-                    ) ??
-                    row.token_deltas?.find(
-                      (delta) => !isQuoteMint(delta.mint),
-                    ) ??
-                    row.token_deltas?.[0];
-
-                  const targetMint = targetDelta?.mint ?? null;
-                  const tokenAmount =
-                    targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
-                      ? Math.abs(targetDelta.uiAmountDelta).toLocaleString(undefined, { maximumFractionDigits: 4 })
-                      : null;
-                  const tokenAmountUi =
-                    targetDelta?.uiAmountDelta !== null && targetDelta?.uiAmountDelta !== undefined
-                      ? Math.abs(targetDelta.uiAmountDelta)
-                      : null;
+                  const { tokenMint, tokenAmountUi, swapDirection } = deriveAlertTokenContext(
+                    row.token_deltas,
+                  );
                   const solDeltaLamports =
                     row.sol_delta_lamports ??
                     row.intelligence?.sol_delta_lamports ??
@@ -414,19 +393,11 @@ export async function handleLiveActivityStreamRequest(
                               wallet_fee_lamports: row.wallet_fee_lamports ?? null,
                               network_fee_lamports: row.transaction_fee_lamports ?? null,
                               mev_tip: row.mev_tip ?? null,
-                              token_mint: targetMint,
-                              token_symbol:
-                                (targetDelta as { symbol?: string })?.symbol ??
-                                (targetMint?.endsWith("pump") ? "Pump.fun" : null),
-                              token_amount: tokenAmount,
+                              token_mint: tokenMint,
+                              token_symbol: null,
+                              token_amount: tokenAmountUi !== null ? String(tokenAmountUi) : null,
                               token_amount_ui: tokenAmountUi,
-                              swap_direction: targetDelta
-                                ? isQuoteMint(targetMint)
-                                  ? ("swap" as const)
-                                  : targetDelta.amountDelta.startsWith("-")
-                                    ? ("sell" as const)
-                                    : ("buy" as const)
-                                : null,
+                              swap_direction: swapDirection,
                               token_deltas: row.token_deltas ?? [],
                               sol_delta_lamports: solDeltaLamports,
                             },
