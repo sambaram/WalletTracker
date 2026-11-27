@@ -164,6 +164,96 @@ describe("wallet-leaderboard-algo", () => {
     expect(metrics.totalProfitSol).toBe(0);
   });
 
+  it("tracks 7-day volume, buy/sell actions and open positions", () => {
+    const t1 = new Date(BASE_TIME - 300_000).toISOString();
+    const t2 = new Date(BASE_TIME - 200_000).toISOString();
+
+    const activities: ActivityRow[] = [
+      {
+        id: "tx-buy",
+        signature: "sig-buy",
+        slot: 100,
+        block_time: t1,
+        status: "success",
+        fee_lamports: 5000,
+        classification: "swap",
+        created_at: t1,
+        sol_delta_lamports: "-2500000000", // 2.5 SOL spent
+        token_deltas: [{ mint: MINT_BONK, amountDelta: "1000000", decimals: 5, uiAmountDelta: 10 }],
+      },
+      {
+        id: "tx-buy-2",
+        signature: "sig-buy-2",
+        slot: 101,
+        block_time: t2,
+        status: "success",
+        fee_lamports: 5000,
+        classification: "swap",
+        created_at: t2,
+        sol_delta_lamports: "-500000000", // 0.5 SOL spent, never sold
+        token_deltas: [
+          {
+            mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+            amountDelta: "500",
+            decimals: 6,
+            uiAmountDelta: 0.5,
+          },
+        ],
+      },
+    ];
+
+    const metrics = calculateWallet7DayMetrics(activities, ADDR_A, "Accumulator", BASE_TIME);
+
+    expect(metrics.buyCount).toBe(2);
+    expect(metrics.sellCount).toBe(0);
+    expect(metrics.openPositions).toBe(2);
+    expect(metrics.volumeSol).toBe(3); // 2.5 + 0.5
+    expect(metrics.totalTrades).toBe(0); // nothing closed yet
+    expect(metrics.winRate).toBe(0);
+  });
+
+  it("ranks Most Active by buy + sell actions, not only closed round-trips", () => {
+    const buyerOnly: WalletLeaderboardMetrics = {
+      address: ADDR_A,
+      label: "Accumulator",
+      winRate: 0,
+      totalProfitSol: 0,
+      totalTrades: 0,
+      winsCount: 0,
+      lossesCount: 0,
+      buyCount: 6,
+      sellCount: 0,
+      openPositions: 3,
+      volumeSol: 12,
+      bestTrade: null,
+      activityCount: 6,
+      lastActiveAt: new Date(BASE_TIME).toISOString(),
+      recentTrades: [],
+    };
+
+    const roundTrip: WalletLeaderboardMetrics = {
+      address: ADDR_B,
+      label: "Scalper",
+      winRate: 100,
+      totalProfitSol: 2,
+      totalTrades: 2,
+      winsCount: 2,
+      lossesCount: 0,
+      buyCount: 2,
+      sellCount: 2,
+      openPositions: 0,
+      volumeSol: 8,
+      bestTrade: { symbol: "BONK", profitSol: 1, pnlPercent: 50 },
+      activityCount: 4,
+      lastActiveAt: new Date(BASE_TIME).toISOString(),
+      recentTrades: [],
+    };
+
+    const ranked = rankLeaderboardWallets([roundTrip, buyerOnly], "trades");
+    expect(ranked[0]?.address).toBe(ADDR_A); // 6 actions vs 4
+    expect(ranked[1]?.address).toBe(ADDR_B);
+  });
+
   it("ranks wallets correctly by win rate and profit", () => {
     const wallet1: WalletLeaderboardMetrics = {
       address: ADDR_A,

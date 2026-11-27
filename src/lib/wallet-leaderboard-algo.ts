@@ -46,6 +46,14 @@ export interface WalletLeaderboardMetrics {
   totalTrades: number;
   winsCount: number;
   lossesCount: number;
+  /** 7-day traded volume in SOL (absolute flow, excludes failed transactions). */
+  volumeSol?: number;
+  /** Inflow (buy) token legs observed in the window. */
+  buyCount?: number;
+  /** Outflow (sell) token legs observed in the window. */
+  sellCount?: number;
+  /** Bought tokens that have not been sold yet inside the window. */
+  openPositions?: number;
   bestTrade: {
     symbol: string;
     profitSol: number;
@@ -106,6 +114,9 @@ export function calculateWallet7DayMetrics(
 
   const trades: WalletTradeRecord[] = [];
   let latestActiveTime: string | null = null;
+  let volumeLamports = 0n;
+  let buyCount = 0;
+  let sellCount = 0;
 
   // Track token positions: mint -> { boughtTokens: bigint, spentLamports: bigint, symbol: string }
   const positionMap = new Map<
@@ -137,12 +148,16 @@ export function calculateWallet7DayMetrics(
       (d) => d.mint && !QUOTE_AND_STABLE_MINTS.has(d.mint),
     );
 
+    if (solDelta !== null && solDelta !== 0n) {
+      volumeLamports += solDelta < 0n ? -solDelta : solDelta;
+    }
+
     for (const delta of speculativeDeltas) {
       const tokenAmount = safeParseBigInt(delta.amountDelta);
       if (tokenAmount === null || tokenAmount === 0n) continue;
 
       const mint = delta.mint;
-      const symbol = ((delta as { tokenSymbol?: string }).tokenSymbol) || shortAddress(mint, 4);
+      const symbol = (delta as { tokenSymbol?: string }).tokenSymbol || shortAddress(mint, 4);
       const pos = positionMap.get(mint) ?? {
         symbol,
         boughtTokens: 0n,
@@ -151,6 +166,7 @@ export function calculateWallet7DayMetrics(
 
       if (tokenAmount > 0n) {
         // INFLOW / BUY
+        buyCount += 1;
         pos.boughtTokens += tokenAmount;
         if (solDelta !== null && solDelta < 0n) {
           pos.spentLamports += -solDelta;
@@ -158,6 +174,7 @@ export function calculateWallet7DayMetrics(
         positionMap.set(mint, pos);
       } else if (tokenAmount < 0n) {
         // OUTFLOW / SELL -> Realized Trade
+        sellCount += 1;
         const tokensSold = -tokenAmount;
         const solReceived = solDelta !== null && solDelta > 0n ? solDelta : 0n;
 
@@ -179,8 +196,7 @@ export function calculateWallet7DayMetrics(
         const pnlSol = Number(pnlLamports) / LAMPORTS_PER_SOL;
         const buySol = Number(costLamports) / LAMPORTS_PER_SOL;
         const sellSol = Number(solReceived) / LAMPORTS_PER_SOL;
-        const pnlPercent =
-          buySol > 0 ? (pnlSol / buySol) * 100 : pnlSol > 0 ? 100 : 0;
+        const pnlPercent = buySol > 0 ? (pnlSol / buySol) * 100 : pnlSol > 0 ? 100 : 0;
 
         trades.push({
           mint,
@@ -220,17 +236,17 @@ export function calculateWallet7DayMetrics(
   const lossesCount = trades.filter((t) => !t.isWin).length;
   const totalTrades = trades.length;
 
-  const winRate =
-    totalTrades > 0 ? Number(((winsCount / totalTrades) * 100).toFixed(1)) : 0;
+  const winRate = totalTrades > 0 ? Number(((winsCount / totalTrades) * 100).toFixed(1)) : 0;
 
-  const totalProfitSol = Number(
-    trades.reduce((sum, t) => sum + t.realizedPnlSol, 0).toFixed(4),
-  );
+  const totalProfitSol = Number(trades.reduce((sum, t) => sum + t.realizedPnlSol, 0).toFixed(4));
 
   const bestTrade =
-    trades.length > 0
-      ? [...trades].sort((a, b) => b.realizedPnlSol - a.realizedPnlSol)[0]!
-      : null;
+    trades.length > 0 ? [...trades].sort((a, b) => b.realizedPnlSol - a.realizedPnlSol)[0]! : null;
+
+  let openPositions = 0;
+  for (const pos of positionMap.values()) {
+    if (pos.boughtTokens > 0n) openPositions += 1;
+  }
 
   return {
     address: cleanAddr,
@@ -240,6 +256,10 @@ export function calculateWallet7DayMetrics(
     totalTrades,
     winsCount,
     lossesCount,
+    volumeSol: Number((Number(volumeLamports) / LAMPORTS_PER_SOL).toFixed(4)),
+    buyCount,
+    sellCount,
+    openPositions,
     bestTrade: bestTrade
       ? {
           symbol: bestTrade.tokenSymbol,
@@ -269,6 +289,11 @@ export function rankLeaderboardWallets(
     }
 
     if (sortBy === "trades") {
+      const aActions = (a.buyCount ?? 0) + (a.sellCount ?? 0);
+      const bActions = (b.buyCount ?? 0) + (b.sellCount ?? 0);
+      if (bActions !== aActions) {
+        return bActions - aActions;
+      }
       if (b.totalTrades !== a.totalTrades) {
         return b.totalTrades - a.totalTrades;
       }

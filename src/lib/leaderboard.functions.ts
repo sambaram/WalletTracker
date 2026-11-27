@@ -27,6 +27,10 @@ export type LeaderboardResponse =
       canViewTop50: boolean;
       totalTrackedWallets: number;
       period: "7d";
+      /** True when the activity scan hit its deadline and results are partial. */
+      degraded: boolean;
+      generatedAt: string;
+      activityRowsScanned: number;
     }
   | {
       ok: false;
@@ -34,13 +38,57 @@ export type LeaderboardResponse =
     };
 
 /**
+ * Hard deadlines: the dashboard must never sit on a spinner forever because a
+ * DB scan is slow. Partial (degraded) results are better than no answer.
+ */
+const WALLET_LOOKUP_DEADLINE_MS = 2_500;
+const ACTIVITY_SCAN_DEADLINE_MS = 6_000;
+const MAX_WALLETS = 300;
+const MAX_ACTIVITY_ROWS = 2_000;
+
+type WalletMeta = { id: string; address: string; label: string | null };
+
+type DeadlineResult<T> = { value: T | null; timedOut: boolean };
+
+function withDeadline<T>(promise: PromiseLike<T>, ms: number): Promise<DeadlineResult<T>> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve({ value: null, timedOut: true });
+    }, ms);
+
+    Promise.resolve(promise).then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ value, timedOut: false });
+      },
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ value: null, timedOut: false });
+      },
+    );
+  });
+}
+
+/**
  * Server function to fetch and rank the 7-day Smart Money Leaderboard
  * based on activities of wallets tracked across CADELYT.
+ *
+ * Query strategy: wallet_activity is only indexed on (wallet_id, block_time) and
+ * (user_id, block_time), so the scan is scoped by wallet_id (not by the
+ * un-indexed `address` column) and every stage has a hard deadline.
  */
 export const getLeaderboardFn = createServerFn({ method: "POST" })
   .middleware([optionalSupabaseAuth])
   .validator((d: unknown) => getLeaderboardSchema.parse(d ?? {}))
   .handler(async ({ data, context }): Promise<LeaderboardResponse> => {
+    const generatedAt = new Date().toISOString();
     let db: any = context.supabase;
     let isPro = false;
     let userTrackedCount = 0;
@@ -68,105 +116,121 @@ export const getLeaderboardFn = createServerFn({ method: "POST" })
           (context as any).walletAddress || userId || "anonymous",
         );
 
-        const { data: userWallets } = await db
-          .from("tracked_wallets")
-          .select("address")
-          .eq("user_id", targetUserId);
+        const { value: userWallets } = await withDeadline(
+          db.from("tracked_wallets").select("address").eq("user_id", targetUserId),
+          WALLET_LOOKUP_DEADLINE_MS,
+        );
 
-        if (userWallets) {
-          for (const w of userWallets) {
-            if (w.address) userTrackedAddresses.add(w.address.trim());
-          }
-          userTrackedCount = userTrackedAddresses.size;
+        for (const w of (userWallets as Array<{ address: string | null }> | null) ?? []) {
+          if (w.address) userTrackedAddresses.add(w.address.trim());
         }
+        userTrackedCount = userTrackedAddresses.size;
       } catch (err) {
         console.warn("[getLeaderboardFn] entitlement resolution error:", err);
       }
     }
 
-    // 2. Fetch distinct tracked wallets from database + curated whales
-    const walletMap = new Map<string, { address: string; label: string | null }>();
+    // 2. Load wallet metadata (id is required for the indexed activity scan)
+    const walletByAddress = new Map<string, WalletMeta>();
+    const addressById = new Map<string, string>();
+    const curatedLabels = new Map<string, string | null>();
 
-    // Seed with curated whale wallets so there is always verified smart money
     for (const cw of CURATED_WHALE_WALLETS) {
-      walletMap.set(cw.address, { address: cw.address, label: cw.label });
+      curatedLabels.set(cw.address, cw.label);
     }
 
     if (db) {
       try {
-        const { data: dbWallets } = await db
-          .from("tracked_wallets")
-          .select("address, label, is_paused")
-          .eq("is_paused", false)
-          .limit(200);
+        const { value: dbWallets } = await withDeadline(
+          db
+            .from("tracked_wallets")
+            .select("id, address, label")
+            .eq("is_paused", false)
+            .limit(MAX_WALLETS),
+          WALLET_LOOKUP_DEADLINE_MS,
+        );
 
-        if (dbWallets) {
-          for (const dw of dbWallets) {
-            if (!dw.address) continue;
-            const addr = dw.address.trim();
-            const existing = walletMap.get(addr);
-            walletMap.set(addr, {
-              address: addr,
-              label: dw.label?.trim() || existing?.label || null,
-            });
-          }
+        for (const row of (dbWallets as Array<{
+          id: string | null;
+          address: string | null;
+          label: string | null;
+        }> | null) ?? []) {
+          const address = row.address?.trim();
+          if (!address || !row.id) continue;
+          const existing = walletByAddress.get(address);
+          walletByAddress.set(address, {
+            id: row.id,
+            address,
+            label: row.label?.trim() || existing?.label || curatedLabels.get(address) || null,
+          });
+          addressById.set(row.id, address);
         }
       } catch (err) {
         console.warn("[getLeaderboardFn] failed to load tracked_wallets:", err);
       }
     }
 
-    const uniqueWallets = Array.from(walletMap.values());
-    if (uniqueWallets.length === 0) {
-      return {
-        ok: true,
-        entries: [],
-        userTrackedCount,
-        isPro,
-        canViewTop10: isPro,
-        canViewTop50: isPro || userTrackedCount >= 3,
-        totalTrackedWallets: 0,
-        period: "7d",
-      };
-    }
-
-    // 3. Fetch 7-day activity rows
+    // 3. Fetch 7-day rows using the indexed wallet_id column
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
-    const addresses = uniqueWallets.map((w) => w.address);
+    const walletIds = Array.from(walletByAddress.values()).map((w) => w.id);
 
     const activityByAddress = new Map<string, any[]>();
-    if (db) {
-      try {
-        const { data: activities } = await db
-          .from("wallet_activity")
-          .select("id, address, signature, slot, block_time, status, fee_lamports, classification, token_deltas, created_at")
-          .in("address", addresses)
-          .gte("block_time", sevenDaysAgo)
-          .order("block_time", { ascending: false })
-          .limit(1000);
+    let degraded = false;
+    let activityRowsScanned = 0;
 
-        if (activities) {
-          for (const act of activities) {
-            if (!act.address) continue;
-            const list = activityByAddress.get(act.address) ?? [];
-            list.push(act);
-            activityByAddress.set(act.address, list);
-          }
+    if (db && walletIds.length > 0) {
+      try {
+        const { value: activities, timedOut } = await withDeadline(
+          db
+            .from("wallet_activity")
+            .select(
+              "wallet_id, address, signature, block_time, status, classification, token_deltas",
+            )
+            .in("wallet_id", walletIds)
+            .gte("block_time", sevenDaysAgo)
+            .order("block_time", { ascending: false })
+            .limit(MAX_ACTIVITY_ROWS),
+          ACTIVITY_SCAN_DEADLINE_MS,
+        );
+
+        degraded = timedOut;
+
+        for (const act of (activities as Array<{
+          wallet_id: string | null;
+          address: string | null;
+          signature: string | null;
+          block_time: string | null;
+          status: string | null;
+          classification: string | null;
+          token_deltas: unknown;
+        }> | null) ?? []) {
+          const address =
+            act.address?.trim() ||
+            (act.wallet_id ? addressById.get(act.wallet_id) : undefined) ||
+            "";
+          if (!address) continue;
+          activityRowsScanned += 1;
+          const list = activityByAddress.get(address) ?? [];
+          list.push(act);
+          activityByAddress.set(address, list);
         }
       } catch (err) {
         console.warn("[getLeaderboardFn] failed to load activities:", err);
+        degraded = true;
       }
     }
 
-    // 4. Compute metrics for each wallet
-    const metricsList = uniqueWallets.map((w) => {
-      const rows = activityByAddress.get(w.address) ?? [];
-      const metrics = calculateWallet7DayMetrics(rows, w.address, w.label);
-      return {
-        ...metrics,
-        isUserTracked: userTrackedAddresses.has(w.address),
-      };
-    });
+    // 4. Compute metrics only for wallets that actually traded in the window
+    const metricsList = Array.from(walletByAddress.values())
+      .map((wallet) => {
+        const rows = activityByAddress.get(wallet.address) ?? [];
+        const metrics = calculateWallet7DayMetrics(rows, wallet.address, wallet.label);
+        return {
+          ...metrics,
+          isUserTracked: userTrackedAddresses.has(wallet.address),
+        };
+      })
+      .filter((m) => m.activityCount > 0 || m.totalTrades > 0);
 
     // 5. Apply filters
     let filtered = metricsList;
@@ -187,7 +251,10 @@ export const getLeaderboardFn = createServerFn({ method: "POST" })
       isPro,
       canViewTop10: isPro,
       canViewTop50: isPro || userTrackedCount >= 3,
-      totalTrackedWallets: uniqueWallets.length,
+      totalTrackedWallets: walletByAddress.size,
       period: "7d",
+      degraded,
+      generatedAt,
+      activityRowsScanned,
     };
   });
