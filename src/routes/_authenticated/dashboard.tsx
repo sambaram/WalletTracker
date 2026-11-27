@@ -250,7 +250,9 @@ function Dashboard() {
       }
     },
     enabled: Boolean(user?.id),
-    staleTime: 30_000,
+    staleTime: 5_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) => (query.state.data?.isLinked ? 60_000 : 5_000),
     retry: false,
   });
 

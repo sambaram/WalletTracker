@@ -191,8 +191,8 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
 
     const text = typeof u.message.text === "string" ? u.message.text.trim() : "";
     if (chatId && text) {
-      // Check for /link <wallet_address>
-      const linkMatch = /^\/link(?:@\w+)?(?:\s+([1-9A-HJ-NP-Za-km-z]{32,44}))\s*$/.exec(text);
+      // Check for /link <wallet_address> or /start <wallet_address>
+      const linkMatch = /^\/(?:start|link)(?:@\w+)?(?:\s+([1-9A-HJ-NP-Za-km-z]{32,44}))\s*$/.exec(text);
       if (linkMatch && linkMatch[1]) {
         return {
           kind: "direct_link",

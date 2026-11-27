@@ -276,6 +276,9 @@ export async function handleTelegramWebhookRequest(
           }
         }
 
+        // Delete any existing link for this chatId to prevent unique constraint conflict on chat_id
+        await supabaseAdmin.from("telegram_links").delete().eq("chat_id", parsed.chatId);
+
         await supabaseAdmin.from("telegram_links").upsert(
           {
             user_id: userId,
@@ -528,10 +531,15 @@ export async function handleTelegramWebhookRequest(
         const errorText =
           result.code === "chat_already_claimed"
             ? "⚠️ This Telegram account is already linked to another CADELYT account. Disconnect it from your old account first."
-            : "⚠️ This connection link has expired or was already used. Open Settings at https://cadelyt.com/dashboard to generate a fresh link.";
-        await sendTelegramMessage(errorText, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch).catch(
-          () => {},
-        );
+            : [
+                "⚠️ This connection link has expired or was already used.",
+                "",
+                "👉 <b>Quick Link:</b> Send <code>/link &lt;your_wallet_address&gt;</code> in this chat to activate alerts immediately.",
+                "Or click <b>Connect Telegram</b> at https://cadelyt.com/dashboard",
+              ].join("\n");
+        await sendTelegramMessage(errorText, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch, {
+          parse_mode: "HTML",
+        }).catch(() => {});
       }
     }
 

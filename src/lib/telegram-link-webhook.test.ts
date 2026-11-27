@@ -159,6 +159,37 @@ describe("parseTelegramActionUpdate", () => {
     });
   });
 
+  it("parses direct wallet link from /start <wallet_address> or /link <wallet_address>", () => {
+    const wallet = "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw";
+    const startRes = parseTelegramActionUpdate({
+      update_id: 105,
+      message: {
+        text: `/start ${wallet}`,
+        chat: { id: 778899, type: "private" },
+        from: { id: 778899, is_bot: false },
+      },
+    });
+    expect(startRes).toEqual({
+      kind: "direct_link",
+      chatId: "778899",
+      walletAddress: wallet,
+    });
+
+    const linkRes = parseTelegramActionUpdate({
+      update_id: 106,
+      message: {
+        text: `/link ${wallet}`,
+        chat: { id: 778899, type: "private" },
+        from: { id: 778899, is_bot: false },
+      },
+    });
+    expect(linkRes).toEqual({
+      kind: "direct_link",
+      chatId: "778899",
+      walletAddress: wallet,
+    });
+  });
+
   it("parses /referral, /help, and /status commands", () => {
     const cmdPayload = {
       update_id: 101,

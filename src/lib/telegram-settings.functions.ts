@@ -500,7 +500,11 @@ export const generateTelegramLinkToken = createServerFn({ method: "POST" })
 
     const botUsername =
       process.env["TELEGRAM_BOT_USERNAME"]?.trim() || DEFAULT_TELEGRAM_BOT_USERNAME;
-    const linkUrl = `https://t.me/${botUsername}?start=${tokenToReturn}`;
+    const rawWalletAddr =
+      (context as any).walletAddress || (context.claims as any)?.user_metadata?.wallet_address;
+    const walletAddr = typeof rawWalletAddr === "string" ? rawWalletAddr.trim() : null;
+    const linkParam = walletAddr && walletAddr.length >= 32 ? walletAddr : tokenToReturn;
+    const linkUrl = `https://t.me/${botUsername}?start=${linkParam}`;
 
     return {
       ok: true as const,

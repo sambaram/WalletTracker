@@ -131,6 +131,8 @@ export function DashboardSettingsView({
     queryKey: ["telegram-link-status", userId],
     queryFn: async () => getStatus(),
     enabled: Boolean(userId),
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) => (query.state.data?.isLinked ? 60_000 : 5_000),
     retry: false,
   });
 
