@@ -29,6 +29,7 @@ import {
   type TrackingNoiseLevel,
 } from "./scam-detector";
 import { executeLoadTelegramAlertPreferences } from "./telegram-settings.functions";
+import { readDailyCreditBudget } from "./rpc-economy";
 
 /**
  * Target scheduling cadence for the wallet sync run, in minutes.
@@ -486,6 +487,48 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
 
   const cronDb = createCronWorkerDb(supabaseAdmin);
 
+  // -------------------------------------------------------------------------
+  // RPC CREDIT TREASURY (optional, opt-in via RPC_DAILY_CREDIT_BUDGET)
+  // -------------------------------------------------------------------------
+  // Fail-open: if the ledger is unavailable (migration 0021 not applied yet),
+  // monitoring proceeds. Refusing to monitor because accounting is missing
+  // would trade a visible cost for an invisible product outage.
+  const dailyBudget = readDailyCreditBudget();
+  if (dailyBudget > 0) {
+    const { readTodayRpcSpend } = await import("./rpc-economy-ledger.server");
+    // The generated Supabase client narrows `.rpc` to the known function-name
+    // union; the ledger client is the intentionally loose structural view.
+    const spentToday = await readTodayRpcSpend({
+      client: supabaseAdmin as unknown as import("./rpc-economy-ledger.server").LedgerClient,
+    });
+    if (typeof spentToday === "number" && spentToday >= dailyBudget) {
+      console.warn(
+        `[cron-sync] RPC daily credit budget exhausted (${spentToday}/${dailyBudget}); run skipped`,
+      );
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: "Daily RPC credit budget exhausted. Monitoring resumes at the next UTC day.",
+          code: "rpc_budget_exhausted",
+          spent_credits: spentToday,
+          budget_credits: dailyBudget,
+          timestamp: new Date().toISOString(),
+        }),
+        {
+          status: 429,
+          headers: { "content-type": "application/json; charset=utf-8" },
+        },
+      );
+    }
+  }
+
+  // Observation Mesh: shared, service-role-only chain facts. Absent migration
+  // 0021 degrades to empty lookup / no-op publish, never a sync failure.
+  const { createObservationMeshServices } = await import("./observation-mesh.server");
+  const observationMesh = createObservationMeshServices({
+    client: supabaseAdmin as never,
+  });
+
   // 5. Initialize outbox database provider
   const { createSupabaseOutboxDb } = await import("./telegram-outbox.server");
   const baseOutboxDb = createSupabaseOutboxDb(supabaseAdmin);
@@ -576,6 +619,10 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
       {
         cronDb,
         isLeaseStale: activeLease.isLeaseStale,
+        observationServices: {
+          findObservations: observationMesh.findObservations,
+          recordObservations: observationMesh.recordObservations,
+        },
         outboxServices: {
           db: outboxDb,
         },
@@ -584,7 +631,7 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
 
     const durationMs = Date.now() - startTime;
     console.info(
-      `[cron-sync] Scheduled run completed in ${durationMs}ms: attempted=${summary.walletsAttempted}, succeeded=${summary.walletsSucceeded}, failed=${summary.walletsFailed}, curated=${summary.curatedWalletsSucceeded}/${summary.curatedWalletsAttempted}, inserted=${summary.totalInserted}, duplicates=${summary.totalDuplicates}, alertsEnqueued=${summary.alertsEnqueued}, alertsSent=${summary.alertsSent}`,
+      `[cron-sync] Scheduled run completed in ${durationMs}ms: attempted=${summary.walletsAttempted}, succeeded=${summary.walletsSucceeded}, failed=${summary.walletsFailed}, curated=${summary.curatedWalletsSucceeded}/${summary.curatedWalletsAttempted}, inserted=${summary.totalInserted}, duplicates=${summary.totalDuplicates}, reused=${summary.totalReused}, deferred=${summary.walletsDeferred}, scheduling=${summary.schedulingEnabled}, alertsEnqueued=${summary.alertsEnqueued}, alertsSent=${summary.alertsSent}`,
     );
     const noiseFiltered = outboxDb.getNoiseStats();
     if (noiseFiltered.suppressed > 0) {
@@ -657,6 +704,16 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
       },
     );
   } finally {
+    // Durable savings accounting: always flush, including on a failed run,
+    // because credits are spent on failed runs too. The flusher never throws.
+    try {
+      const { flushRpcEconomyLedger } = await import("./rpc-economy-ledger.server");
+      await flushRpcEconomyLedger({
+        client: supabaseAdmin as unknown as import("./rpc-economy-ledger.server").LedgerClient,
+      });
+    } catch {
+      // Accounting is best effort and must never mask the run outcome.
+    }
     await activeLease.release();
   }
 }

@@ -23,6 +23,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { ACTIVITY_TABLE } from "./activity.functions";
 import { normalizeActivity } from "./solana-activity";
+import { observationFromNormalized } from "./observation-facts";
+import { createObservationMeshServices } from "./observation-mesh.server";
 import { shortAddress } from "./solana";
 import type { RawTransaction, SignatureInfo } from "./solana-rpc.server";
 import { createSupabaseOutboxDb, readBotTokenFromEnv } from "./telegram-outbox.server";
@@ -51,10 +53,7 @@ export const TRUSTED_DEX_PROGRAM_IDS: Readonly<Record<string, string>> = {
 };
 
 type StreamAccountKey =
-  | string
-  | { pubkey?: string | null; signer?: boolean | undefined }
-  | null
-  | undefined;
+  string | { pubkey?: string | null; signer?: boolean | undefined } | null | undefined;
 
 type StreamTokenBalance = {
   accountIndex?: number;
@@ -87,17 +86,19 @@ export type StreamRawTx = RawTransaction & {
       instructions?: StreamInstructionLike[];
     };
   };
-  meta?: (RawTransaction["meta"] & {
-    loadedAddresses?: {
-      writable?: string[];
-      readonly?: string[];
-    };
-    preTokenBalances?: StreamTokenBalance[] | null;
-    postTokenBalances?: StreamTokenBalance[] | null;
-    innerInstructions?: Array<{
-      instructions?: StreamInstructionLike[];
-    }> | null;
-  }) | null;
+  meta?:
+    | (RawTransaction["meta"] & {
+        loadedAddresses?: {
+          writable?: string[];
+          readonly?: string[];
+        };
+        preTokenBalances?: StreamTokenBalance[] | null;
+        postTokenBalances?: StreamTokenBalance[] | null;
+        innerInstructions?: Array<{
+          instructions?: StreamInstructionLike[];
+        }> | null;
+      })
+    | null;
 };
 
 export type SwapSide = "BUY" | "SELL";
@@ -655,13 +656,27 @@ export class PureSwapDebouncer {
 
 const defaultSwapDebouncer = new PureSwapDebouncer(SWAP_DEBOUNCE_MS);
 
+/**
+ * Observation Mesh publisher for Streams-first activity.
+ *
+ * A swap delivered by QuickNode Streams has already been paid for; publishing
+ * its normalized fact means every later watcher of the same address can be
+ * served without an RPC `getTransaction`. The publisher never throws: a missing
+ * migration degrades to a no-op and must not affect alert delivery.
+ */
+const observationMesh = createObservationMeshServices({
+  client: supabaseAdmin as never,
+});
+
 function escapeTelegramHtml(raw: string): string {
   return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 export function formatPureSwapTelegramAlert(grouped: GroupedSwapAlert): string {
   const isBuy = grouped.side === "BUY";
-  const badge = isBuy ? `🟢 <b>BUY SWAP · ${grouped.dexName}</b>` : `🔴 <b>SELL SWAP · ${grouped.dexName}</b>`;
+  const badge = isBuy
+    ? `🟢 <b>BUY SWAP · ${grouped.dexName}</b>`
+    : `🔴 <b>SELL SWAP · ${grouped.dexName}</b>`;
   const cleanLabel = grouped.walletLabel?.trim();
   const walletTitle = cleanLabel
     ? `${escapeTelegramHtml(cleanLabel)} (<code>${shortAddress(grouped.walletAddress, 4)}</code>)`
@@ -754,12 +769,11 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
   });
 
   const message = formatPureSwapTelegramAlert(grouped);
-  await sendTelegramMessage(
-    message,
-    { botToken, chatId, timeoutMs: 8000 },
-    fetch,
-    { parse_mode: "HTML", disable_web_page_preview: true, reply_markup: replyMarkup },
-  );
+  await sendTelegramMessage(message, { botToken, chatId, timeoutMs: 8000 }, fetch, {
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
+    reply_markup: replyMarkup,
+  });
 }
 
 export async function handleQuickNodeStreamRequest(
@@ -907,7 +921,10 @@ export async function handleQuickNodeStreamRequest(
           try {
             const { data: insertedRows } = await supabaseAdmin
               .from(ACTIVITY_TABLE)
-              .upsert(rowToInsert as never, { onConflict: "wallet_id,signature", ignoreDuplicates: true })
+              .upsert(rowToInsert as never, {
+                onConflict: "wallet_id,signature",
+                ignoreDuplicates: true,
+              })
               .select("id");
             if (insertedRows && insertedRows.length > 0) {
               totalInserted++;
@@ -915,6 +932,14 @@ export async function handleQuickNodeStreamRequest(
           } catch {
             // Keep dispatching even if local DB activity write was already cached
           }
+
+          // Publish the same normalized fact to the shared Observation Mesh.
+          // Best effort: a missing migration is a no-op and never blocks alerts.
+          await observationMesh
+            .recordObservations([
+              observationFromNormalized(wallet.address, "quicknode-stream", normalized),
+            ])
+            .catch(() => undefined);
         }
 
         debouncedCount++;
@@ -922,7 +947,11 @@ export async function handleQuickNodeStreamRequest(
         // On serverless (Vercel) without execution context, dispatch immediately and await
         // so the serverless function does not freeze before Telegram receives the message.
         if (ctx?.waitUntil) {
-          const flushPromise = defaultSwapDebouncer.enqueue(wallet, swap, dispatchGroupedSwapToTelegram);
+          const flushPromise = defaultSwapDebouncer.enqueue(
+            wallet,
+            swap,
+            dispatchGroupedSwapToTelegram,
+          );
           ctx.waitUntil(flushPromise);
         } else {
           try {

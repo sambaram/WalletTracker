@@ -63,14 +63,23 @@ export default {
         return await handleRpcHealthRequest(request);
       }
 
+      if (url.pathname === "/api/rpc-economy") {
+        const { handleRpcEconomyRequest } = await import("./lib/rpc-economy-endpoint.server");
+        return await handleRpcEconomyRequest(request);
+      }
+
       if (url.pathname === "/api/live-activity") {
-        const { handleLiveActivityStreamRequest } = await import("./lib/live-activity-stream.server");
+        const { handleLiveActivityStreamRequest } =
+          await import("./lib/live-activity-stream.server");
         return await handleLiveActivityStreamRequest(request);
       }
 
       if (url.pathname === "/api/webhooks/quicknode-stream") {
         const { handleQuickNodeStreamRequest } = await import("./lib/quicknode-stream.server");
-        return await handleQuickNodeStreamRequest(request, ctx as { waitUntil?: (p: Promise<unknown>) => void });
+        return await handleQuickNodeStreamRequest(
+          request,
+          ctx as { waitUntil?: (p: Promise<unknown>) => void },
+        );
       }
 
       const handler = await getServerEntry();

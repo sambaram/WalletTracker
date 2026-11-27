@@ -12,6 +12,7 @@
  */
 
 import { z } from "zod";
+import { recordRpcCall, recordRpcCreditsSaved } from "./rpc-economy";
 
 /** Hard ceiling so a bad response can never balloon memory. */
 const MAX_SIGNATURES_PER_PAGE = 1000;
@@ -70,7 +71,8 @@ export function readRpcConfig(
   env: Record<string, string | undefined> = process.env,
   options?: boolean | RpcConfigOptions,
 ): RpcConfig | null {
-  const isPro = typeof options === "boolean" ? options : Boolean(options?.isPro || options?.tier === "pro");
+  const isPro =
+    typeof options === "boolean" ? options : Boolean(options?.isPro || options?.tier === "pro");
   const tier: RpcTier = isPro ? "pro" : "free";
 
   let raw: string | undefined;
@@ -121,7 +123,8 @@ export function readRpcWssConfig(
   env: Record<string, string | undefined> = process.env,
   options?: boolean | RpcConfigOptions,
 ): { url: string; host: string; tier: RpcTier; isDedicated: boolean } | null {
-  const isPro = typeof options === "boolean" ? options : Boolean(options?.isPro || options?.tier === "pro");
+  const isPro =
+    typeof options === "boolean" ? options : Boolean(options?.isPro || options?.tier === "pro");
   const tier: RpcTier = isPro ? "pro" : "free";
 
   let raw: string | undefined;
@@ -594,6 +597,12 @@ export async function callRpc(
 ): Promise<unknown> {
   const release = await limiter.acquire(signal);
 
+  // CREDIT ACCOUNTING: record the attempt at the point it is certain to reach
+  // the node. A slot rejected by the semaphore never gets here, so a queue-full
+  // rejection is not billed as spend. Retries are counted individually because
+  // providers bill per attempt.
+  recordRpcCall(method, config.isDedicated ? "dedicated" : "shared");
+
   try {
     rpcMetrics.totalRequests++;
     const controller = new AbortController();
@@ -857,10 +866,12 @@ export async function getSignaturesForAddress(
   if (useCache) {
     const cached = sigCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
+      recordRpcCreditsSaved("getSignaturesForAddress", 1, "cache");
       return cached.value;
     }
     const existing = sigInFlight.get(cacheKey);
     if (existing) {
+      recordRpcCreditsSaved("getSignaturesForAddress", 1, "coalesced");
       return existing;
     }
   }
@@ -875,7 +886,10 @@ export async function getSignaturesForAddress(
 
     const parsed = signaturesResultSchema.safeParse(result);
     if (!parsed.success) {
-      throw new SolanaRpcError("malformed", "getSignaturesForAddress returned an unexpected shape.");
+      throw new SolanaRpcError(
+        "malformed",
+        "getSignaturesForAddress returned an unexpected shape.",
+      );
     }
     if (useCache) {
       setBoundedCache(sigCache, cacheKey, parsed.data, SIG_CACHE_TTL_MS, SIG_CACHE_MAX_ENTRIES);
@@ -912,10 +926,12 @@ export async function getTransaction(
   if (useCache) {
     const cached = txCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
+      recordRpcCreditsSaved("getTransaction", 1, "cache");
       return cached.value;
     }
     const existing = txInFlight.get(cacheKey);
     if (existing) {
+      recordRpcCreditsSaved("getTransaction", 1, "coalesced");
       return existing;
     }
   }

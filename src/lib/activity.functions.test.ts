@@ -25,6 +25,9 @@ import {
   type SyncServices,
 } from "./activity.functions";
 import { SolanaRpcError } from "./solana-rpc.server";
+import { observationFromNormalized, type ObservationFact } from "./observation-facts";
+import { resetRpcEconomy } from "./rpc-economy";
+import type { ActivityIntelligence, NormalizedActivity } from "./solana-activity";
 
 /**
  * Unit tests for the manual wallet-sync checkpoint contract.
@@ -1330,8 +1333,18 @@ describe("runSync - bounded backfill safety", () => {
     const { client, calls } = makeClient({ wallet: { checkpoint_signature: "sig-old" } });
     const services = makeServices({
       getSignaturesForAddress: vi.fn(async () => [
-        { signature: "sig-spam-2", slot: 102, blockTime: 1_700_000_002, err: { InstructionError: [0, "Custom"] } },
-        { signature: "sig-spam-1", slot: 101, blockTime: 1_700_000_001, err: { InstructionError: [0, "Custom"] } },
+        {
+          signature: "sig-spam-2",
+          slot: 102,
+          blockTime: 1_700_000_002,
+          err: { InstructionError: [0, "Custom"] },
+        },
+        {
+          signature: "sig-spam-1",
+          slot: 101,
+          blockTime: 1_700_000_001,
+          err: { InstructionError: [0, "Custom"] },
+        },
         { signature: "sig-old", slot: 100, blockTime: 1_700_000_000, err: null },
       ]),
     });
@@ -1349,5 +1362,150 @@ describe("runSync - bounded backfill safety", () => {
       checkpoint_signature: "sig-spam-1",
       sync_status: "ok",
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Observation Mesh: shared facts replace redundant RPC detail fetches
+// ---------------------------------------------------------------------------
+
+const reusedIntelligence: ActivityIntelligence = {
+  is_signer: true,
+  is_fee_payer: true,
+  is_writable: true,
+  has_sol_balance_change: false,
+  has_token_balance_change: true,
+  wallet_fee_lamports: 5000,
+  transaction_fee_lamports: 5000,
+  involvement: "SIGNER_FEE_PAYER",
+  token_metadata_status: "complete",
+  wallet: {
+    is_signer: true,
+    is_fee_payer: true,
+    is_writable: true,
+    has_sol_balance_change: false,
+    has_token_balance_change: true,
+    wallet_fee_lamports: 5000,
+    transaction_fee_lamports: 5000,
+    involvement: "SIGNER_FEE_PAYER",
+  },
+  mev_tip: null,
+  failure: null,
+};
+
+function reusedFact(
+  signature: string,
+  involvement: ActivityIntelligence["involvement"] = "SIGNER_FEE_PAYER",
+) {
+  const activity: NormalizedActivity = {
+    signature,
+    slot: 500,
+    block_time: "2026-11-27T00:00:00.000Z",
+    status: "success",
+    fee_lamports: 5000,
+    classification: "swap",
+    token_deltas: [{ mint: "Mint111", amountDelta: "1000", decimals: 6, uiAmountDelta: 0.001 }],
+    token_metadata_status: "complete",
+    intelligence: { ...reusedIntelligence, involvement },
+  };
+  return observationFromNormalized(ADDRESS, "rpc.invalid", activity);
+}
+
+describe("runSync - Observation Mesh reuse", () => {
+  beforeEach(() => resetRpcEconomy());
+
+  it("skips getTransaction for a shared fact and still inserts + advances the checkpoint", async () => {
+    const { client, calls } = makeClient({ wallet: { checkpoint_signature: null } });
+    const services = makeServices({
+      getSignaturesForAddress: vi.fn(async () => page(["sig-new", "sig-reused"])),
+      findObservations: vi.fn(async () => new Map([["sig-reused", reusedFact("sig-reused")]])),
+      recordObservations: vi.fn(async () => {}),
+    });
+
+    const res = await run(client, services);
+
+    // Exactly one detail fetch: the unshared signature. The reused signature is
+    // answered by the mesh and never reaches the node.
+    expect(services.getTransaction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(services.getTransaction).mock.calls[0]?.[1]).toBe("sig-new");
+    expect(res).toMatchObject({
+      ok: true,
+      inserted: 2,
+      reused: 1,
+      partial: false,
+      checkpoint_saved: true,
+    });
+    expect(firstUpdate(calls).patch).toMatchObject({ checkpoint_signature: "sig-reused" });
+  });
+
+  it("publishes every normalized row for future tenants", async () => {
+    const { client } = makeClient({ wallet: { checkpoint_signature: null } });
+    const recordObservations = vi.fn(async (_facts: readonly ObservationFact[]) => {});
+    const services = makeServices({
+      getSignaturesForAddress: vi.fn(async () => page(["sig-new", "sig-reused"])),
+      findObservations: vi.fn(async () => new Map([["sig-reused", reusedFact("sig-reused")]])),
+      recordObservations,
+    });
+
+    await run(client, services);
+
+    expect(recordObservations).toHaveBeenCalledTimes(1);
+    const published = recordObservations.mock.calls[0]?.[0] ?? [];
+    expect(published.map((fact) => fact.signature)).toEqual(["sig-new", "sig-reused"]);
+    expect(published.every((fact) => fact.address === ADDRESS)).toBe(true);
+  });
+
+  it("falls back to the RPC path when the mesh lookup fails", async () => {
+    const { client } = makeClient({ wallet: { checkpoint_signature: null } });
+    const services = makeServices({
+      getSignaturesForAddress: vi.fn(async () => page(["sig-a", "sig-b"])),
+      findObservations: vi.fn(async () => {
+        throw new Error("mesh unavailable");
+      }),
+      recordObservations: vi.fn(async () => {}),
+    });
+
+    const res = await run(client, services);
+
+    expect(services.getTransaction).toHaveBeenCalledTimes(2);
+    expect(res).toMatchObject({ ok: true, reused: 0 });
+  });
+
+  it("never reuses observed-only dust from the mesh", async () => {
+    const { client } = makeClient({ wallet: { checkpoint_signature: null } });
+    const services = makeServices({
+      getSignaturesForAddress: vi.fn(async () => page(["sig-observed"])),
+      findObservations: vi.fn(
+        async () => new Map([["sig-observed", reusedFact("sig-observed", "OBSERVED_ONLY")]]),
+      ),
+      recordObservations: vi.fn(async () => {}),
+    });
+
+    const res = await run(client, services);
+
+    expect(services.getTransaction).toHaveBeenCalledTimes(1);
+    expect(res).toMatchObject({ ok: true, reused: 0 });
+  });
+
+  it("stops detail fetching and preserves the checkpoint when the per-run budget is exhausted", async () => {
+    const original = process.env["RPC_RUN_CREDIT_BUDGET"];
+    process.env["RPC_RUN_CREDIT_BUDGET"] = "1";
+    try {
+      const { client, calls } = makeClient({ wallet: { checkpoint_signature: "sig-old" } });
+      const services = makeServices({
+        getSignaturesForAddress: vi.fn(async () => page(["sig-a", "sig-b"])),
+      });
+
+      const res = await run(client, services);
+
+      // Only the first detail fetch fits in the budget of one credit.
+      expect(services.getTransaction).toHaveBeenCalledTimes(1);
+      expect(res).toMatchObject({ ok: true, partial: true });
+      // The checkpoint must not move over an unprocessed signature.
+      expect(firstUpdate(calls).patch).not.toHaveProperty("checkpoint_signature");
+    } finally {
+      if (original === undefined) delete process.env["RPC_RUN_CREDIT_BUDGET"];
+      else process.env["RPC_RUN_CREDIT_BUDGET"] = original;
+    }
   });
 });

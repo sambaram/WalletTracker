@@ -24,6 +24,14 @@ import {
   type WalletInvolvementType,
 } from "./solana-activity";
 import { nextCheckpoint, sliceNewSignatures } from "./solana-checkpoint";
+import { CreditBudget, readRunCreditBudget, recordObservationReuse } from "./rpc-economy";
+import {
+  isShareableActivity,
+  normalizedFromObservation,
+  observationFromNormalized,
+  type ObservationLookup,
+  type ObservationRecorder,
+} from "./observation-facts";
 import { readTelegramConfig, sendTelegramMessage } from "./telegram.server";
 import { formatTelegramAlert, deriveAlertTokenContext } from "./telegram-alert";
 import { isValidSolanaAddress } from "./solana";
@@ -71,6 +79,12 @@ export type SyncResult =
       duplicates: number;
       /** Signatures we could not load details for (pruned/unavailable). */
       unavailable: number;
+      /**
+       * Detail fetches served from the shared Observation Mesh instead of the
+       * RPC. These are transactions another tenant already paid a credit for;
+       * the fact is tenant-neutral and reproduced losslessly.
+       */
+      reused?: number;
       /** True when some transactions could not be fully resolved. */
       partial: boolean;
       /**
@@ -278,15 +292,46 @@ export type SyncServices = {
   sendTelegramMessage?: typeof sendTelegramMessage;
   processOutboxAlerts?: typeof import("./telegram-outbox.server").processOutboxAlerts;
   outboxDb?: import("./telegram-outbox.server").TelegramOutboxDb;
+  /**
+   * Shared Observation Mesh lookup: returns facts another tenant already paid
+   * the RPC for, keyed by signature. Optional so pure tests and deployments
+   * without the mesh keep the exact previous behaviour.
+   */
+  findObservations?: ObservationLookup;
+  /** Publishes newly normalized facts to the shared mesh. */
+  recordObservations?: ObservationRecorder;
 };
 
-const DEFAULT_SYNC_SERVICES: SyncServices = {
+export const DEFAULT_SYNC_SERVICES: SyncServices = {
   readRpcConfig,
   getSignaturesForAddress,
   getTransaction,
   readTelegramConfig,
   sendTelegramMessage,
 };
+
+/**
+ * Lazily builds the Observation Mesh service hooks for a production sync.
+ *
+ * Kept as a dynamic import so:
+ *   1. the client bundle never pulls `*.server.ts`, and
+ *   2. a deployment where Supabase is unconfigured still runs the exact RPC
+ *      path (the mesh degrades to empty lookup / no-op publish).
+ */
+async function loadObservationSyncServices(): Promise<
+  Pick<SyncServices, "findObservations" | "recordObservations">
+> {
+  try {
+    const { createObservationMeshServices } = await import("./observation-mesh.server");
+    const mesh = createObservationMeshServices();
+    return {
+      findObservations: mesh.findObservations,
+      recordObservations: mesh.recordObservations,
+    };
+  } catch {
+    return {};
+  }
+}
 
 export type SyncParams = {
   /** Wallet id or address from the (schema-validated) request. Never an owner id. */
@@ -382,7 +427,12 @@ export async function runSync(
         wallet = upserted;
         walletError = null;
       } else if (upsertErr) {
-        console.error("syncWalletActivity:autoUpsert", upsertErr.code, upsertErr.message, upsertErr.details);
+        console.error(
+          "syncWalletActivity:autoUpsert",
+          upsertErr.code,
+          upsertErr.message,
+          upsertErr.details,
+        );
       }
     } catch (err: any) {
       console.error("syncWalletActivity:autoUpsert:exception", err?.message || String(err));
@@ -513,6 +563,39 @@ export async function runSync(
     }
   }
 
+  // -------------------------------------------------------------------------
+  // OBSERVATION MESH: reuse facts another tenant already paid the RPC for.
+  // -------------------------------------------------------------------------
+  // A normalized activity row is a fact about a public chain, not about this
+  // user. If any tenant (or another serverless instance) already observed this
+  // exact (address, signature), fetching the transaction again is pure waste.
+  // Facts live in a service-role-only table, so a tenant cannot poison them
+  // through their own `wallet_activity` insert rights.
+  //
+  // The lookup is optional: when absent, or when migration 0021 has not been
+  // applied, every signature follows the original RPC path unchanged.
+  const reusedBySignature = new Map<string, NormalizedActivity>();
+  if (services.findObservations && uniquePending.length > 0) {
+    try {
+      const facts = await services.findObservations(
+        wallet.address,
+        uniquePending.map((info) => info.signature),
+      );
+      for (const [signature, fact] of facts) {
+        const reusedRow = normalizedFromObservation(fact);
+        if (reusedRow && isShareableActivity(reusedRow)) {
+          reusedBySignature.set(signature, reusedRow);
+        }
+      }
+    } catch (error) {
+      // Mesh failure must never fail a sync: the RPC path below is the fallback.
+      console.error(
+        "syncWalletActivity:observations",
+        error instanceof Error ? error.message : "lookup failed",
+      );
+    }
+  }
+
   // Fetch transaction details with bounded concurrency (5 parallel requests)
   // Bounded pool prevents overloading RPC, eliminates serverless timeout, and halts cleanly on rate limit.
   const defaultConcurrency =
@@ -522,17 +605,27 @@ export async function runSync(
       ? 1
       : 5;
   const CONCURRENCY = Math.max(1, Math.min(5, params.concurrency ?? defaultConcurrency));
+  // OPTIONAL PER-RUN TREASURY: `RPC_RUN_CREDIT_BUDGET=0` (default) disables it.
+  // A budget exhaustion is treated exactly like a rate-limit stop: detail
+  // fetching halts and the checkpoint must not advance over unprocessed work.
+  const runBudget = new CreditBudget({
+    credits: readRunCreditBudget(),
+    label: "runSync:detail",
+  });
   const normalized: NormalizedActivity[] = [];
   const processedSignatures: Array<{ signature: string }> = [];
   let unavailable = 0;
   let detailFailures = 0;
   let stoppedOnRateLimit = false;
+  let reusedCount = 0;
 
   type TxResult = {
     info: SignatureInfo;
     tx: RawTransaction | null;
     detailFailed: boolean;
     rateLimited: boolean;
+    /** The detail came from the shared Observation Mesh, not the RPC. */
+    reused: boolean;
   };
   const activeConfig = config;
   const txResults: TxResult[] = new Array(uniquePending.length);
@@ -544,12 +637,36 @@ export async function runSync(
       const current = nextIdx++;
       const info = uniquePending[current];
       if (!info) continue;
+      // MESH FIRST: a shared fact answers the question without a getTransaction.
+      if (reusedBySignature.has(info.signature)) {
+        txResults[current] = {
+          info,
+          tx: null,
+          detailFailed: false,
+          rateLimited: false,
+          reused: true,
+        };
+        continue;
+      }
       let tx: RawTransaction | null = null;
       let detailFailed = false;
       let rateLimited = false;
       // Skip expensive getTransaction RPC calls for reverted/failed spam transactions
       // (getSignaturesForAddress already confirmed err !== null).
       if (info.err === null || info.err === undefined) {
+        if (!runBudget.tryConsume("getTransaction")) {
+          // Treasury exhausted: stop detail fetching, keep the checkpoint where
+          // it is, and let the next run resume from the same boundary.
+          stoppedOnRateLimit = true;
+          txResults[current] = {
+            info,
+            tx: null,
+            detailFailed: true,
+            rateLimited: true,
+            reused: false,
+          };
+          continue;
+        }
         try {
           tx = await services.getTransaction(activeConfig, info.signature);
         } catch (error) {
@@ -560,7 +677,7 @@ export async function runSync(
           }
         }
       }
-      txResults[current] = { info, tx, detailFailed, rateLimited };
+      txResults[current] = { info, tx, detailFailed, rateLimited, reused: false };
     }
   }
 
@@ -585,6 +702,20 @@ export async function runSync(
       processedSignatures.push({ signature: res.info.signature });
       continue;
     }
+    if (res.reused) {
+      processedSignatures.push({ signature: res.info.signature });
+      const reusedRow = reusedBySignature.get(res.info.signature);
+      if (reusedRow) {
+        normalized.push(reusedRow);
+        reusedCount += 1;
+      } else {
+        // Defensive: a claimed reuse must still produce a row. Treat a missing
+        // fact as unavailable so the checkpoint cannot advance over a gap.
+        unavailable += 1;
+        detailFailures += 1;
+      }
+      continue;
+    }
     if (res.detailFailed) {
       detailFailures += 1;
       unavailable += 1;
@@ -601,11 +732,36 @@ export async function runSync(
     normalized.push(row);
   }
 
+  // Account for every avoided getTransaction. This is the auditable number the
+  // investor metrics endpoint reports; it only counts calls actually skipped.
+  if (reusedCount > 0) {
+    recordObservationReuse(reusedCount);
+  }
+
+  // Publish newly normalized facts for every future watcher of this address.
+  // Best effort by design: a mesh write failure must never fail a sync whose
+  // activity rows are about to be committed. Facts are only published for rows
+  // that survived the noise filter, so dust is never promoted into the mesh.
+  if (services.recordObservations && normalized.length > 0) {
+    try {
+      await services.recordObservations(
+        normalized.map((row) => observationFromNormalized(wallet.address, config.host, row)),
+      );
+    } catch (error) {
+      console.error(
+        "syncWalletActivity:observationPublish",
+        error instanceof Error ? error.message : "publish failed",
+      );
+    }
+  }
+
   // The checkpoint may only advance over activity that was fully processed.
   // If we stopped early (rate limit) or hit the page ceiling before the stored
   // checkpoint, we must NOT move it, or unprocessed transactions would be
   // skipped forever on the next sync.
-  const checkpointToStore = nextCheckpoint(processedSignatures, { stoppedEarly: stoppedOnRateLimit });
+  const checkpointToStore = nextCheckpoint(processedSignatures, {
+    stoppedEarly: stoppedOnRateLimit,
+  });
   const partial = stoppedOnRateLimit || unavailable > 0 || detailFailures > 0 || backfillIncomplete;
 
   // State this run must persist: always the sync markers, plus the checkpoint
@@ -632,6 +788,7 @@ export async function runSync(
       inserted: 0,
       duplicates: 0,
       unavailable,
+      reused: reusedCount,
       partial,
       backfill_incomplete: backfillIncomplete,
       checkpoint_saved: !saved.error && saved.rows === 1,
@@ -675,7 +832,8 @@ export async function runSync(
     const verifiedOwnerId = ((wallet as any).user_id as string | undefined) || userId;
     if (verifiedOwnerId) {
       try {
-        const { createOwnerScopedSupabaseClient } = await import("@/integrations/supabase/client.server");
+        const { createOwnerScopedSupabaseClient } =
+          await import("@/integrations/supabase/client.server");
         const ownerClient = createOwnerScopedSupabaseClient(verifiedOwnerId);
         if (ownerClient) {
           const retry = await (ownerClient as any)
@@ -784,7 +942,9 @@ export async function runSync(
     // signature, so each alert describes the row its id actually owns.
     const insertedActivityItems = insertedRowList.map((row, idx) => {
       const norm = resolveInsertedNormalized(row, idx);
-      const { tokenMint, tokenAmountUi, swapDirection } = deriveAlertTokenContext(norm?.token_deltas);
+      const { tokenMint, tokenAmountUi, swapDirection } = deriveAlertTokenContext(
+        norm?.token_deltas,
+      );
       return {
         id: row.id,
         wallet_id: wallet.id,
@@ -876,6 +1036,7 @@ export async function runSync(
     inserted,
     duplicates,
     unavailable,
+    reused: reusedCount,
     partial,
     backfill_incomplete: backfillIncomplete,
     checkpoint_saved: checkpointSaved,
@@ -948,14 +1109,30 @@ export const syncWalletActivity = createServerFn({ method: "POST" })
         // fallback
       }
 
-      return runSync({
-        walletId: data.walletId,
-        address: data.address,
-        limit: data.limit,
-        userId: targetUserId,
-        isPro,
-        supabase: db,
-      });
+      const observationServices = await loadObservationSyncServices();
+      const result = await runSync(
+        {
+          walletId: data.walletId,
+          address: data.address,
+          limit: data.limit,
+          userId: targetUserId,
+          isPro,
+          supabase: db,
+        },
+        { ...DEFAULT_SYNC_SERVICES, ...observationServices },
+      );
+
+      // Durable economy accounting is debounced: a user-triggered sync rarely
+      // reaches the batch threshold, but an instance that only ever serves
+      // user traffic must still publish its savings before it is recycled.
+      try {
+        const { maybeFlushRpcEconomyLedger } = await import("./rpc-economy-ledger.server");
+        await maybeFlushRpcEconomyLedger();
+      } catch {
+        // Accounting is best effort and must never change the sync result.
+      }
+
+      return result;
     });
   });
 
@@ -1184,14 +1361,18 @@ export async function executeListWalletActivity(
   if ((!rows || rows.length === 0) && address && isValidSolanaAddress(address)) {
     try {
       const resolvedUserId = callerUserId || formatWalletUuid(address);
+      const observationServices = await loadObservationSyncServices();
       const syncResult = await coalesceWalletSync(`${resolvedUserId}:${walletId}`, () =>
-        runSync({
-          walletId,
-          address,
-          limit,
-          userId: resolvedUserId,
-          supabase: supabase as any,
-        }),
+        runSync(
+          {
+            walletId,
+            address,
+            limit,
+            userId: resolvedUserId,
+            supabase: supabase as any,
+          },
+          { ...DEFAULT_SYNC_SERVICES, ...observationServices },
+        ),
       );
       if (syncResult && syncResult.ok) {
         const res = await supabase
@@ -1301,7 +1482,9 @@ export function isCleanTrackingSignal(row: ActivityRow): boolean {
 }
 
 /** Computes aggregate noise-filtering & AML threat counts for a list of ActivityRows. */
-export function summarizeActivityNoiseAndRisk(rows: readonly ActivityRow[]): ActivityNoiseRiskSummary {
+export function summarizeActivityNoiseAndRisk(
+  rows: readonly ActivityRow[],
+): ActivityNoiseRiskSummary {
   let observedOnlyCount = 0;
   let dustingCount = 0;
   let amlFlaggedCount = 0;

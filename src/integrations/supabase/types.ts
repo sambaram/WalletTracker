@@ -89,9 +89,12 @@ export type Database = {
           checkpoint_signature: string | null;
           created_at: string;
           id: string;
+          idle_streak: number;
           is_paused: boolean;
           label: string | null;
+          last_activity_at: string | null;
           last_synced_at: string | null;
+          next_sync_at: string | null;
           notes: string | null;
           sync_status: string;
           tags: string[];
@@ -104,9 +107,12 @@ export type Database = {
           checkpoint_signature?: string | null;
           created_at?: string;
           id?: string;
+          idle_streak?: number;
           is_paused?: boolean;
           label?: string | null;
+          last_activity_at?: string | null;
           last_synced_at?: string | null;
+          next_sync_at?: string | null;
           notes?: string | null;
           sync_status?: string;
           tags?: string[];
@@ -119,9 +125,12 @@ export type Database = {
           checkpoint_signature?: string | null;
           created_at?: string;
           id?: string;
+          idle_streak?: number;
           is_paused?: boolean;
           label?: string | null;
+          last_activity_at?: string | null;
           last_synced_at?: string | null;
+          next_sync_at?: string | null;
           notes?: string | null;
           sync_status?: string;
           tags?: string[];
@@ -430,12 +439,85 @@ export type Database = {
           },
         ];
       };
+      chain_observations: {
+        Row: {
+          address: string;
+          block_time: string | null;
+          classification: string;
+          fee_lamports: number | null;
+          observed_at: string;
+          payload: Json;
+          signature: string;
+          slot: number | null;
+          source_host: string | null;
+          status: string;
+        };
+        Insert: {
+          address: string;
+          block_time?: string | null;
+          classification?: string;
+          fee_lamports?: number | null;
+          observed_at?: string;
+          payload?: Json;
+          signature: string;
+          slot?: number | null;
+          source_host?: string | null;
+          status?: string;
+        };
+        Update: {
+          address?: string;
+          block_time?: string | null;
+          classification?: string;
+          fee_lamports?: number | null;
+          observed_at?: string;
+          payload?: Json;
+          signature?: string;
+          slot?: number | null;
+          source_host?: string | null;
+          status?: string;
+        };
+        Relationships: [];
+      };
+      rpc_economy_ledger: {
+        Row: {
+          credits: number;
+          day: string;
+          events: number;
+          kind: string;
+          method: string;
+          provider: string;
+          updated_at: string;
+        };
+        Insert: {
+          credits?: number;
+          day: string;
+          events?: number;
+          kind: string;
+          method?: string;
+          provider?: string;
+          updated_at?: string;
+        };
+        Update: {
+          credits?: number;
+          day?: string;
+          events?: number;
+          kind?: string;
+          method?: string;
+          provider?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
     };
     Functions: {
       user_wallet_limit: { Args: { _user: string }; Returns: number };
+      rpc_economy_record_batch: {
+        Args: { p_entries: Json };
+        Returns: undefined;
+      };
       ensure_curated_tracked_wallets: {
         Args: Record<PropertyKey, never>;
         Returns: number;
