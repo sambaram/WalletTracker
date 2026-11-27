@@ -313,7 +313,7 @@ describe("sendTelegramMessage", () => {
 
     const markup = {
       inline_keyboard: [
-        [{ text: "Inspect Forensics", url: "https://cadelyt.com/wallet-intelligence" }],
+        [{ text: "Solscan Tx", url: "https://solscan.io/tx/fake" }],
       ],
     };
 

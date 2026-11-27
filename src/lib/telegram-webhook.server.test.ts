@@ -32,7 +32,8 @@ describe("Telegram Webhook Route Handler", () => {
     expect(help).toContain("CADELYT Wallet Intelligence &amp; Security");
     expect(help).toContain("/status");
     expect(help).toContain("/link");
-    expect(help).toContain("Inspect Forensics");
+    expect(help).toContain("Solscan Tx");
+    expect(help).not.toContain("Inspect Forensics");
     expect(help).not.toMatch(/snip|swap|jup\.ag|1-click execution/i);
 
     const linked = formatTelegramStatusMessage({ linked: true });

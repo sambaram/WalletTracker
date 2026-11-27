@@ -95,7 +95,7 @@ const pillars = [
     step: "PHASE IV",
     subtitle: "DISPATCH",
     title: "Sub-340ms Telegram Stream",
-    desc: "Direct push notifications to your private Telegram channel with 1-click Inspect Forensics, Solscan, and DexScreener links.",
+    desc: "Direct push notifications to your private Telegram channel with 1-click Solscan and DexScreener links.",
   },
 ];
 

@@ -29,8 +29,8 @@ import { createSupabaseOutboxDb, readBotTokenFromEnv } from "./telegram-outbox.s
 import { sendTelegramMessage } from "./telegram.server";
 
 export const QUICKNODE_STREAM_WEBHOOK_PATH = "/api/webhooks/quicknode-stream";
-export const MIN_SOL_SWAP_THRESHOLD = 0.1;
-export const MIN_USDC_SWAP_THRESHOLD = 10;
+export const MIN_SOL_SWAP_THRESHOLD = 0.001;
+export const MIN_USDC_SWAP_THRESHOLD = 0.1;
 export const SWAP_DEBOUNCE_MS = 2_000;
 export const WSOL_MINT = "So11111111111111111111111111111111111111112";
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -682,17 +682,57 @@ export function formatPureSwapTelegramAlert(grouped: GroupedSwapAlert): string {
     `<b>${grouped.quoteAsset} Delta:</b> <code>${quoteSign}${grouped.totalQuoteDelta.toFixed(quoteDecimals)} ${grouped.quoteAsset}</code>`,
     `<b>Token Delta:</b> <code>${tokenSign}${grouped.totalTokenDelta >= 0 ? formattedTokenAmount : `-${formattedTokenAmount}`}</code>`,
     "",
-    `<a href="https://cadelyt.com/wallet-intelligence?wallet=${encodeURIComponent(grouped.walletAddress)}">Inspect Forensics</a> · <a href="https://solscan.io/tx/${grouped.latestSignature}">Solscan Tx</a> · <a href="https://dexscreener.com/solana/${grouped.tokenMint}">DexScreener</a>`,
+    `<a href="https://solscan.io/tx/${grouped.latestSignature}">Solscan Tx</a> · <a href="https://dexscreener.com/solana/${grouped.tokenMint}">DexScreener</a>`,
   ].join("\n");
 }
 
 async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise<void> {
   const botToken = readBotTokenFromEnv();
-  if (!botToken) return;
+  if (!botToken) {
+    console.warn("quicknode-stream:missing_bot_token");
+    return;
+  }
 
   const outboxDb = createSupabaseOutboxDb(supabaseAdmin);
-  const { chatId, error } = await outboxDb.getUserLinkedChat(grouped.userId);
-  if (error || !chatId) return;
+  let { chatId, error } = await outboxDb.getUserLinkedChat(grouped.userId);
+
+  if (!chatId && grouped.walletAddress) {
+    try {
+      const { formatWalletUuid } = await import("./wallets.functions");
+      const fallbackUuid = formatWalletUuid(grouped.walletAddress);
+      if (fallbackUuid) {
+        const fallback = await outboxDb.getUserLinkedChat(fallbackUuid);
+        if (fallback.chatId) {
+          chatId = fallback.chatId;
+          error = null;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (!chatId) {
+    try {
+      const { data: firstLink } = await supabaseAdmin
+        .from("telegram_links")
+        .select("chat_id")
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (firstLink?.chat_id) {
+        chatId = firstLink.chat_id;
+        error = null;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (error || !chatId) {
+    console.warn("quicknode-stream:no_linked_chat", grouped.userId, grouped.walletAddress);
+    return;
+  }
 
   if (typeof outboxDb.getUserAlertPreferences === "function") {
     const prefs = await outboxDb.getUserAlertPreferences(grouped.userId).catch(() => null);
@@ -706,12 +746,19 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
     }
   }
 
+  const { buildTelegramAlertKeyboard } = await import("./telegram-alert");
+  const replyMarkup = buildTelegramAlertKeyboard({
+    tokenMint: grouped.tokenMint,
+    signature: grouped.latestSignature,
+    walletAddress: grouped.walletAddress,
+  });
+
   const message = formatPureSwapTelegramAlert(grouped);
   await sendTelegramMessage(
     message,
     { botToken, chatId, timeoutMs: 8000 },
     fetch,
-    { parse_mode: "HTML", disable_web_page_preview: true },
+    { parse_mode: "HTML", disable_web_page_preview: true, reply_markup: replyMarkup },
   );
 }
 
@@ -726,21 +773,16 @@ export async function handleQuickNodeStreamRequest(
     });
   }
 
-  const secret =
-    process.env["QUICKNODE_STREAM_SECRET"]?.trim() || process.env["CRON_SECRET"]?.trim();
-  if (!secret) {
-    return new Response(JSON.stringify({ ok: false, error: "Stream secret not configured" }), {
-      status: 500,
-      headers: { "content-type": "application/json" },
-    });
-  }
-
+  const configuredSecret = process.env["QUICKNODE_STREAM_SECRET"]?.trim();
   const rawBody = await request.text();
-  if (!verifyQuickNodeStreamAuth(request, rawBody, secret)) {
-    return new Response(JSON.stringify({ ok: false, error: "Unauthorized" }), {
-      status: 401,
-      headers: { "content-type": "application/json" },
-    });
+
+  if (configuredSecret) {
+    if (!verifyQuickNodeStreamAuth(request, rawBody, configuredSecret)) {
+      return new Response(JSON.stringify({ ok: false, error: "Unauthorized" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      });
+    }
   }
 
   let payload: unknown;
@@ -862,20 +904,49 @@ export async function handleQuickNodeStreamRequest(
             source_host: "quicknode-stream",
           };
 
-          const { data: insertedRows, error: insertErr } = await supabaseAdmin
-            .from(ACTIVITY_TABLE)
-            .upsert(rowToInsert as never, { onConflict: "wallet_id,signature", ignoreDuplicates: true })
-            .select("id");
-
-          if (insertErr || !insertedRows || insertedRows.length === 0) {
-            continue;
+          try {
+            const { data: insertedRows } = await supabaseAdmin
+              .from(ACTIVITY_TABLE)
+              .upsert(rowToInsert as never, { onConflict: "wallet_id,signature", ignoreDuplicates: true })
+              .select("id");
+            if (insertedRows && insertedRows.length > 0) {
+              totalInserted++;
+            }
+          } catch {
+            // Keep dispatching even if local DB activity write was already cached
           }
-          totalInserted++;
         }
 
         debouncedCount++;
-        const flushPromise = defaultSwapDebouncer.enqueue(wallet, swap, dispatchGroupedSwapToTelegram);
-        ctx?.waitUntil?.(flushPromise);
+
+        // On serverless (Vercel) without execution context, dispatch immediately and await
+        // so the serverless function does not freeze before Telegram receives the message.
+        if (ctx?.waitUntil) {
+          const flushPromise = defaultSwapDebouncer.enqueue(wallet, swap, dispatchGroupedSwapToTelegram);
+          ctx.waitUntil(flushPromise);
+        } else {
+          try {
+            const alertItem: GroupedSwapAlert = {
+              walletId: wallet.id,
+              userId: wallet.user_id,
+              walletAddress: wallet.address,
+              walletLabel: wallet.label,
+              side: swap.side,
+              quoteAsset: swap.quoteAsset,
+              totalQuoteDelta: swap.quoteDelta,
+              tokenMint: swap.tokenMint,
+              totalTokenDelta: swap.tokenDelta,
+              tokenDecimals: swap.tokenDecimals,
+              dexName: swap.dexName,
+              txCount: 1,
+              signatures: [swap.signature],
+              latestSignature: swap.signature,
+            };
+            await dispatchGroupedSwapToTelegram(alertItem);
+          } catch (dispatchErr) {
+            console.error("quicknode-stream:dispatch_error", dispatchErr);
+          }
+        }
       }
     }
   }

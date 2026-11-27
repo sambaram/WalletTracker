@@ -182,6 +182,26 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
           .select("chat_id")
           .eq("user_id", userId)
           .maybeSingle();
+        if (data?.chat_id) return { chatId: data.chat_id, error: null };
+
+        // Fallback: if userId is a base58 wallet address, check formatWalletUuid(userId)
+        try {
+          const { formatWalletUuid } = await import("./wallets.functions");
+          const walletUuid = formatWalletUuid(userId);
+          if (walletUuid && walletUuid !== userId) {
+            const fallback = await client
+              .from("telegram_links")
+              .select("chat_id")
+              .eq("user_id", walletUuid)
+              .maybeSingle();
+            if (fallback.data?.chat_id) {
+              return { chatId: fallback.data.chat_id, error: null };
+            }
+          }
+        } catch {
+          // ignore
+        }
+
         if (error) return { chatId: null, error };
         return { chatId: data?.chat_id ?? null, error: null };
       } catch (err) {

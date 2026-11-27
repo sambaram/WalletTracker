@@ -438,36 +438,30 @@ export function buildTelegramAlertKeyboard(
 ): TelegramInlineKeyboard | undefined {
   const mint = options.tokenMint?.trim();
   const sig = options.signature?.trim();
-  const walletAddress = options.walletAddress?.trim();
   const rows: TelegramInlineKeyboard["inline_keyboard"] = [];
 
-  const inspectUrl =
-    walletAddress && TOKEN_MINT_REGEX.test(walletAddress)
-      ? `https://cadelyt.com/wallet-intelligence?wallet=${encodeURIComponent(walletAddress)}`
-      : "https://cadelyt.com/wallet-intelligence";
+  const buttons: TelegramInlineKeyboard["inline_keyboard"][number] = [];
 
-  const primaryRow: TelegramInlineKeyboard["inline_keyboard"][number] = [
-    { text: "Inspect Forensics", url: inspectUrl },
-  ];
   if (sig && isValidTransactionSignature(sig)) {
-    primaryRow.push({
+    buttons.push({
       text: "Solscan Tx",
       url: `https://solscan.io/tx/${sig}`,
     });
   }
-  rows.push(primaryRow);
 
   if (
     mint &&
     mint !== "So11111111111111111111111111111111111111112" &&
     TOKEN_MINT_REGEX.test(mint)
   ) {
-    rows.push([
-      {
-        text: "DexScreener",
-        url: `https://dexscreener.com/solana/${mint}`,
-      },
-    ]);
+    buttons.push({
+      text: "DexScreener",
+      url: `https://dexscreener.com/solana/${mint}`,
+    });
+  }
+
+  if (buttons.length > 0) {
+    rows.push(buttons);
   }
 
   return rows.length > 0 ? { inline_keyboard: rows } : undefined;

@@ -227,21 +227,21 @@ describe("quicknode-stream.server — 3-Layer Zero-Spam Pure Swap Filter", () =>
     expect(detectTrustedDexProgram(noDexTx)).toBeNull();
     expect(evaluatePureSwap(noDexTx, WALLET)).toBeNull();
 
-    // Below 0.1 SOL threshold (-0.08 SOL)
+    // Below 0.001 SOL threshold (-0.0005 SOL)
     const microSolTx = makeSwapTx({
       preSolLamports: 1_000_000_000,
-      postSolLamports: 920_000_000,
+      postSolLamports: 999_500_000,
       preTokenAmount: 0,
       postTokenAmount: 5000,
     });
     expect(evaluatePureSwap(microSolTx, WALLET)).toBeNull();
 
-    // Below 10 USDC threshold (-5 USDC)
+    // Below 0.1 USDC threshold (-0.05 USDC)
     const microUsdcTx = makeSwapTx({
       preSolLamports: 1_000_000_000,
       postSolLamports: 999_995_000,
       preUsdcAmount: 50,
-      postUsdcAmount: 45,
+      postUsdcAmount: 49.95,
       preTokenAmount: 0,
       postTokenAmount: 5000,
     });

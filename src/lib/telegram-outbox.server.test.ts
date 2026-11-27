@@ -1049,15 +1049,9 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
       expect(capturedOptions?.reply_markup.inline_keyboard).toEqual([
         [
           {
-            text: "Inspect Forensics",
-            url: "https://cadelyt.com/wallet-intelligence",
-          },
-          {
             text: "Solscan Tx",
             url: `https://solscan.io/tx/${VALID_SIG}`,
           },
-        ],
-        [
           {
             text: "DexScreener",
             url: `https://dexscreener.com/solana/${tradedMint}`,

@@ -113,7 +113,7 @@ export function formatTelegramHelpMessage(): string {
     "/referral - View your referral link",
     "/help - Show this guide",
     "",
-    "Alert buttons are read-only: Inspect Forensics, Solscan Tx, and DexScreener.",
+    "Alert buttons are read-only: Solscan Tx and DexScreener.",
   ].join("\n");
 }
 
@@ -259,6 +259,22 @@ export async function handleTelegramWebhookRequest(
           });
         }
         const userId = formatWalletUuid(parsed.walletAddress);
+
+        if (supabaseAdmin.auth?.admin) {
+          try {
+            await supabaseAdmin.auth.admin.createUser({
+              id: userId,
+              email: `${parsed.walletAddress.toLowerCase()}@wallet.cadelyt.com`,
+              email_confirm: true,
+              user_metadata: {
+                wallet_address: parsed.walletAddress,
+                auth_provider: "solana",
+              },
+            });
+          } catch {
+            // Ignored if user already exists
+          }
+        }
 
         await supabaseAdmin.from("telegram_links").upsert(
           {

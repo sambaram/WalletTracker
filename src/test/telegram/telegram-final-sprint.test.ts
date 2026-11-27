@@ -83,15 +83,9 @@ describe("Telegram final sprint", () => {
     expect(callbacks).toEqual([]);
     expect(keyboard!.inline_keyboard[0]).toEqual([
       {
-        text: "Inspect Forensics",
-        url: "https://cadelyt.com/wallet-intelligence?wallet=A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
-      },
-      {
         text: "Solscan Tx",
         url: `https://solscan.io/tx/${SIGNATURE}`,
       },
-    ]);
-    expect(keyboard!.inline_keyboard[1]).toEqual([
       {
         text: "DexScreener",
         url: `https://dexscreener.com/solana/${MINT}`,
@@ -239,15 +233,9 @@ describe("Telegram final sprint", () => {
     expect(config).toMatchObject({ chatId: "-1001234567890" });
     expect(options?.reply_markup?.inline_keyboard[0]).toEqual([
       {
-        text: "Inspect Forensics",
-        url: `https://cadelyt.com/wallet-intelligence?wallet=${encodeURIComponent(activity.wallet_address)}`,
-      },
-      {
         text: "Solscan Tx",
         url: `https://solscan.io/tx/${SIGNATURE}`,
       },
-    ]);
-    expect(options?.reply_markup?.inline_keyboard[1]).toEqual([
       {
         text: "DexScreener",
         url: `https://dexscreener.com/solana/${MINT}`,

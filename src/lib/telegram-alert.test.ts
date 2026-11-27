@@ -263,26 +263,22 @@ describe("buildTelegramAlertKeyboard", () => {
     });
 
     expect(kb).toBeDefined();
-    expect(kb?.inline_keyboard.length).toBe(2);
+    expect(kb?.inline_keyboard.length).toBe(1);
 
-    const row1 = kb!.inline_keyboard[0]!;
-    expect(row1).toEqual([
-      {
-        text: "Inspect Forensics",
-        url: "https://cadelyt.com/wallet-intelligence?wallet=4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9",
-      },
+    const row = kb!.inline_keyboard[0]!;
+    expect(row).toEqual([
       { text: "Solscan Tx", url: `https://solscan.io/tx/${VALID_SIG}` },
+      {
+        text: "DexScreener",
+        url: `https://dexscreener.com/solana/${mint}`,
+      },
     ]);
-    const row2 = kb!.inline_keyboard[1]!;
-    expect(row2[0]).toEqual({
-      text: "DexScreener",
-      url: `https://dexscreener.com/solana/${mint}`,
-    });
     expect(JSON.stringify(kb)).not.toContain("callback_data");
     expect(JSON.stringify(kb)).not.toContain("jup.ag");
+    expect(JSON.stringify(kb)).not.toContain("Inspect Forensics");
   });
 
-  it("returns inspect and Solscan buttons for native WSOL or an absent mint", () => {
+  it("returns Solscan button for native WSOL or an absent mint", () => {
     const kb = buildTelegramAlertKeyboard({
       tokenMint: "So11111111111111111111111111111111111111112",
       signature: VALID_SIG,
@@ -292,28 +288,19 @@ describe("buildTelegramAlertKeyboard", () => {
     expect(kb?.inline_keyboard.length).toBe(1);
     expect(kb!.inline_keyboard[0]).toEqual([
       {
-        text: "Inspect Forensics",
-        url: "https://cadelyt.com/wallet-intelligence",
-      },
-      {
         text: "Solscan Tx",
         url: `https://solscan.io/tx/${VALID_SIG}`,
       },
     ]);
   });
 
-  it("keeps the forensics dashboard reachable without a valid signature", () => {
+  it("returns undefined without a valid signature or token mint", () => {
     const kb = buildTelegramAlertKeyboard({
       tokenMint: null,
       signature: "invalid",
     });
 
-    expect(kb?.inline_keyboard[0]).toEqual([
-      {
-        text: "Inspect Forensics",
-        url: "https://cadelyt.com/wallet-intelligence",
-      },
-    ]);
+    expect(kb).toBeUndefined();
   });
 });
 
