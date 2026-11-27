@@ -47,6 +47,12 @@ export type FormattableActivity = {
   value_usd?: number | null;
   /** Reported market cap / FDV of the traded token, in USD. */
   token_market_cap_usd?: number | null;
+  /** Distinct KOL wallets that bought this token in the recent window. */
+  kol_buyer_count?: number | null;
+  /** Distinct tracked wallets that bought this token in the window. */
+  wallet_buyer_count?: number | null;
+  /** Window used for the buyer counts; defaults to 24 hours. */
+  buyer_window_hours?: number | null;
   /** On-chain token balance deltas, used to mirror the dashboard FLOW column. */
   token_deltas?: ReadonlyArray<AlertTokenDelta> | null;
   swap_direction?: "buy" | "sell" | "swap" | null;
@@ -102,6 +108,21 @@ function formatLamportsToSol(lamports: number | null | undefined): string | null
   const sol = lamports / LAMPORTS_PER_SOL;
   const formatted = sol.toFixed(9).replace(/\.?0+$/, "");
   return `${formatted} SOL`;
+}
+
+/**
+ * Bounded non-negative integer for compact counters. Absent, malformed, or
+ * non-positive input becomes 0 so an alert can omit the line cleanly.
+ */
+function boundedCount(value: unknown): number {
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim() !== ""
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+  return Math.min(1_000_000, Math.floor(parsed));
 }
 
 const WSOL_MINT = "So11111111111111111111111111111111111111112";
@@ -523,6 +544,26 @@ export function formatTelegramAlert(
     const contractPart = mint ? `CA: ${mint}` : "";
     const capPart = marketCapText ? `MC ${marketCapText}` : "";
     lines.push([contractPart, capPart].filter(Boolean).join(" · "));
+  }
+
+  // KOL / smart-money consensus: how many other monitored KOL wallets bought
+  // this token recently. Only BUY/SWAP contexts qualify; a SELL must never
+  // imply that KOLs are buying the position being exited.
+  const buyerWindowHours =
+    typeof activity.buyer_window_hours === "number" && Number.isFinite(activity.buyer_window_hours)
+      ? Math.max(1, Math.min(168, Math.round(activity.buyer_window_hours)))
+      : 24;
+  const kolBuyers = boundedCount(activity.kol_buyer_count);
+  const walletBuyers = boundedCount(activity.wallet_buyer_count);
+  const isBuyContext = rawClass === "swap" && activity.swap_direction !== "sell";
+  if (isBuyContext && kolBuyers > 0) {
+    const walletPart =
+      walletBuyers > 0 ? ` · ${walletBuyers} tracked wallet${walletBuyers === 1 ? "" : "s"}` : "";
+    lines.push(`👥 KOL buyers: ${kolBuyers}${walletPart} (${buyerWindowHours}h)`);
+  } else if (isBuyContext && walletBuyers > 0) {
+    lines.push(
+      `👥 ${walletBuyers} tracked wallet${walletBuyers === 1 ? "" : "s"} bought (${buyerWindowHours}h)`,
+    );
   }
 
   const walletPart =

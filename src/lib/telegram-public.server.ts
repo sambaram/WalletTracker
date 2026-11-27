@@ -7,6 +7,7 @@ import {
   type TelegramSendResult,
 } from "./telegram.server";
 import type { TokenDelta } from "./solana-activity";
+import { getTokenBuyerConsensus, type TokenBuyerConsensus } from "./token-buyer-consensus.server";
 
 export const PUBLIC_ALERT_MIN_SOL = 5;
 const LAMPORTS_PER_SOL = 1_000_000_000n;
@@ -111,6 +112,25 @@ export function formatPublicChannelAlert(activity: PublicAlertActivity): string 
     .join("\n");
 }
 
+/**
+ * Optional KOL consensus line for the public channel. Returns null when no
+ * tracked wallet bought the mint in the window.
+ */
+export function formatPublicBuyerConsensusLine(
+  consensus: TokenBuyerConsensus | null | undefined,
+): string | null {
+  if (!consensus) return null;
+  if (consensus.kolBuyers > 0) {
+    const walletPart =
+      consensus.walletBuyers > 0 ? ` · ${consensus.walletBuyers} tracked wallets` : "";
+    return `\u{1F465} <b>KOL buyers:</b> ${consensus.kolBuyers}${walletPart} (${consensus.windowHours}h)`;
+  }
+  if (consensus.walletBuyers > 0) {
+    return `\u{1F465} <b>${consensus.walletBuyers} tracked wallets bought</b> (${consensus.windowHours}h)`;
+  }
+  return null;
+}
+
 export type PublicChannelDispatchServices = {
   readChannelId?: () => string | null;
   readBotToken?: () => string | null;
@@ -178,20 +198,19 @@ export async function dispatchPublicChannelAlerts(
   const send = services.sendTelegramMessage ?? sendTelegramMessage;
   let sent = 0;
   for (const candidate of candidates) {
+    const buyerConsensus = await getTokenBuyerConsensus(candidate.signal.tokenMint);
+    const consensusLine = formatPublicBuyerConsensusLine(buyerConsensus);
+    const message = consensusLine ? `${candidate.message}\n\n${consensusLine}` : candidate.message;
+
     const replyMarkup = buildTelegramSnipeKeyboard({
       tokenMint: candidate.signal.tokenMint,
       signature: candidate.activity.signature,
       walletAddress: candidate.activity.wallet_address,
     });
-    const result = await send(
-      candidate.message,
-      { botToken, chatId: channelId, timeoutMs: 8000 },
-      fetch,
-      {
-        parse_mode: "HTML",
-        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-      },
-    );
+    const result = await send(message, { botToken, chatId: channelId, timeoutMs: 8000 }, fetch, {
+      parse_mode: "HTML",
+      ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+    });
     if (result.ok) {
       sent++;
       continue;

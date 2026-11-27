@@ -1012,6 +1012,18 @@ export async function runSync(
         .map((row, idx) => resolveInsertedNormalized(row, idx))
         .filter((item): item is NormalizedActivity => item !== null);
       for (const item of insertedNormalized) {
+        const { tokenMint, swapDirection } = deriveAlertTokenContext(item.token_deltas);
+        let buyerConsensus: import("./token-buyer-consensus.server").TokenBuyerConsensus | null =
+          null;
+        if (tokenMint && swapDirection !== "sell") {
+          try {
+            const { getTokenBuyerConsensus } = await import("./token-buyer-consensus.server");
+            buyerConsensus = await getTokenBuyerConsensus(tokenMint);
+          } catch {
+            buyerConsensus = null;
+          }
+        }
+
         const message = formatTelegramAlert({
           signature: item.signature,
           status: item.status,
@@ -1020,6 +1032,16 @@ export async function runSync(
           wallet_label: wallet.label ?? null,
           slot: item.slot,
           block_time: item.block_time,
+          token_mint: tokenMint,
+          swap_direction: swapDirection,
+          token_deltas: item.token_deltas,
+          ...(buyerConsensus
+            ? {
+                kol_buyer_count: buyerConsensus.kolBuyers,
+                wallet_buyer_count: buyerConsensus.walletBuyers,
+                buyer_window_hours: buyerConsensus.windowHours,
+              }
+            : {}),
         });
         if (message) {
           await sendTg(message, operatorConfig);

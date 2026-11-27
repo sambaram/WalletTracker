@@ -19,6 +19,7 @@ import {
   type FormattableActivity,
 } from "./telegram-alert";
 import { unpackTokenDeltasAndIntelligence } from "./activity.functions";
+import { getBuyerConsensusForActivity } from "./token-buyer-consensus.server";
 import { shortAddress } from "./solana";
 import {
   readTelegramConfig,
@@ -829,6 +830,10 @@ export async function processOutboxAlerts(
         ? tokenAmountUi * market.priceUsd
         : null;
 
+    // KOL / smart-money consensus: cached per token for 60s. Null (missing
+    // migration, DB unavailable, SELL context) simply omits the line.
+    const buyerConsensus = await getBuyerConsensusForActivity(act);
+
     const message = formatTelegramAlert({
       signature: act.signature,
       status: act.status,
@@ -854,6 +859,13 @@ export async function processOutboxAlerts(
       swap_direction: act.swap_direction ?? null,
       sol_delta_lamports: act.sol_delta_lamports ?? null,
       intelligence: act.intelligence ?? null,
+      ...(buyerConsensus
+        ? {
+            kol_buyer_count: buyerConsensus.kolBuyers,
+            wallet_buyer_count: buyerConsensus.walletBuyers,
+            buyer_window_hours: buyerConsensus.windowHours,
+          }
+        : {}),
     });
 
     if (!message) {

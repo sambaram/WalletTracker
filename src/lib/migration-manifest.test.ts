@@ -16,9 +16,9 @@ describe("migration-manifest", () => {
     expect(computeNormalizedSha256(crlf)).toBe(computeNormalizedSha256(lf));
   });
 
-  it("contains ordered migrations 0000 through 0021", () => {
-    expect(MIGRATION_MANIFEST).toHaveLength(22);
-    for (let i = 0; i <= 21; i++) {
+  it("contains ordered migrations 0000 through 0022", () => {
+    expect(MIGRATION_MANIFEST).toHaveLength(23);
+    for (let i = 0; i <= 22; i++) {
       const entry = MIGRATION_MANIFEST[i];
       expect(entry?.sequence).toBe(i);
       const prefix = i.toString().padStart(4, "0");
@@ -31,7 +31,7 @@ describe("migration-manifest", () => {
     const audit = auditMigrationsDirectory(dir, MIGRATION_MANIFEST);
     expect(audit.valid).toBe(true);
     expect(audit.errors).toEqual([]);
-    expect(audit.auditedEntries).toHaveLength(22);
+    expect(audit.auditedEntries).toHaveLength(23);
   });
 
   it("detects missing files when auditing a corrupted list", () => {

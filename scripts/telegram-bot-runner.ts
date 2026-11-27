@@ -24,6 +24,7 @@ import {
   deriveAlertTokenContext,
 } from "../src/lib/telegram-alert";
 import { unpackTokenDeltasAndIntelligence } from "../src/lib/activity.functions";
+import { getBuyerConsensusForActivity } from "../src/lib/token-buyer-consensus.server";
 import { formatWalletUuid, validateTrackableWallet } from "../src/lib/wallets.functions";
 import { createClient } from "@supabase/supabase-js";
 
@@ -668,7 +669,20 @@ async function processOutboxBatch(): Promise<void> {
         intelligence: intelligence || null,
       };
 
-      const alertText = formatTelegramAlert(formattable);
+      // KOL / smart-money consensus for BUY/SWAP alerts. A missing migration or
+      // SELL context returns null and simply omits the line.
+      const buyerConsensus = await getBuyerConsensusForActivity(formattable);
+
+      const alertText = formatTelegramAlert(
+        buyerConsensus
+          ? {
+              ...formattable,
+              kol_buyer_count: buyerConsensus.kolBuyers,
+              wallet_buyer_count: buyerConsensus.walletBuyers,
+              buyer_window_hours: buyerConsensus.windowHours,
+            }
+          : formattable,
+      );
       if (!alertText) {
         await supabaseAdmin
           .from("telegram_alert_deliveries")

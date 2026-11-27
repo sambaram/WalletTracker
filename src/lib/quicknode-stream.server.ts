@@ -29,6 +29,7 @@ import { shortAddress } from "./solana";
 import type { RawTransaction, SignatureInfo } from "./solana-rpc.server";
 import { createSupabaseOutboxDb, readBotTokenFromEnv } from "./telegram-outbox.server";
 import { sendTelegramMessage } from "./telegram.server";
+import { getTokenBuyerConsensus, type TokenBuyerConsensus } from "./token-buyer-consensus.server";
 
 export const QUICKNODE_STREAM_WEBHOOK_PATH = "/api/webhooks/quicknode-stream";
 export const MIN_SOL_SWAP_THRESHOLD = 0.001;
@@ -672,7 +673,31 @@ function escapeTelegramHtml(raw: string): string {
   return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-export function formatPureSwapTelegramAlert(grouped: GroupedSwapAlert): string {
+/**
+ * BUY-only consensus line: how many KOL / tracked wallets bought this token
+ * recently. SELL alerts never show it.
+ */
+function formatBuyerConsensusLine(
+  grouped: GroupedSwapAlert,
+  consensus: TokenBuyerConsensus | null | undefined,
+): string | null {
+  if (!consensus || grouped.side !== "BUY") return null;
+  const hours = consensus.windowHours;
+  if (consensus.kolBuyers > 0) {
+    const walletPart =
+      consensus.walletBuyers > 0 ? ` · ${consensus.walletBuyers} tracked wallets` : "";
+    return `<b>👥 KOL buyers:</b> ${consensus.kolBuyers}${walletPart} (${hours}h)`;
+  }
+  if (consensus.walletBuyers > 0) {
+    return `<b>👥 ${consensus.walletBuyers} tracked wallets bought</b> (${hours}h)`;
+  }
+  return null;
+}
+
+export function formatPureSwapTelegramAlert(
+  grouped: GroupedSwapAlert,
+  buyerConsensus?: TokenBuyerConsensus | null,
+): string {
   const isBuy = grouped.side === "BUY";
   const badge = isBuy
     ? `🟢 <b>BUY SWAP · ${grouped.dexName}</b>`
@@ -688,6 +713,7 @@ export function formatPureSwapTelegramAlert(grouped: GroupedSwapAlert): string {
     maximumFractionDigits: 4,
   });
   const groupTag = grouped.txCount > 1 ? ` <i>(${grouped.txCount} txs grouped)</i>` : "";
+  const consensusLine = formatBuyerConsensusLine(grouped, buyerConsensus);
 
   return [
     `${badge}${groupTag}`,
@@ -696,6 +722,7 @@ export function formatPureSwapTelegramAlert(grouped: GroupedSwapAlert): string {
     `<b>Token:</b> <code>${grouped.tokenMint}</code>`,
     `<b>${grouped.quoteAsset} Delta:</b> <code>${quoteSign}${grouped.totalQuoteDelta.toFixed(quoteDecimals)} ${grouped.quoteAsset}</code>`,
     `<b>Token Delta:</b> <code>${tokenSign}${grouped.totalTokenDelta >= 0 ? formattedTokenAmount : `-${formattedTokenAmount}`}</code>`,
+    ...(consensusLine ? [consensusLine] : []),
     "",
     `<a href="https://solscan.io/tx/${grouped.latestSignature}">Solscan Tx</a> · <a href="https://dexscreener.com/solana/${grouped.tokenMint}">DexScreener</a>`,
   ].join("\n");
@@ -768,7 +795,9 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
     walletAddress: grouped.walletAddress,
   });
 
-  const message = formatPureSwapTelegramAlert(grouped);
+  const buyerConsensus =
+    grouped.side === "BUY" ? await getTokenBuyerConsensus(grouped.tokenMint) : null;
+  const message = formatPureSwapTelegramAlert(grouped, buyerConsensus);
   await sendTelegramMessage(message, { botToken, chatId, timeoutMs: 8000 }, fetch, {
     parse_mode: "HTML",
     disable_web_page_preview: true,

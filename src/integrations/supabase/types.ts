@@ -518,6 +518,10 @@ export type Database = {
         Args: { p_entries: Json };
         Returns: undefined;
       };
+      token_buyer_consensus: {
+        Args: { p_mint: string; p_since: string };
+        Returns: { kol_bought: number; wallets_bought: number }[];
+      };
       ensure_curated_tracked_wallets: {
         Args: Record<PropertyKey, never>;
         Returns: number;
