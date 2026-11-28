@@ -26,6 +26,7 @@ import {
 } from "@/components/dashboard/TrackedWalletsList";
 import { ActivityIntelligenceView } from "@/components/dashboard/ActivityIntelligenceView";
 import { LeaderboardView } from "@/components/dashboard/LeaderboardView";
+import { TokenRadarCard } from "@/components/dashboard/TokenRadarCard";
 import { DashboardSettingsView } from "@/components/dashboard/DashboardSettingsView";
 import { ReferralEarningsView } from "@/components/dashboard/ReferralEarningsView";
 import { getTelegramLinkStatus } from "@/lib/telegram-settings.functions";
@@ -73,6 +74,7 @@ function Dashboard() {
           "wallets",
           "activity",
           "intelligence",
+          "token",
           "leaderboard",
           "referral",
           "billing",
@@ -610,7 +612,25 @@ function Dashboard() {
               </div>
             )}
 
-            {/* TAB 3: LIVE ACTIVITY ENGINE */}
+            {/* TAB 3: TOKEN RADAR — paste a mint, resolve the wallets holding it */}
+            {activeTab === "token" && (
+              <div className="space-y-6">
+                <TokenRadarCard
+                  onTrackWallet={async (address, label) => {
+                    const res = await handleAddWallet({
+                      address,
+                      ...(label ? { label } : {}),
+                    });
+                    if (!res.ok) {
+                      throw new Error(res.error || "Could not add this wallet");
+                    }
+                    toast.success("Wallet added to your watchlist");
+                  }}
+                />
+              </div>
+            )}
+
+            {/* TAB 4: LIVE ACTIVITY ENGINE */}
             {activeTab === "activity" && (
               <div className="space-y-4">
                 {wallets.length === 0 ? (

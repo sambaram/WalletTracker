@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Users,
   Trophy,
+  Radar,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ export type DashboardTab =
   | "wallets"
   | "activity"
   | "intelligence"
+  | "token"
   | "leaderboard"
   | "referral"
   | "billing"
@@ -89,6 +91,11 @@ export function DashboardSidebar({
       id: "intelligence",
       label: "Activity Intelligence",
       icon: Cpu,
+    },
+    {
+      id: "token",
+      label: "Token Radar",
+      icon: Radar,
     },
     {
       id: "leaderboard",

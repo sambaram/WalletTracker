@@ -31,6 +31,7 @@ export function DashboardHeader({
     wallets: "Tracked Wallets",
     activity: "Live Stream",
     intelligence: "Intelligence",
+    token: "Token Radar",
     leaderboard: "Smart Money",
     referral: "Referral & Earn",
     billing: "Billing",
