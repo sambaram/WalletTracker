@@ -31,7 +31,7 @@ export function DashboardHeader({
     wallets: "Tracked Wallets",
     activity: "Live Stream",
     intelligence: "Intelligence",
-    leaderboard: "7D Leaderboard",
+    leaderboard: "Smart Money",
     referral: "Referral & Earn",
     billing: "Billing",
     settings: "Settings",
@@ -61,7 +61,9 @@ export function DashboardHeader({
         {/* Wallet Target Selector (Only when > 1 wallet) */}
         {wallets.length > 1 && (
           <div className="hidden sm:flex items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1 text-xs text-zinc-200 backdrop-blur-xl shadow-[0_2px_10px_rgba(0,0,0,0.5)]">
-            <span className="text-zinc-400 font-mono text-[11px] uppercase tracking-wider">Target:</span>
+            <span className="text-zinc-400 font-mono text-[11px] uppercase tracking-wider">
+              Target:
+            </span>
             <select
               aria-label="Active target wallet"
               value={selectedWalletId ?? wallets[0]?.id ?? ""}
@@ -70,7 +72,9 @@ export function DashboardHeader({
             >
               {wallets.map((w) => (
                 <option key={w.id} value={w.id} className="bg-zinc-950 text-white">
-                  {w.label ? `${w.label} (${shortAddress(w.address, 4)})` : shortAddress(w.address, 6)}
+                  {w.label
+                    ? `${w.label} (${shortAddress(w.address, 4)})`
+                    : shortAddress(w.address, 6)}
                 </option>
               ))}
             </select>
@@ -85,7 +89,9 @@ export function DashboardHeader({
             className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-400 font-sans hover:bg-emerald-500/20 transition-all cursor-pointer shadow-[0_2px_10px_rgba(16,185,129,0.15)]"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
-            <span className="hidden sm:inline font-medium text-[11px] tracking-wide">Telegram Live</span>
+            <span className="hidden sm:inline font-medium text-[11px] tracking-wide">
+              Telegram Live
+            </span>
           </button>
         ) : (
           <button

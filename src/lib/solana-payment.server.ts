@@ -35,8 +35,9 @@ import {
   type RawTransaction,
   type RpcConfig,
 } from "./solana-rpc.server";
+import { CADELYT_BILLING_ADDRESS } from "./billing-config";
 
-export const CADELYT_BILLING_ADDRESS = "5GP135Vqtfg6NtYbtpJJxotn4JLVVGbGLYujEExY9UYz";
+export { CADELYT_BILLING_ADDRESS } from "./billing-config";
 
 /** The only network this verifier will ever accept. */
 export const SUPPORTED_NETWORK = "mainnet-beta" as const;

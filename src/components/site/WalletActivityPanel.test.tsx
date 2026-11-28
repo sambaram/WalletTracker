@@ -677,6 +677,97 @@ describe("WalletActivityPanel Component", () => {
     expect(screen.getByText("Transfer")).toBeInTheDocument();
   });
 
+  it("17b. Filters distinctly by Buys, Sells, Swaps, and Transfers without grouping", async () => {
+    const buyRow: activityFunctions.ActivityRow = {
+      id: "row-buy-1",
+      signature: "BuySig11111111111111111111111111111111111111111111111111",
+      slot: 300,
+      block_time: "2026-10-26T13:00:00.000Z",
+      status: "success",
+      classification: "swap",
+      fee_lamports: 5000,
+      sol_delta_lamports: "-500000000",
+      token_deltas: [
+        {
+          mint: "WINSTONmint1111111111111111111111111111111111",
+          amountDelta: "2000000000",
+          decimals: 6,
+          uiAmountDelta: 2000,
+        },
+      ],
+      created_at: "2026-10-26T13:00:00.000Z",
+    };
+    const sellRow: activityFunctions.ActivityRow = {
+      id: "row-sell-1",
+      signature: "SellSig222222222222222222222222222222222222222222222222",
+      slot: 301,
+      block_time: "2026-10-26T13:01:00.000Z",
+      status: "success",
+      classification: "swap",
+      fee_lamports: 5000,
+      sol_delta_lamports: "400000000",
+      token_deltas: [
+        {
+          mint: "WINSTONmint1111111111111111111111111111111111",
+          amountDelta: "-1000000000",
+          decimals: 6,
+          uiAmountDelta: -1000,
+        },
+      ],
+      created_at: "2026-10-26T13:01:00.000Z",
+    };
+    const quoteSwapRow: activityFunctions.ActivityRow = {
+      id: "row-swap-quote-1",
+      signature: "SwapSig333333333333333333333333333333333333333333333333",
+      slot: 302,
+      block_time: "2026-10-26T13:02:00.000Z",
+      status: "success",
+      classification: "swap",
+      fee_lamports: 5000,
+      sol_delta_lamports: "-1000000000",
+      token_deltas: [
+        {
+          mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
+          amountDelta: "200000000",
+          decimals: 6,
+          uiAmountDelta: 200,
+        },
+      ],
+      created_at: "2026-10-26T13:02:00.000Z",
+    };
+
+    vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
+      ok: true,
+      rows: [buyRow, sellRow, quoteSwapRow],
+      truncated: false,
+    });
+
+    renderWithClient(<WalletActivityPanel walletId={WALLET_ID} address={WALLET_ADDRESS} />);
+
+    // By default ("Clean Signals"), all 3 clean rows are displayed
+    expect(await screen.findByText("BUY")).toBeInTheDocument();
+    expect(screen.getByText("SELL")).toBeInTheDocument();
+    expect(screen.getByText("SWAP")).toBeInTheDocument();
+
+    // Filter to Buys only
+    fireEvent.click(screen.getByRole("button", { name: "Buys" }));
+    expect(screen.getByText("BUY")).toBeInTheDocument();
+    expect(screen.queryByText("SELL")).not.toBeInTheDocument();
+    expect(screen.queryByText("SWAP")).not.toBeInTheDocument();
+
+    // Filter to Sells only
+    fireEvent.click(screen.getByRole("button", { name: "Sells" }));
+    expect(screen.getByText("SELL")).toBeInTheDocument();
+    expect(screen.queryByText("BUY")).not.toBeInTheDocument();
+    expect(screen.queryByText("SWAP")).not.toBeInTheDocument();
+
+    // Filter to Swaps only (quote swaps)
+    fireEvent.click(screen.getByRole("button", { name: "Swaps" }));
+    expect(screen.getByText("SWAP")).toBeInTheDocument();
+    expect(screen.queryByText("BUY")).not.toBeInTheDocument();
+    expect(screen.queryByText("SELL")).not.toBeInTheDocument();
+  });
+
   it("18. Announces incoming live rows with the same formatted classification label used in the table", async () => {
     vi.mocked(activityFunctions.listWalletActivity).mockResolvedValue({
       ok: true,
@@ -940,7 +1031,9 @@ describe("WalletActivityPanel Component", () => {
     expect(await screen.findByText("Compact Stream")).toBeInTheDocument();
     expect(screen.getByText("Recent activity")).toBeInTheDocument();
     expect(await screen.findByText("Clean Signals")).toBeInTheDocument();
-    expect(screen.getByText("Swaps Only")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Buys" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sells" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Swaps" })).toBeInTheDocument();
     expect(screen.getByText("Open Full Live Activity Engine ↗")).toBeInTheDocument();
 
     const focusBtn = screen.getByRole("button", { name: /Focus Full Screen/i });

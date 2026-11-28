@@ -54,6 +54,11 @@ export interface WalletLeaderboardMetrics {
   sellCount?: number;
   /** Bought tokens that have not been sold yet inside the window. */
   openPositions?: number;
+  /**
+   * Sell legs omitted from realized metrics because the window does not contain
+   * a verified buy and positive SOL cost basis for that token.
+   */
+  unpricedSellCount?: number;
   bestTrade: {
     symbol: string;
     profitSol: number;
@@ -72,6 +77,127 @@ export interface RankedLeaderboardEntry extends WalletLeaderboardMetrics {
 }
 
 export type LeaderboardSortOption = "winrate" | "profit" | "trades";
+
+/**
+ * Row shape returned by the public `list_curated_wallet_activity` RPC
+ * (migration 0019). Only curated catalog wallets are reachable through it, so
+ * it is safe to render without an authenticated session.
+ */
+export type CuratedFeedRow = {
+  id: string;
+  address: string;
+  label: string;
+  tagline?: string | null;
+  display_rank: number;
+  signature: string;
+  slot: number | null;
+  block_time: string | null;
+  status: string;
+  fee_lamports: number | null;
+  classification: string;
+  token_deltas: unknown;
+  created_at: string;
+};
+
+/** Compact row returned by migration 0027's smart-money feed. */
+export type CuratedSmartMoneyActivityRow = {
+  address: string;
+  signature: string;
+  block_time: string | null;
+  status: string;
+  classification: string;
+  sol_delta_lamports: string | null;
+  token_deltas: unknown;
+  created_at: string;
+};
+
+/**
+ * The `token_deltas` JSONB column is either a legacy raw array or the modern
+ * `{ deltas, intelligence }` envelope. Metrics only need the delta array.
+ */
+function unwrapTokenDeltas(raw: unknown): ActivityRow["token_deltas"] {
+  if (Array.isArray(raw)) return raw as ActivityRow["token_deltas"];
+  if (raw && typeof raw === "object" && "deltas" in raw) {
+    const deltas = (raw as { deltas?: unknown }).deltas;
+    if (Array.isArray(deltas)) return deltas as ActivityRow["token_deltas"];
+  }
+  return [];
+}
+
+/**
+ * Groups the public curated-wallet feed into per-address activity rows ready
+ * for `calculateWallet7DayMetrics`. When `addresses` is provided, rows for any
+ * other address are discarded (defence in depth on top of the RPC's own scope).
+ */
+export function groupCuratedFeedActivity(
+  rows: ReadonlyArray<CuratedFeedRow> | null | undefined,
+  addresses?: ReadonlyArray<string> | null,
+): Map<string, ActivityRow[]> {
+  const allowed = addresses
+    ? new Set(addresses.map((address) => address.trim()).filter((address) => address.length > 0))
+    : null;
+  const grouped = new Map<string, ActivityRow[]>();
+
+  for (const row of rows ?? []) {
+    if (!row || typeof row.address !== "string") continue;
+    const address = row.address.trim();
+    if (!address) continue;
+    if (allowed && !allowed.has(address)) continue;
+
+    const list = grouped.get(address) ?? [];
+    list.push({
+      id: row.id,
+      signature: row.signature,
+      slot: row.slot ?? null,
+      block_time: row.block_time ?? null,
+      status: row.status,
+      fee_lamports: row.fee_lamports ?? null,
+      classification: row.classification,
+      token_deltas: unwrapTokenDeltas(row.token_deltas),
+      created_at: row.created_at,
+    });
+    grouped.set(address, list);
+  }
+
+  return grouped;
+}
+
+/**
+ * Groups the compact 7-day metrics feed without reconstructing presentation
+ * fields the query deliberately does not expose.
+ */
+export function groupCuratedSmartMoneyActivity(
+  rows: ReadonlyArray<CuratedSmartMoneyActivityRow> | null | undefined,
+  addresses?: ReadonlyArray<string> | null,
+): Map<string, ActivityRow[]> {
+  const allowed = addresses
+    ? new Set(addresses.map((address) => address.trim()).filter((address) => address.length > 0))
+    : null;
+  const grouped = new Map<string, ActivityRow[]>();
+
+  for (const row of rows ?? []) {
+    if (!row || typeof row.address !== "string" || typeof row.signature !== "string") continue;
+    const address = row.address.trim();
+    if (!address || (allowed && !allowed.has(address))) continue;
+
+    const list = grouped.get(address) ?? [];
+    list.push({
+      id: `${address}:${row.signature}`,
+      signature: row.signature,
+      slot: null,
+      block_time: row.block_time,
+      status: row.status,
+      fee_lamports: null,
+      classification: row.classification,
+      token_deltas: unwrapTokenDeltas(row.token_deltas),
+      created_at: row.created_at,
+      sol_delta_lamports: row.sol_delta_lamports,
+    });
+    grouped.set(address, list);
+  }
+
+  return grouped;
+}
 
 function safeParseBigInt(val: string | number | bigint | null | undefined): bigint | null {
   if (val === null || val === undefined) return null;
@@ -117,6 +243,7 @@ export function calculateWallet7DayMetrics(
   let volumeLamports = 0n;
   let buyCount = 0;
   let sellCount = 0;
+  let unpricedSellCount = 0;
 
   // Track token positions: mint -> { boughtTokens: bigint, spentLamports: bigint, symbol: string }
   const positionMap = new Map<
@@ -178,18 +305,23 @@ export function calculateWallet7DayMetrics(
         const tokensSold = -tokenAmount;
         const solReceived = solDelta !== null && solDelta > 0n ? solDelta : 0n;
 
+        // A sell with no observed buy or no SOL proceeds is not a complete
+        // round trip. Treating its entire proceeds as profit would invent alpha.
+        if (pos.boughtTokens <= 0n || pos.spentLamports <= 0n || solReceived <= 0n) {
+          unpricedSellCount += 1;
+          continue;
+        }
+
         let costLamports = 0n;
-        if (pos.boughtTokens > 0n && pos.spentLamports > 0n) {
-          if (tokensSold >= pos.boughtTokens) {
-            costLamports = pos.spentLamports;
-            pos.boughtTokens = 0n;
-            pos.spentLamports = 0n;
-          } else {
-            // Proportional cost basis
-            costLamports = (pos.spentLamports * tokensSold) / pos.boughtTokens;
-            pos.boughtTokens -= tokensSold;
-            pos.spentLamports -= costLamports;
-          }
+        if (tokensSold >= pos.boughtTokens) {
+          costLamports = pos.spentLamports;
+          pos.boughtTokens = 0n;
+          pos.spentLamports = 0n;
+        } else {
+          // Proportional cost basis
+          costLamports = (pos.spentLamports * tokensSold) / pos.boughtTokens;
+          pos.boughtTokens -= tokensSold;
+          pos.spentLamports -= costLamports;
         }
 
         const pnlLamports = solReceived - costLamports;
@@ -214,22 +346,9 @@ export function calculateWallet7DayMetrics(
       }
     }
 
-    // Direct DEX swaps where token deltas were completely missing from RPC response, but classification is "swap"
-    const hasTokenDeltas = tokenDeltas.length > 0;
-    if (!hasTokenDeltas && row.classification === "swap" && solDelta !== null && solDelta !== 0n) {
-      const pnlSol = Number(solDelta) / LAMPORTS_PER_SOL;
-      trades.push({
-        mint: "SOL-SWAP",
-        tokenSymbol: "DEX Swap",
-        buySol: solDelta < 0n ? Number((-solDelta).toString()) / LAMPORTS_PER_SOL : 0,
-        sellSol: solDelta > 0n ? Number(solDelta.toString()) / LAMPORTS_PER_SOL : 0,
-        realizedPnlSol: Number(pnlSol.toFixed(4)),
-        pnlPercent: pnlSol > 0 ? 100 : -100,
-        isWin: pnlSol > 0,
-        closedAt: row.block_time,
-        txSignature: row.signature,
-      });
-    }
+    // A one-sided SOL balance change with no token legs is not enough to
+    // reconstruct a round trip. It contributes volume/actions above, but never
+    // a synthetic profit or loss.
   }
 
   const winsCount = trades.filter((t) => t.isWin).length;
@@ -260,6 +379,7 @@ export function calculateWallet7DayMetrics(
     buyCount,
     sellCount,
     openPositions,
+    unpricedSellCount,
     bestTrade: bestTrade
       ? {
           symbol: bestTrade.tokenSymbol,

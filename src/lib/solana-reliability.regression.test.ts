@@ -1,12 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
-import { runSync, type SyncServices } from "./activity.functions";
-import { SolanaRpcError, type RawTransaction, type RpcConfig, type SignatureInfo } from "./solana-rpc.server";
+import { runSync, type SyncServices } from "./activity.server";
+import {
+  SolanaRpcError,
+  type RawTransaction,
+  type RpcConfig,
+  type SignatureInfo,
+} from "./solana-rpc.server";
 import { computeTokenDeltas, rawToUiAmount } from "./solana-activity";
 
 const WALLET_ID = "11111111-1111-1111-1111-111111111111";
 const USER_ID = "22222222-2222-2222-2222-222222222222";
 const ADDRESS = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
-const config: RpcConfig = { url: "https://rpc.example.com", host: "rpc.example.com", timeoutMs: 1000 };
+const config: RpcConfig = {
+  url: "https://rpc.example.com",
+  host: "rpc.example.com",
+  timeoutMs: 1000,
+};
 
 function makeFakeTx(sig: string): RawTransaction {
   return {
@@ -26,8 +35,12 @@ describe("Solana Reliability & Ingestion Regressions", () => {
     // Generate 40 signatures (sig-0 to sig-39)
     // Page 1: sig-0 .. sig-24 (25 items)
     // Page 2: sig-25 .. sig-39 (15 items) -> reaches checkpoint "checkpoint-old"
-    const page1: SignatureInfo[] = Array.from({ length: 25 }, (_, i) => ({ signature: `sig-${i}` }));
-    const page2: SignatureInfo[] = Array.from({ length: 15 }, (_, i) => ({ signature: `sig-${25 + i}` }));
+    const page1: SignatureInfo[] = Array.from({ length: 25 }, (_, i) => ({
+      signature: `sig-${i}`,
+    }));
+    const page2: SignatureInfo[] = Array.from({ length: 15 }, (_, i) => ({
+      signature: `sig-${25 + i}`,
+    }));
     page2.push({ signature: "checkpoint-old" });
 
     const getSignaturesForAddress = vi.fn(async (cfg, addr, limit, fetchImpl, options) => {
@@ -131,7 +144,12 @@ describe("Solana Reliability & Ingestion Regressions", () => {
             select: () => ({
               eq: () => ({
                 maybeSingle: async () => ({
-                  data: { id: WALLET_ID, address: ADDRESS, is_paused: false, checkpoint_signature: null },
+                  data: {
+                    id: WALLET_ID,
+                    address: ADDRESS,
+                    is_paused: false,
+                    checkpoint_signature: null,
+                  },
                   error: null,
                 }),
               }),
@@ -149,7 +167,12 @@ describe("Solana Reliability & Ingestion Regressions", () => {
           return {
             upsert: (rows: any[]) => {
               insertedRowsCount = rows.length;
-              return { select: async () => ({ data: rows.map((_, i) => ({ id: `id-${i}` })), error: null }) };
+              return {
+                select: async () => ({
+                  data: rows.map((_, i) => ({ id: `id-${i}` })),
+                  error: null,
+                }),
+              };
             },
           };
         }
@@ -195,7 +218,12 @@ describe("Solana Reliability & Ingestion Regressions", () => {
             select: () => ({
               eq: () => ({
                 maybeSingle: async () => ({
-                  data: { id: WALLET_ID, address: ADDRESS, is_paused: false, checkpoint_signature: null },
+                  data: {
+                    id: WALLET_ID,
+                    address: ADDRESS,
+                    is_paused: false,
+                    checkpoint_signature: null,
+                  },
                   error: null,
                 }),
               }),
@@ -213,7 +241,12 @@ describe("Solana Reliability & Ingestion Regressions", () => {
           return {
             upsert: (rows: any[]) => {
               inserted = rows;
-              return { select: async () => ({ data: rows.map((_, i) => ({ id: `id-${i}` })), error: null }) };
+              return {
+                select: async () => ({
+                  data: rows.map((_, i) => ({ id: `id-${i}` })),
+                  error: null,
+                }),
+              };
             },
           };
         }
@@ -227,7 +260,9 @@ describe("Solana Reliability & Ingestion Regressions", () => {
     );
 
     expect(result.ok).toBe(true);
-    if (result.ok) { expect(result.partial).toBe(true); }
+    if (result.ok) {
+      expect(result.partial).toBe(true);
+    }
     expect(inserted).toHaveLength(3); // All 3 rows stored (sig-bad-500 stored with status=unknown)
   });
 

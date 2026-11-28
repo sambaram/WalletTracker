@@ -97,15 +97,13 @@ export function decodeSplMintBinary(
   }
 
   const mintAuthOpt = buf.readUInt32LE(0);
-  const mintAuthority =
-    mintAuthOpt === 1 ? encodeBase58(buf.subarray(4, 36)) : null;
+  const mintAuthority = mintAuthOpt === 1 ? encodeBase58(buf.subarray(4, 36)) : null;
 
   const supplyRaw = buf.readBigUInt64LE(36).toString();
   const decimals = buf.readUInt8(44);
 
   const freezeAuthOpt = buf.readUInt32LE(46);
-  const freezeAuthority =
-    freezeAuthOpt === 1 ? encodeBase58(buf.subarray(50, 82)) : null;
+  const freezeAuthority = freezeAuthOpt === 1 ? encodeBase58(buf.subarray(50, 82)) : null;
 
   const extensions: string[] = [];
   let hasPermanentDelegate = false;
@@ -242,7 +240,8 @@ export function evaluateTokenSecurityRisk(input: {
         severity: "critical",
         weight: 55,
         label: "Token-2022 Permanent Delegate",
-        detail: "Issuer retains Permanent Delegate extension and can burn/transfer tokens from any holder wallet.",
+        detail:
+          "Issuer retains Permanent Delegate extension and can burn/transfer tokens from any holder wallet.",
       });
     }
     if (oc.defaultFrozen) {
@@ -289,8 +288,9 @@ export function evaluateTokenSecurityRisk(input: {
         code: "THIN_LIQUIDITY",
         severity: "medium",
         weight: 25,
-        label: `Thin Liquidity (\$${Math.round(input.liquidityUsd).toLocaleString()})`,
-        detail: "Active DEX pool liquidity is under \$2,000, creating severe slippage or rug-pull risk.",
+        label: `Thin Liquidity ($${Math.round(input.liquidityUsd).toLocaleString()})`,
+        detail:
+          "Active DEX pool liquidity is under $2,000, creating severe slippage or rug-pull risk.",
       });
     } else if (input.liquidityUsd === null && oc !== null) {
       signals.push({
@@ -318,7 +318,10 @@ export function evaluateTokenSecurityRisk(input: {
     }
   }
 
-  const score = Math.min(100, signals.reduce((acc, s) => acc + s.weight, 0));
+  const score = Math.min(
+    100,
+    signals.reduce((acc, s) => acc + s.weight, 0),
+  );
   return {
     riskScore: score,
     riskLevel: classifyRiskLevel(score),
@@ -497,7 +500,8 @@ export async function scanTokenSecurityAndMarket(
       null;
 
     const rawPrice = pair?.priceUsd ? Number(pair.priceUsd) : null;
-    const priceUsd = rawPrice !== null && Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : null;
+    const priceUsd =
+      rawPrice !== null && Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : null;
 
     const rawLiq = pair?.liquidity?.usd ?? null;
     const liquidityUsd = rawLiq !== null && Number.isFinite(rawLiq) && rawLiq >= 0 ? rawLiq : null;
@@ -564,10 +568,7 @@ export interface TokenMarketSnapshot {
 
 const MARKET_SNAPSHOT_TTL_MS = 5 * 60 * 1000;
 const MARKET_SNAPSHOT_MAX = 500;
-const marketSnapshotCache = new Map<
-  string,
-  { value: TokenMarketSnapshot; expiresAt: number }
->();
+const marketSnapshotCache = new Map<string, { value: TokenMarketSnapshot; expiresAt: number }>();
 
 export function _resetTokenMarketSnapshotCache(): void {
   marketSnapshotCache.clear();
@@ -621,7 +622,8 @@ export async function resolveTokenMarketSnapshots(
       pair?.baseToken?.symbol ??
       null;
     const rawPrice = pair?.priceUsd ? Number(pair.priceUsd) : null;
-    const priceUsd = rawPrice !== null && Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : null;
+    const priceUsd =
+      rawPrice !== null && Number.isFinite(rawPrice) && rawPrice >= 0 ? rawPrice : null;
 
     const rawMarketCap = pair?.marketCap ?? pair?.fdv ?? null;
     const marketCapUsd =

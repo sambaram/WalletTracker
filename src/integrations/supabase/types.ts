@@ -544,6 +544,19 @@ export type Database = {
           created_at: string;
         }[];
       };
+      list_curated_smart_money_activity: {
+        Args: { p_limit?: number } | { p_address: string; p_limit?: number };
+        Returns: {
+          address: string;
+          signature: string;
+          block_time: string | null;
+          status: string;
+          classification: string;
+          sol_delta_lamports: string | null;
+          token_deltas: Json;
+          created_at: string;
+        }[];
+      };
       telegram_consume_and_link: {
         Args: { _token_hash: string; _chat_id: string };
         Returns: Json;

@@ -2,7 +2,6 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isValidSolanaAddress } from "./solana";
-import { formatWalletUuid } from "./wallets.functions";
 import type { AmlFeedStats, WalletAmlExposureReport } from "./aml-screening.server";
 import type { AlgorithmicFundingGraph } from "./funding-graph.server";
 import type { TokenSecurityIntelligence } from "./token-intelligence.server";
@@ -17,8 +16,7 @@ const traceFundingGraphSchema = z.object({
 });
 
 export type InspectTokensSecurityResult =
-  | { ok: true; tokens: Record<string, TokenSecurityIntelligence> }
-  | { ok: false; message: string };
+  { ok: true; tokens: Record<string, TokenSecurityIntelligence> } | { ok: false; message: string };
 
 export type TraceFundingGraphResult =
   | { ok: true; graph: AlgorithmicFundingGraph }
@@ -57,9 +55,7 @@ export async function executeScreenWalletAml(params: {
   }
 
   try {
-    const tracer =
-      params.tracer ??
-      (await import("./aml-screening.server")).traceWalletAmlExposure;
+    const tracer = params.tracer ?? (await import("./aml-screening.server")).traceWalletAmlExposure;
     const report = await tracer(clean, {
       context: "watchlist",
       isPro: Boolean(params.isPro),
@@ -75,9 +71,12 @@ export async function executeScreenWalletAml(params: {
   }
 }
 
-async function resolveIsProSubscription(
-  context: { supabase?: unknown; userId?: string; walletAddress?: string },
-): Promise<boolean> {
+async function resolveIsProSubscription(context: {
+  supabase?: unknown;
+  userId?: string;
+  walletAddress?: string;
+}): Promise<boolean> {
+  const { formatWalletUuid } = await import("./wallet-id.server");
   let db = context.supabase as any;
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

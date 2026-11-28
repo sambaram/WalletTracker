@@ -18,7 +18,9 @@ describe("Supabase Client Configuration Safety & Validation", () => {
     process.env["VITE_SUPABASE_PUBLISHABLE_KEY"] = "test-key-123";
 
     const { supabase } = await import("@/integrations/supabase/client");
-    expect(() => supabase.auth).toThrow(/Missing required Supabase client configuration.*VITE_SUPABASE_URL/);
+    expect(() => supabase.auth).toThrow(
+      /Missing required Supabase client configuration.*VITE_SUPABASE_URL/,
+    );
   });
 
   it("throws clear error when SUPABASE_PUBLISHABLE_KEY is missing", async () => {
@@ -27,7 +29,9 @@ describe("Supabase Client Configuration Safety & Validation", () => {
     delete process.env["SUPABASE_PUBLISHABLE_KEY"];
 
     const { supabase } = await import("@/integrations/supabase/client");
-    expect(() => supabase.auth).toThrow(/Missing required Supabase client configuration.*VITE_SUPABASE_PUBLISHABLE_KEY/);
+    expect(() => supabase.auth).toThrow(
+      /Missing required Supabase client configuration.*VITE_SUPABASE_PUBLISHABLE_KEY/,
+    );
   });
 
   it("throws clear error when URL is malformed or invalid", async () => {
@@ -53,5 +57,18 @@ describe("Supabase Client Configuration Safety & Validation", () => {
     const { supabase } = await import("@/integrations/supabase/client");
     expect(() => supabase.auth).not.toThrow();
     expect(supabase.auth).toBeDefined();
+  });
+
+  it("normalizes the retired project URL and key as a matched canonical pair", async () => {
+    const { normalizeSupabaseClientConfig } = await import("@/integrations/supabase/client");
+
+    const normalized = normalizeSupabaseClientConfig(
+      "https://jlocpfuhffavjrnqirnb.supabase.co",
+      "legacy-publishable-key",
+    );
+
+    expect(normalized.url).toBe("https://zafbemoqtnhtbccubfgu.supabase.co");
+    expect(normalized.key).toMatch(/^sb_publishable_/);
+    expect(normalized.key).not.toBe("legacy-publishable-key");
   });
 });

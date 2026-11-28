@@ -20,7 +20,10 @@ import { DashboardSidebar, type DashboardTab } from "@/components/dashboard/Dash
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { DashboardOverview } from "@/components/dashboard/DashboardOverview";
 import { WalletTrackerForm } from "@/components/dashboard/WalletTrackerForm";
-import { TrackedWalletsList, type TrackedWalletItem } from "@/components/dashboard/TrackedWalletsList";
+import {
+  TrackedWalletsList,
+  type TrackedWalletItem,
+} from "@/components/dashboard/TrackedWalletsList";
 import { ActivityIntelligenceView } from "@/components/dashboard/ActivityIntelligenceView";
 import { LeaderboardView } from "@/components/dashboard/LeaderboardView";
 import { DashboardSettingsView } from "@/components/dashboard/DashboardSettingsView";
@@ -65,7 +68,16 @@ function Dashboard() {
       const tabParam = params.get("tab") as DashboardTab | null;
       if (
         tabParam &&
-        ["overview", "wallets", "activity", "intelligence", "leaderboard", "referral", "billing", "settings"].includes(tabParam)
+        [
+          "overview",
+          "wallets",
+          "activity",
+          "intelligence",
+          "leaderboard",
+          "referral",
+          "billing",
+          "settings",
+        ].includes(tabParam)
       ) {
         setActiveTab(tabParam);
       } else if (params.get("scan") || params.get("wallet")) {
@@ -95,7 +107,9 @@ function Dashboard() {
             id: `wallet-${addr.slice(0, 8)}`,
             email: `${addr.slice(0, 4)}…${addr.slice(-4)} (Solana)`,
             user_metadata: { wallet_address: addr },
-          } as unknown as NonNullable<Awaited<ReturnType<typeof supabase.auth.getUser>>["data"]["user"]>;
+          } as unknown as NonNullable<
+            Awaited<ReturnType<typeof supabase.auth.getUser>>["data"]["user"]
+          >;
         }
       }
       return null;
@@ -164,7 +178,8 @@ function Dashboard() {
   const limitQuery = useQuery({
     queryKey: ["limit"],
     queryFn: async () => {
-      const isProLocal = typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
+      const isProLocal =
+        typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
       if (isProLocal) {
         return 100;
       }
@@ -189,7 +204,8 @@ function Dashboard() {
       try {
         const res = await getEntitlement();
         if (res?.ok && res.entitlement) {
-          const isProLocal = typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
+          const isProLocal =
+            typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
           if (isProLocal && !res.entitlement.isActivePro) {
             return {
               ok: true as const,
@@ -209,7 +225,8 @@ function Dashboard() {
       } catch {
         // fallback
       }
-      const isProLocal = typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
+      const isProLocal =
+        typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
       return {
         ok: true as const,
         entitlement: {
@@ -228,9 +245,10 @@ function Dashboard() {
   });
 
   const wallets = useMemo(() => walletsQuery.data ?? [], [walletsQuery.data]);
-  const isProLocal = typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
+  const isProLocal =
+    typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
   const isPro = Boolean(
-    isProLocal || (entitlementQuery.data?.ok && entitlementQuery.data.entitlement?.isActivePro)
+    isProLocal || (entitlementQuery.data?.ok && entitlementQuery.data.entitlement?.isActivePro),
   );
   const walletLimit = isPro ? 100 : (limitQuery.data ?? 10);
   const user = userQuery.data;
@@ -315,6 +333,7 @@ function Dashboard() {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["wallets"] }),
       qc.invalidateQueries({ queryKey: ["watchlist-confluence"] }),
+      qc.invalidateQueries({ queryKey: ["watchlist-health"] }),
       qc.invalidateQueries({ queryKey: ["limit"] }),
     ]);
   };
@@ -398,7 +417,9 @@ function Dashboard() {
         if (local) {
           try {
             const list: SyncableWallet[] = JSON.parse(local);
-            const updated = list.map((w) => (w.id === id ? { ...w, is_paused: !currentPaused } : w));
+            const updated = list.map((w) =>
+              w.id === id ? { ...w, is_paused: !currentPaused } : w,
+            );
             localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(updated));
           } catch {
             // ignore
@@ -413,7 +434,11 @@ function Dashboard() {
   }
 
   async function handleRemoveWallet(id: string) {
-    if (!window.confirm("Remove this wallet from your watchlist? Historical activity will remain recorded.")) {
+    if (
+      !window.confirm(
+        "Remove this wallet from your watchlist? Historical activity will remain recorded.",
+      )
+    ) {
       return;
     }
     const targetWallet = wallets.find((w) => w.id === id);
@@ -523,181 +548,189 @@ function Dashboard() {
 
         <main className="flex-1 px-4 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10 max-w-5xl w-full mx-auto">
           <div key={activeTab} className="cadelyt-enter space-y-8">
-          {/* TAB 1: OVERVIEW */}
-          {activeTab === "overview" && (
-            <DashboardOverview
-              wallets={wallets}
-              selectedWalletId={selectedWallet?.id}
-              walletLimit={walletLimit}
-              isPro={isPro}
-              onNavigateTab={setActiveTab}
-              onSelectWallet={(id) => {
-                setSelectedWalletId(id);
-                setActiveTab("activity");
-              }}
-              isTelegramLinked={isTelegramLinked}
-            />
-          )}
-
-          {/* TAB 2: TRACKED WALLETS */}
-          {activeTab === "wallets" && (
-            <div className="space-y-6">
-              <WalletTrackerForm
-                onAddWallet={handleAddWallet}
-                walletCount={wallets.length}
+            {/* TAB 1: OVERVIEW */}
+            {activeTab === "overview" && (
+              <DashboardOverview
+                wallets={wallets}
+                selectedWalletId={selectedWallet?.id}
                 walletLimit={walletLimit}
                 isPro={isPro}
-                existingAddresses={wallets.map((w) => w.address)}
-                onUpgradeClick={() => setActiveTab("billing")}
-              />
-
-              <TrackedWalletsList
-                wallets={wallets}
-                isLoading={walletsQuery.isLoading}
-                selectedWalletId={selectedWalletId}
-                onSelectWallet={setSelectedWalletId}
-                onTogglePause={handleTogglePause}
-                onRenameWallet={handleRenameWallet}
-                onRemoveWallet={handleRemoveWallet}
-                onSecurityScan={(id) => {
-                  setSelectedWalletId(id);
-                  setActiveTab("intelligence");
-                }}
                 onNavigateTab={setActiveTab}
-              />
-
-              {/* Compact Activity Snapshot for selected wallet */}
-              {selectedWallet && (
-                <div className="pt-2">
-                  <WalletActivityPanel
-                    walletId={selectedWallet.id}
-                    address={selectedWallet.address}
-                    walletLabel={selectedWallet.label || undefined}
-                    isPro={isPro}
-                    initialNoiseFilter="swap"
-                    compact={true}
-                    onFocusFullScreen={() => setActiveTab("activity")}
-                    onClose={() => setSelectedWalletId(null)}
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 3: LIVE ACTIVITY ENGINE */}
-          {activeTab === "activity" && (
-            <div className="space-y-4">
-              {wallets.length === 0 ? (
-                <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 p-10 sm:p-12 text-center space-y-4 backdrop-blur-xl">
-                  <h3 className="text-base font-semibold text-white tracking-tight">
-                    No Monitored Wallets
-                  </h3>
-                  <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
-                    Add a Solana address to start streaming live transactions and Activity Intelligence.
-                  </p>
-                  <button
-                    onClick={() => setActiveTab("wallets")}
-                    className="inline-flex items-center justify-center h-10 px-6 text-xs font-semibold bg-white text-black hover:bg-zinc-200 rounded-full transition-all cursor-pointer"
-                  >
-                    Track a Wallet
-                  </button>
-                </div>
-              ) : selectedWallet ? (
-                <div className="space-y-4">
-                  {wallets.length > 1 && (
-                    <div className="cadelyt-linear-panel flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-xs font-sans">
-                      <span className="text-[11px] uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-2">
-                        <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-                        Streaming Target
-                      </span>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {wallets.map((w) => (
-                          <button
-                            key={w.id}
-                            onClick={() => setSelectedWalletId(w.id)}
-                            className={`px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
-                              selectedWallet.id === w.id
-                                ? "bg-[rgba(255,255,255,0.14)] text-white border border-white/[0.32] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_6px_16px_-6px_rgba(0,0,0,0.65)] font-semibold"
-                                : "text-zinc-400 hover:text-white bg-[rgba(255,255,255,0.03)] border border-white/[0.07] hover:border-white/[0.18]"
-                            }`}
-                          >
-                            {w.label || w.address.slice(0, 6)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <WalletActivityPanel
-                    walletId={selectedWallet.id}
-                    address={selectedWallet.address}
-                    walletLabel={selectedWallet.label || undefined}
-                    isPro={isPro}
-                    initialNoiseFilter="swap"
-                  />
-                </div>
-              ) : null}
-            </div>
-          )}
-
-          {/* TAB 4: ACTIVITY INTELLIGENCE */}
-          {activeTab === "intelligence" && (
-            <ActivityIntelligenceView
-              wallets={wallets}
-              selectedWalletId={selectedWalletId}
-              onNavigateTab={setActiveTab}
-              onSelectWallet={setSelectedWalletId}
-            />
-          )}
-
-          {/* TAB 4.5: 7-DAY LEADERBOARD */}
-          {activeTab === "leaderboard" && (
-            <LeaderboardView
-              isPro={isPro}
-              walletCount={wallets.length}
-              onNavigateTab={setActiveTab}
-              onTrackWallet={async (address) => {
-                await handleAddWallet({ address, label: "", tags: ["smart-money"] });
-              }}
-              onInspectWallet={(address) => {
-                const found = wallets.find((w) => w.address.toLowerCase() === address.toLowerCase());
-                if (found) {
-                  setSelectedWalletId(found.id);
+                onSelectWallet={(id) => {
+                  setSelectedWalletId(id);
                   setActiveTab("activity");
-                } else {
-                  setActiveTab("intelligence");
-                }
-              }}
-            />
-          )}
-
-          {/* TAB 5: REFERRAL & REVENUE SHARE */}
-          {activeTab === "referral" && (
-            <div className="space-y-4">
-              <ReferralEarningsView
-                userWalletAddress={user?.user_metadata ? (user.user_metadata["wallet_address"] as string | undefined) : undefined}
-                userId={user?.id}
+                }}
+                isTelegramLinked={isTelegramLinked}
+                onPauseWallet={handleTogglePause}
               />
-            </div>
-          )}
+            )}
 
-          {/* TAB 6: BILLING & QUOTA */}
-          {activeTab === "billing" && (
-            <div className="space-y-4">
-              <BillingStatusCard />
-            </div>
-          )}
+            {/* TAB 2: TRACKED WALLETS */}
+            {activeTab === "wallets" && (
+              <div className="space-y-6">
+                <WalletTrackerForm
+                  onAddWallet={handleAddWallet}
+                  walletCount={wallets.length}
+                  walletLimit={walletLimit}
+                  isPro={isPro}
+                  existingAddresses={wallets.map((w) => w.address)}
+                  onUpgradeClick={() => setActiveTab("billing")}
+                />
 
-          {/* TAB 7: SETTINGS */}
-          {activeTab === "settings" && (
-            <div className="space-y-4">
-              <DashboardSettingsView
-                userId={user?.id}
-                userEmail={user?.email}
-                onSignOut={handleSignOut}
+                <TrackedWalletsList
+                  wallets={wallets}
+                  isLoading={walletsQuery.isLoading}
+                  selectedWalletId={selectedWalletId}
+                  onSelectWallet={setSelectedWalletId}
+                  onTogglePause={handleTogglePause}
+                  onRenameWallet={handleRenameWallet}
+                  onRemoveWallet={handleRemoveWallet}
+                  onSecurityScan={(id) => {
+                    setSelectedWalletId(id);
+                    setActiveTab("intelligence");
+                  }}
+                  onNavigateTab={setActiveTab}
+                />
+
+                {/* Compact Activity Snapshot for selected wallet */}
+                {selectedWallet && (
+                  <div className="pt-2">
+                    <WalletActivityPanel
+                      walletId={selectedWallet.id}
+                      address={selectedWallet.address}
+                      walletLabel={selectedWallet.label || undefined}
+                      isPro={isPro}
+                      initialNoiseFilter="clean"
+                      compact={true}
+                      onFocusFullScreen={() => setActiveTab("activity")}
+                      onClose={() => setSelectedWalletId(null)}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 3: LIVE ACTIVITY ENGINE */}
+            {activeTab === "activity" && (
+              <div className="space-y-4">
+                {wallets.length === 0 ? (
+                  <div className="rounded-3xl border border-white/[0.08] bg-zinc-950/60 p-10 sm:p-12 text-center space-y-4 backdrop-blur-xl">
+                    <h3 className="text-base font-semibold text-white tracking-tight">
+                      No Monitored Wallets
+                    </h3>
+                    <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
+                      Add a Solana address to start streaming live transactions and Activity
+                      Intelligence.
+                    </p>
+                    <button
+                      onClick={() => setActiveTab("wallets")}
+                      className="inline-flex items-center justify-center h-10 px-6 text-xs font-semibold bg-white text-black hover:bg-zinc-200 rounded-full transition-all cursor-pointer"
+                    >
+                      Track a Wallet
+                    </button>
+                  </div>
+                ) : selectedWallet ? (
+                  <div className="space-y-4">
+                    {wallets.length > 1 && (
+                      <div className="cadelyt-linear-panel flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-xs font-sans">
+                        <span className="text-[11px] uppercase tracking-[0.14em] text-zinc-400 flex items-center gap-2">
+                          <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                          Streaming Target
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {wallets.map((w) => (
+                            <button
+                              key={w.id}
+                              onClick={() => setSelectedWalletId(w.id)}
+                              className={`px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
+                                selectedWallet.id === w.id
+                                  ? "bg-[rgba(255,255,255,0.14)] text-white border border-white/[0.32] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_6px_16px_-6px_rgba(0,0,0,0.65)] font-semibold"
+                                  : "text-zinc-400 hover:text-white bg-[rgba(255,255,255,0.03)] border border-white/[0.07] hover:border-white/[0.18]"
+                              }`}
+                            >
+                              {w.label || w.address.slice(0, 6)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <WalletActivityPanel
+                      walletId={selectedWallet.id}
+                      address={selectedWallet.address}
+                      walletLabel={selectedWallet.label || undefined}
+                      isPro={isPro}
+                      initialNoiseFilter="clean"
+                    />
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {/* TAB 4: ACTIVITY INTELLIGENCE */}
+            {activeTab === "intelligence" && (
+              <ActivityIntelligenceView
+                wallets={wallets}
+                selectedWalletId={selectedWalletId}
+                onNavigateTab={setActiveTab}
+                onSelectWallet={setSelectedWalletId}
               />
-            </div>
-          )}
+            )}
+
+            {/* TAB 4.5: 7-DAY LEADERBOARD */}
+            {activeTab === "leaderboard" && (
+              <LeaderboardView
+                isPro={isPro}
+                walletCount={wallets.length}
+                onNavigateTab={setActiveTab}
+                onTrackWallet={async (address) => {
+                  await handleAddWallet({ address, label: "", tags: ["smart-money"] });
+                }}
+                onInspectWallet={(address) => {
+                  const found = wallets.find(
+                    (w) => w.address.toLowerCase() === address.toLowerCase(),
+                  );
+                  if (found) {
+                    setSelectedWalletId(found.id);
+                    setActiveTab("activity");
+                  } else {
+                    setActiveTab("intelligence");
+                  }
+                }}
+              />
+            )}
+
+            {/* TAB 5: REFERRAL & REVENUE SHARE */}
+            {activeTab === "referral" && (
+              <div className="space-y-4">
+                <ReferralEarningsView
+                  userWalletAddress={
+                    user?.user_metadata
+                      ? (user.user_metadata["wallet_address"] as string | undefined)
+                      : undefined
+                  }
+                  userId={user?.id}
+                />
+              </div>
+            )}
+
+            {/* TAB 6: BILLING & QUOTA */}
+            {activeTab === "billing" && (
+              <div className="space-y-4">
+                <BillingStatusCard />
+              </div>
+            )}
+
+            {/* TAB 7: SETTINGS */}
+            {activeTab === "settings" && (
+              <div className="space-y-4">
+                <DashboardSettingsView
+                  userId={user?.id}
+                  userEmail={user?.email}
+                  onSignOut={handleSignOut}
+                />
+              </div>
+            )}
           </div>
         </main>
       </div>

@@ -33,6 +33,8 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { explorerAccountUrl, shortAddress, formatLamportsToSol } from "@/lib/solana";
 import { getConnectedWallet, payInvoiceWithWallet } from "@/lib/wallet/payment";
+import { PLAN_WALLET_LIMITS } from "@/lib/plans";
+import { captureAnalyticsEvent } from "@/lib/analytics";
 
 export interface BillingStatusCardProps {
   isProduction?: boolean;
@@ -42,15 +44,27 @@ type EntitlementQueryData =
   | {
       ok: true;
       entitlement: {
-        planId: "free" | "pro";
+        planId: "free" | "starter" | "pro";
         walletLimit: number;
         isActivePro: boolean;
+        isPaid?: boolean;
+        isTrial?: boolean;
+        features?: { walletIntel: boolean; confluence: boolean; conviction: boolean };
         currentPeriodEnd: string | null;
         billingEnabled?: boolean;
         isProduction?: boolean;
       };
     }
   | { ok: false; error: string };
+
+/** The three purchasable tiers, in price order. Amounts come from plans.ts. */
+type PurchasableTierId = "trial" | "starter" | "pro";
+
+const PAID_TIER_OPTIONS: Array<{ id: PurchasableTierId; label: string; price: string }> = [
+  { id: "trial", label: "7-day Trial", price: "$5 once" },
+  { id: "starter", label: "Starter", price: "$19 / mo" },
+  { id: "pro", label: "Pro", price: "$49 / mo" },
+];
 
 export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const qc = useQueryClient();
@@ -73,6 +87,8 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [renewalMode, setRenewalMode] = useState<"manual" | "auto_renew">("manual");
+  /** Which tier the checkout button buys. Pro stays the default anchor price. */
+  const [selectedPlanId, setSelectedPlanId] = useState<PurchasableTierId>("pro");
 
   const foundingQuery = useQuery({
     queryKey: ["founding-pass-status"],
@@ -156,7 +172,8 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
           return res;
         }
         if (res?.ok && res.entitlement) {
-          const isProLocal = typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
+          const isProLocal =
+            typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
           if (isProLocal && !res.entitlement.isActivePro) {
             return {
               ok: true,
@@ -177,19 +194,28 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
         console.warn("Failed to fetch entitlement from server", err);
       }
 
-      const isProLocal = typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
+      const isProLocal =
+        typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
       return {
         ok: true,
         entitlement: {
           planId: isProLocal ? ("pro" as const) : ("free" as const),
-          walletLimit: isProLocal ? 100 : 10,
+          walletLimit: isProLocal ? 100 : 5,
           isActivePro: isProLocal,
+          isPaid: isProLocal,
+          isTrial: false,
+          features: {
+            walletIntel: isProLocal,
+            confluence: isProLocal,
+            conviction: isProLocal,
+          },
           currentPeriodEnd: isProLocal
             ? localStorage.getItem("cadelyt_pro_period_end") ||
               new Date(Date.now() + 30 * 86400000).toISOString()
             : null,
           billingEnabled: true,
-          isProduction: typeof window !== "undefined" ? window.location.hostname.includes("cadelyt.com") : true,
+          isProduction:
+            typeof window !== "undefined" ? window.location.hostname.includes("cadelyt.com") : true,
         },
       };
     },
@@ -200,26 +226,49 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const resolvedIsProduction = isProduction ?? entitlement?.isProduction ?? false;
   const checkoutBusy = isGeneratingInvoice || isWalletPaying || isSettling;
   const daysRemaining = entitlement?.currentPeriodEnd
-    ? Math.max(0, Math.ceil((new Date(entitlement.currentPeriodEnd).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+    ? Math.max(
+        0,
+        Math.ceil(
+          (new Date(entitlement.currentPeriodEnd).getTime() - Date.now()) / (1000 * 60 * 60 * 24),
+        ),
+      )
     : null;
+  /** Trial resolves to the Pro feature set but must not be sold as "Pro". */
+  const activePlanLabel = entitlement?.isTrial
+    ? "7-day Trial"
+    : entitlement?.planId === "starter"
+      ? "Starter"
+      : entitlement?.planId === "pro"
+        ? "Pro"
+        : "Free";
 
   function syncActivatedEntitlement() {
     const cached = qc.getQueryData<EntitlementQueryData>(["user-entitlement"]);
+    // The trial is 7 days; Starter/Pro are monthly.
+    const periodDays = selectedPlanId === "trial" ? 7 : 30;
+    const periodMs = periodDays * 86_400_000;
     const existingPeriodEnd =
       cached?.ok && cached.entitlement.currentPeriodEnd
         ? new Date(cached.entitlement.currentPeriodEnd)
         : null;
     const periodEnd =
       existingPeriodEnd && existingPeriodEnd.getTime() > Date.now()
-        ? new Date(existingPeriodEnd.getTime() + 30 * 86_400_000)
-        : new Date(Date.now() + 30 * 86_400_000);
+        ? new Date(existingPeriodEnd.getTime() + periodMs)
+        : new Date(Date.now() + periodMs);
 
     qc.setQueryData<EntitlementQueryData>(["user-entitlement"], () => ({
       ok: true,
       entitlement: {
-        planId: "pro",
-        walletLimit: 100,
-        isActivePro: true,
+        planId: selectedPlanId === "starter" ? "starter" : "pro",
+        walletLimit: selectedPlanId === "starter" ? 25 : 100,
+        isActivePro: selectedPlanId !== "starter",
+        isPaid: true,
+        isTrial: selectedPlanId === "trial",
+        features: {
+          walletIntel: true,
+          confluence: selectedPlanId !== "starter",
+          conviction: selectedPlanId !== "starter",
+        },
         currentPeriodEnd: periodEnd.toISOString(),
         billingEnabled: cached?.ok ? (cached.entitlement.billingEnabled ?? true) : true,
         isProduction: resolvedIsProduction,
@@ -316,17 +365,20 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   async function handleCreateInvoice(walletCheckout = false) {
     setIsGeneratingInvoice(true);
     try {
-      const res = await createInvoice({ data: { planId: "pro" } });
+      const res = await createInvoice({ data: { planId: selectedPlanId } });
       if (!res?.ok || !res.invoice) {
         toast.error("Could not create a secure invoice. Please try again.");
         return;
       }
 
       setActiveInvoice(res.invoice);
+      // No-op unless the visitor accepted analytics (see src/lib/analytics.ts).
+      captureAnalyticsEvent("billing_invoice_created", { plan: selectedPlanId });
       if (walletCheckout) {
         await runWalletCheckout(res.invoice);
       } else {
-        toast.success("Pilot Pro invoice issued. Complete payment within 1 hour.");
+        const tierLabel = PAID_TIER_OPTIONS.find((t) => t.id === selectedPlanId)?.label ?? "Plan";
+        toast.success(`${tierLabel} invoice issued. Complete payment within 1 hour.`);
       }
     } catch (err) {
       console.warn("Server createInvoice call failed:", err);
@@ -441,7 +493,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
               variant="secondary"
               className="rounded-full bg-[rgba(255,255,255,0.06)] text-zinc-200 border border-white/[0.12] font-sans text-xs gap-1 py-1 px-3"
             >
-              Free Plan (3 wallets)
+              Free Plan ({PLAN_WALLET_LIMITS.free} wallets)
             </Badge>
           )}
         </div>
@@ -459,11 +511,14 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-white" />
                   <span className="text-xs font-semibold uppercase tracking-wider text-zinc-200 font-sans">
-                    Founding Trader Pass · {foundingStatus.remainingSlots}/{foundingStatus.totalSlots} Free Slots Left
+                    Founding Trader Pass · {foundingStatus.remainingSlots}/
+                    {foundingStatus.totalSlots} Free Slots Left
                   </span>
                 </div>
                 <p className="text-xs text-zinc-300 max-w-xl leading-relaxed">
-                  First 20 traders get <strong>30 days of Pro Pilot free</strong> (25 wallets, sub-second Telegram alerts, full AML &amp; Confluence Radar). Anti-bot guard: connected wallet requires &ge; 0.01 SOL.
+                  First 20 traders get <strong>30 days of Pro Pilot free</strong> (25 wallets,
+                  sub-second Telegram alerts, full AML &amp; Confluence Radar). Anti-bot guard:
+                  connected wallet requires &ge; 0.01 SOL.
                 </p>
               </div>
               <Button
@@ -500,12 +555,12 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
               <div className="cadelyt-prism rounded-2xl p-4 sm:p-5 space-y-3 text-xs">
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Plan Tier</span>
-                  <span className="font-semibold text-white font-sans">Pro Pilot</span>
+                  <span className="font-semibold text-white font-sans">{activePlanLabel}</span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Monitored Wallets Allowed</span>
                   <span className="font-medium text-zinc-100 font-sans">
-                    Up to 25 wallets
+                    Up to {entitlement.walletLimit} wallets
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
@@ -539,7 +594,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Wallet Capacity</span>
-                  <span className="font-medium text-zinc-100 font-sans">3 tracked wallets</span>
+                  <span className="font-medium text-zinc-100 font-sans">
+                    {PLAN_WALLET_LIMITS.free} tracked wallets
+                  </span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-400">Sync Scope</span>
@@ -556,8 +613,8 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
               <HelpCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-200" />
               <span>
                 {entitlement?.isActivePro
-                  ? "Pro Pilot includes up to 25 wallets, 5-minute sync cadence, and real-time alert notifications."
-                  : "CADELYT uses atomic Solana payment settlement. Entitlements automatically drop back to the Free plan if a period ends without a renewed pilot invoice settlement."}
+                  ? `${activePlanLabel} includes up to ${entitlement.walletLimit} tracked wallets, real-time Telegram alerts${entitlement?.features?.confluence ? ", and multi-wallet confluence" : ""}.`
+                  : "CADELYT uses atomic Solana payment settlement. Entitlements automatically drop back to the Free plan if a period ends without a renewed invoice settlement."}
               </span>
             </div>
           </div>
@@ -589,19 +646,24 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                 >
                   {entitlement?.isActivePro && daysRemaining !== null
                     ? `${daysRemaining} Days Left`
-                    : "30 Days"}
+                    : selectedPlanId === "trial"
+                      ? "7 Days"
+                      : "30 Days"}
                 </span>
               </div>
 
               {entitlement?.isActivePro ? (
                 <div className="mt-2.5 space-y-2.5">
                   <p className="text-xs text-zinc-300 leading-relaxed font-light">
-                    Your account is actively running on <strong className="text-white font-medium">Pro Pilot Tier</strong> with all priority features unlocked. You can optionally stack +30 days anytime to extend your term.
+                    Your account is actively running on{" "}
+                    <strong className="text-white font-medium">{activePlanLabel}</strong> with all
+                    priority features unlocked. You can optionally stack another period anytime to
+                    extend your term.
                   </p>
                   <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 text-xs space-y-1.5">
                     <div className="flex items-center gap-2 text-emerald-300 font-medium text-[11px]">
                       <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                      <span>25 Monitored Wallet Slots (Full Access)</span>
+                      <span>{entitlement.walletLimit} Monitored Wallet Slots (Full Access)</span>
                     </div>
                     <div className="flex items-center gap-2 text-emerald-300 font-medium text-[11px]">
                       <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
@@ -615,7 +677,12 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                 </div>
               ) : (
                 <p className="mt-2.5 text-xs text-zinc-300 leading-relaxed font-light">
-                  Unlock high-velocity telemetry: <strong className="text-white font-medium">&lt;2s Telegram dispatch</strong>, <strong className="text-white font-medium">MEV noise quarantining</strong>, and deep address forensics across up to 100 priority targets. Pro Pilot: <strong className="text-white font-semibold">$49 / month</strong> (or 49 USDC / SOL).
+                  Unlock high-velocity telemetry:{" "}
+                  <strong className="text-white font-medium">&lt;2s Telegram dispatch</strong>,{" "}
+                  <strong className="text-white font-medium">MEV noise quarantining</strong>, and
+                  deep address forensics across up to 100 priority targets. Pro Pilot:{" "}
+                  <strong className="text-white font-semibold">$49 / month</strong> (or 49 USDC /
+                  SOL).
                 </p>
               )}
 
@@ -642,14 +709,19 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      toast.info("Auto-Renew requires an On-Chain Escrow Program (in roadmap). Manual renewal is currently active.");
+                      toast.info(
+                        "Auto-Renew requires an On-Chain Escrow Program (in roadmap). Manual renewal is currently active.",
+                      );
                     }}
                     className="p-2.5 rounded-xl border border-white/[0.06] bg-black/40 text-zinc-500 text-left transition-all opacity-70 cursor-not-allowed"
                     title="Roadmap feature — requires on-chain program"
                   >
                     <div className="flex items-center gap-1.5 font-semibold text-zinc-400">
                       <span>Auto-Renew</span>
-                      <Badge variant="outline" className="text-[9px] py-0 px-1 border-white/10 text-zinc-500">
+                      <Badge
+                        variant="outline"
+                        className="text-[9px] py-0 px-1 border-white/10 text-zinc-500"
+                      >
                         Roadmap
                       </Badge>
                     </div>
@@ -862,6 +934,26 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
 
             {!activeInvoice && (
               <div className="pt-4">
+                {/* Tier chooser: the invoice amount and period follow the tier. */}
+                <div className="mb-2 grid grid-cols-3 gap-1.5">
+                  {PAID_TIER_OPTIONS.map((tier) => (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      onClick={() => setSelectedPlanId(tier.id)}
+                      aria-pressed={selectedPlanId === tier.id}
+                      className={cn(
+                        "rounded-xl border px-2 py-2 text-[11px] font-semibold transition-colors cursor-pointer",
+                        selectedPlanId === tier.id
+                          ? "border-white bg-white text-black"
+                          : "border-white/15 bg-white/[0.03] text-zinc-300 hover:border-white/40",
+                      )}
+                    >
+                      {tier.label}
+                      <span className="block text-[10px] font-normal opacity-75">{tier.price}</span>
+                    </button>
+                  ))}
+                </div>
                 <Button
                   onClick={() => handleCreateInvoice(true)}
                   disabled={checkoutBusy || entitlement?.billingEnabled === false}
@@ -874,6 +966,10 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                     </>
                   ) : entitlement?.billingEnabled === false ? (
                     "Payments Paused (Treasury Unconfigured)"
+                  ) : selectedPlanId === "trial" ? (
+                    "Start 7-day trial ($5 USD / SOL)"
+                  ) : selectedPlanId === "starter" ? (
+                    "Upgrade to Starter ($19 USD / SOL)"
                   ) : entitlement?.isActivePro ? (
                     "Extend Pro Pilot (+30 Days · $49 USD / 49 USDC)"
                   ) : (

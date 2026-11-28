@@ -1,0 +1,21 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+build/
+.next/
+.vercel/
+.nitro/
+.output/
+
+# Logs & Temp / Scratch
+*.log
+scratch/
+*.png
+*.jpg
+*.jpeg
+
+# Lockfiles & Heavy Data
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+*.csv

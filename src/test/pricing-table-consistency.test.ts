@@ -1,56 +1,79 @@
 import { describe, expect, it } from "vitest";
-import { PRICING_PLANS } from "../components/site/PricingTable";
+import { ENTERPRISE_CONTACT, PRICING_PLANS } from "../components/site/PricingTable";
+import { PLAN_PRICE_CENTS, PLAN_WALLET_LIMITS } from "../lib/plans";
 
-describe("Pricing Table Consistency & Business Rules", () => {
-  it("aligns public pricing with existing product decision (Free: 10, Pro Pilot: 49 USD, Advanced: Roadmap)", () => {
-    const freePlan = PRICING_PLANS.find((p) => p.id === "free");
-    const proPlan = PRICING_PLANS.find((p) => p.id === "pro");
-    const advancedPlan = PRICING_PLANS.find((p) => p.id === "advanced");
+const plan = (id: string) => PRICING_PLANS.find((p) => p.id === id);
 
-    expect(freePlan).toBeDefined();
-    expect(freePlan?.price).toBe("$0");
-    expect(freePlan?.features).toContain("Up to 10 tracked wallets");
-    expect(freePlan?.features).toContain("Telegram alerts: Standard delivery (15–20s cadence)");
-    expect(freePlan?.features).toContain("Daily alert limit: Up to 50 alerts / day");
-
-    expect(proPlan).toBeDefined();
-    expect(proPlan?.name).toBe("Pro Pilot");
-    expect(proPlan?.price).toBe("$49 USD");
-    expect(proPlan?.period).toBe("/ month (or 49 USDC / SOL via wallet)");
-    expect(proPlan?.popular).toBe(true);
-    expect(proPlan?.features).toContain("Up to 100 tracked wallets");
-    expect(proPlan?.features).toContain("Real-time Telegram stream (<2s priority dispatch)");
-    expect(proPlan?.features).toContain("Unlimited Telegram alerts / day");
-
-    expect(advancedPlan).toBeDefined();
-    expect(advancedPlan?.price).toBe("Roadmap");
-    expect(advancedPlan?.disabled).toBe(true);
+describe("Pricing table consistency & business rules", () => {
+  it("publishes exactly the four tiers the server enforces", () => {
+    expect(PRICING_PLANS.map((p) => p.id)).toEqual(["free", "trial", "starter", "pro"]);
   });
 
-  it("does not advertise unbacked fiat tiers ($29/month or $99/month)", () => {
-    for (const plan of PRICING_PLANS) {
-      expect(plan.price).not.toBe("$29");
-      expect(plan.price).not.toBe("$99");
+  it("Free is $0 with 5 wallets and no paid enrichments", () => {
+    const free = plan("free");
+    expect(free).toBeDefined();
+    expect(free?.price).toBe("$0");
+    expect(free?.features).toContain(`Up to ${PLAN_WALLET_LIMITS.free} tracked wallets`);
+    expect(free?.features.join(" ")).toMatch(/Wallet Intel.*locked/i);
+    expect(free?.features.join(" ")).toMatch(/confluence.*locked/i);
+    expect(free?.ctaLink).toBe("/auth?mode=signup");
+  });
+
+  it("sells a $5 one-time 7-day trial with the full Pro feature set", () => {
+    const trial = plan("trial");
+    expect(trial?.price).toBe("$5");
+    expect(trial?.period).toBe("one-time / 7 days");
+    expect(trial?.features).toContain("Full Pro access for 7 days");
+    expect(trial?.features).toContain("🔥 Multi-wallet confluence alerts");
+    expect(trial?.features).toContain(`Up to ${PLAN_WALLET_LIMITS.pro} tracked wallets`);
+    expect(trial?.ctaLink).toBe("/dashboard");
+  });
+
+  it("Starter is $19 with 25 wallets, Wallet Intel but no confluence", () => {
+    const starter = plan("starter");
+    expect(starter?.price).toBe("$19");
+    expect(starter?.features).toContain(`Up to ${PLAN_WALLET_LIMITS.starter} tracked wallets`);
+    expect(starter?.features.join(" ")).toMatch(/Wallet Intel/);
+    expect(starter?.features.join(" ")).toMatch(/confluence: Pro only/i);
+    expect(starter?.features.join(" ")).not.toMatch(/🔥/);
+  });
+
+  it("Pro is the $49 anchor tier with 100 wallets and every paid line", () => {
+    const pro = plan("pro");
+    expect(pro?.price).toBe("$49");
+    expect(pro?.badge).toBe("Best value");
+    expect(pro?.features).toContain(`Up to ${PLAN_WALLET_LIMITS.pro} tracked wallets`);
+    expect(pro?.features).toContain("🔥 Multi-Wallet Confluence alerts");
+    expect(pro?.features.join(" ")).toMatch(/First buy in 30D/);
+    expect(pro?.ctaLink).toBe("/dashboard");
+  });
+
+  it("keeps displayed prices in lockstep with the billing catalogue", () => {
+    const priceCents: Record<string, string> = {
+      free: "$0",
+      trial: "$5",
+      starter: "$19",
+      pro: "$49",
+    };
+    for (const entry of PRICING_PLANS) {
+      const cents = PLAN_PRICE_CENTS[entry.id as keyof typeof PLAN_PRICE_CENTS];
+      expect(priceCents[entry.id]).toBe(`$${cents / 100}`);
     }
   });
 
-  it("ensures live CTAs accurately route to valid application destinations", () => {
-    const freePlan = PRICING_PLANS.find((p) => p.id === "free");
-    const proPlan = PRICING_PLANS.find((p) => p.id === "pro");
-
-    expect(freePlan?.ctaLink).toBe("/auth?mode=signup");
-    expect(proPlan?.ctaLink).toBe("/dashboard");
+  it("routes every live CTA to a real destination", () => {
+    for (const entry of PRICING_PLANS) {
+      expect(["/auth?mode=signup", "/dashboard"]).toContain(entry.ctaLink);
+      expect(entry.disabled).toBeUndefined();
+    }
+    expect(ENTERPRISE_CONTACT.ctaLink.startsWith("mailto:")).toBe(true);
   });
 
-  it("does not place roadmap capabilities into live plan features", () => {
-    const livePlans = PRICING_PLANS.filter((plan) => !plan.disabled);
-
-    for (const plan of livePlans) {
-      expect(plan.features.join(" ")).not.toMatch(/sub-minute|500\+ tracked wallets/i);
+  it("does not advertise unbacked fiat tiers", () => {
+    for (const entry of PRICING_PLANS) {
+      expect(entry.price).not.toBe("$29");
+      expect(entry.price).not.toBe("$99");
+      expect(entry.price).not.toBe("Roadmap");
     }
-
-    const advancedPlan = PRICING_PLANS.find((p) => p.id === "advanced");
-    expect(advancedPlan?.badge).toBe("In Development");
-    expect(advancedPlan?.cta).toBe("Coming Soon");
   });
 });

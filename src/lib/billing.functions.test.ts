@@ -152,6 +152,48 @@ describe("billing.functions server operations", () => {
       const free = computePlanLamports("free", {});
       expect(free.ok).toBe(false);
     });
+
+    it("prices the trial and starter tiers below Pro", () => {
+      const trial = computePlanLamports("trial", {});
+      const starter = computePlanLamports("starter", {});
+      expect(trial.ok).toBe(true);
+      expect(starter.ok).toBe(true);
+      if (trial.ok) expect(trial.lamports).toBe(6_000_000n);
+      if (starter.ok) expect(starter.lamports).toBe(20_000_000n);
+
+      const starterOverride = computePlanLamports("starter", { STARTER_LAMPORTS: "30000000" });
+      expect(starterOverride.ok).toBe(true);
+      if (starterOverride.ok) expect(starterOverride.lamports).toBe(30_000_000n);
+
+      const trialOverride = computePlanLamports("trial", { TRIAL_LAMPORTS: "7000000" });
+      expect(trialOverride.ok).toBe(true);
+      if (trialOverride.ok) expect(trialOverride.lamports).toBe(7_000_000n);
+    });
+
+    it("converts the USD list price when a SOL rate is configured", () => {
+      // $19 at $190/SOL = 0.1 SOL = 100,000,000 lamports
+      const starter = computePlanLamports("starter", { BILLING_SOL_USD: "190" });
+      expect(starter.ok).toBe(true);
+      if (starter.ok) expect(starter.lamports).toBe(100_000_000n);
+
+      // $49 at $196/SOL = 0.25 SOL
+      const pro = computePlanLamports("pro", { BILLING_SOL_USD: "196" });
+      expect(pro.ok).toBe(true);
+      if (pro.ok) expect(pro.lamports).toBe(250_000_000n);
+
+      // A malformed rate is ignored in favour of the pilot amount.
+      const malformed = computePlanLamports("pro", { BILLING_SOL_USD: "not-a-number" });
+      expect(malformed.ok).toBe(true);
+      if (malformed.ok) expect(malformed.lamports).toBe(50_000_000n);
+
+      // An explicit lamport override always wins over the rate.
+      const overridden = computePlanLamports("pro", {
+        BILLING_SOL_USD: "196",
+        PRO_LAMPORTS: "123",
+      });
+      expect(overridden.ok).toBe(true);
+      if (overridden.ok) expect(overridden.lamports).toBe(123n);
+    });
   });
 
   describe("Invoice Creation Authority and Validation", () => {
@@ -217,6 +259,88 @@ describe("billing.functions server operations", () => {
         expect(res.invoice.id).toBe("inv-abc-123");
         expect(res.invoice.recipient_address).toBe(VALID_TREASURY);
         expect(res.invoice.amount_lamports).toBe("50000000");
+      }
+    });
+
+    it("rejects the $5 trial when the account already paid for one", async () => {
+      const createInvoice = vi.fn();
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn().mockResolvedValue({
+          id: "trial",
+          name: "7-day Trial",
+          price_cents: 500,
+          wallet_limit: 100,
+        }),
+        getUserSubscription: vi.fn(),
+        countPaidInvoicesForPlan: vi.fn().mockResolvedValue(1),
+        createInvoice,
+        getInvoice: vi.fn(),
+        settlementClient: {} as SettlementClient,
+      };
+
+      const res = await executeCreateInvoice(mockDb, "user-123", "trial", {
+        CADELYT_BILLING_ADDRESS: VALID_TREASURY,
+      });
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error).toMatch(/trial has already been used/i);
+      expect(createInvoice).not.toHaveBeenCalled();
+    });
+
+    it("refuses plans that are not purchasable", async () => {
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn().mockResolvedValue({
+          id: "enterprise",
+          name: "Enterprise",
+          price_cents: 9900,
+          wallet_limit: 500,
+        }),
+        getUserSubscription: vi.fn(),
+        createInvoice: vi.fn(),
+        getInvoice: vi.fn(),
+        settlementClient: {} as SettlementClient,
+      };
+
+      const res = await executeCreateInvoice(mockDb, "user-123", "enterprise", {
+        CADELYT_BILLING_ADDRESS: VALID_TREASURY,
+      });
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error).toMatch(/unknown plan/i);
+    });
+
+    it("issues the 7-day trial invoice at the trial price", async () => {
+      const mockDb: BillingActionDb = {
+        getPlan: vi.fn().mockResolvedValue({
+          id: "trial",
+          name: "7-day Trial",
+          price_cents: 500,
+          wallet_limit: 100,
+        }),
+        getUserSubscription: vi.fn(),
+        countPaidInvoicesForPlan: vi.fn().mockResolvedValue(0),
+        createInvoice: vi.fn().mockImplementation(async (params) => ({
+          id: "inv-trial",
+          user_id: params.userId,
+          plan_id: params.planId,
+          amount_lamports: params.amountLamports,
+          recipient_address: params.recipientAddress,
+          network: params.network,
+          status: "pending",
+          expires_at: params.expiresAt.toISOString(),
+        })),
+        getInvoice: vi.fn(),
+        settlementClient: {} as SettlementClient,
+      };
+
+      const res = await executeCreateInvoice(mockDb, "user-123", "trial", {
+        CADELYT_BILLING_ADDRESS: VALID_TREASURY,
+      });
+
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.invoice.plan_id).toBe("trial");
+        expect(res.invoice.amount_lamports).toBe("6000000");
       }
     });
   });
@@ -699,10 +823,10 @@ describe("billing.functions server operations", () => {
   });
 
   describe("Entitlement Evaluation & Expiry Enforcement", () => {
-    it("assigns Free entitlement (10 wallets) when user has no subscription record", () => {
+    it("assigns Free entitlement (5 wallets) when user has no subscription record", () => {
       const ent = evaluateUserEntitlement(null);
       expect(ent.planId).toBe("free");
-      expect(ent.walletLimit).toBe(10);
+      expect(ent.walletLimit).toBe(5);
       expect(ent.isActivePro).toBe(false);
     });
 
@@ -719,7 +843,58 @@ describe("billing.functions server operations", () => {
       expect(ent.currentPeriodEnd).toBe(future);
     });
 
-    it("drops back to Free entitlement (10 wallets) when subscription current_period_end has elapsed", () => {
+    it("assigns Starter entitlement (25 wallets, Wallet Intel only) for an active starter plan", () => {
+      const future = new Date(Date.now() + 15 * 86400 * 1000).toISOString();
+      const ent = evaluateUserEntitlement({
+        plan_id: "starter",
+        status: "active",
+        current_period_end: future,
+      });
+      expect(ent.planId).toBe("starter");
+      expect(ent.walletLimit).toBe(25);
+      expect(ent.isPaid).toBe(true);
+      expect(ent.isActivePro).toBe(false);
+      expect(ent.features).toEqual({
+        walletIntel: true,
+        confluence: false,
+        conviction: false,
+      });
+    });
+
+    it("grants the full Pro feature set for an unexpired 7-day trial", () => {
+      const future = new Date(Date.now() + 5 * 86400 * 1000).toISOString();
+      const ent = evaluateUserEntitlement({
+        plan_id: "trial",
+        status: "active",
+        current_period_end: future,
+      });
+      expect(ent.planId).toBe("pro");
+      expect(ent.walletLimit).toBe(100);
+      expect(ent.isTrial).toBe(true);
+      expect(ent.isPaid).toBe(true);
+      expect(ent.isActivePro).toBe(true);
+      expect(ent.features).toEqual({
+        walletIntel: true,
+        confluence: true,
+        conviction: true,
+      });
+    });
+
+    it("drops an expired trial back to the 5-wallet Free tier", () => {
+      const past = new Date(Date.now() - 60_000).toISOString();
+      const ent = evaluateUserEntitlement({
+        plan_id: "trial",
+        status: "active",
+        current_period_end: past,
+      });
+      expect(ent.planId).toBe("free");
+      expect(ent.walletLimit).toBe(5);
+      expect(ent.isTrial).toBe(false);
+      expect(ent.isPaid).toBe(false);
+      expect(ent.features.walletIntel).toBe(false);
+    });
+
+    it("drops back to Free entitlement (5 wallets) when subscription current_period_end has elapsed", () => {
       const past = new Date(Date.now() - 2 * 86400 * 1000).toISOString();
       const ent = evaluateUserEntitlement({
         plan_id: "pro",
@@ -727,7 +902,7 @@ describe("billing.functions server operations", () => {
         current_period_end: past,
       });
       expect(ent.planId).toBe("free");
-      expect(ent.walletLimit).toBe(10);
+      expect(ent.walletLimit).toBe(5);
       expect(ent.isActivePro).toBe(false);
     });
 
@@ -738,7 +913,7 @@ describe("billing.functions server operations", () => {
         current_period_end: null,
       });
       expect(ent.planId).toBe("free");
-      expect(ent.walletLimit).toBe(10);
+      expect(ent.walletLimit).toBe(5);
       expect(ent.isActivePro).toBe(false);
     });
 
@@ -749,7 +924,7 @@ describe("billing.functions server operations", () => {
         current_period_end: "not-a-date",
       });
       expect(ent.planId).toBe("free");
-      expect(ent.walletLimit).toBe(10);
+      expect(ent.walletLimit).toBe(5);
       expect(ent.isActivePro).toBe(false);
     });
 
@@ -761,12 +936,12 @@ describe("billing.functions server operations", () => {
         current_period_end: future,
       });
       expect(ent.planId).toBe("free");
-      expect(ent.walletLimit).toBe(10);
+      expect(ent.walletLimit).toBe(5);
       expect(ent.isActivePro).toBe(false);
     });
 
     // PARITY (Part 6): the database test `C7` asserts that an `active` row whose
-    // plan_id has been downgraded to `free` yields 10. The application must agree,
+    // plan_id has been downgraded to `free` yields 5. The application must agree,
     // otherwise the two entitlement layers disagree about the same user.
     it("assigns Free entitlement when plan_id is free even if status/period look Pro", () => {
       const future = new Date(Date.now() + 15 * 86400 * 1000).toISOString();
@@ -776,7 +951,7 @@ describe("billing.functions server operations", () => {
         current_period_end: future,
       });
       expect(ent.planId).toBe("free");
-      expect(ent.walletLimit).toBe(10);
+      expect(ent.walletLimit).toBe(5);
       expect(ent.isActivePro).toBe(false);
     });
   });
@@ -986,7 +1161,9 @@ describe("billing.functions server operations", () => {
 
       expect(res.ok).toBe(false);
       if (!res.ok) {
-        expect(res.error).toBe("Invoice is not in a payable status or payment amount was insufficient.");
+        expect(res.error).toBe(
+          "Invoice is not in a payable status or payment amount was insufficient.",
+        );
         expect(res.retryable).toBe(false);
       }
     });
@@ -1018,7 +1195,9 @@ describe("billing.functions server operations", () => {
 
       expect(res.ok).toBe(false);
       if (!res.ok) {
-        expect(res.error).toBe("This transaction signature has already been used for another invoice.");
+        expect(res.error).toBe(
+          "This transaction signature has already been used for another invoice.",
+        );
         expect(res.retryable).toBe(false);
       }
     });

@@ -11,7 +11,9 @@ vi.mock("@/lib/billing.functions", async (importOriginal) => {
     getUserEntitlement: vi.fn(),
     createBillingInvoice: vi.fn(),
     submitPaymentSignature: vi.fn(),
-    getSolanaRecentBlockhash: vi.fn().mockResolvedValue({ ok: true, blockhash: "11111111111111111111111111111111" }),
+    getSolanaRecentBlockhash: vi
+      .fn()
+      .mockResolvedValue({ ok: true, blockhash: "11111111111111111111111111111111" }),
   };
 });
 
@@ -45,8 +47,11 @@ describe("BillingStatusCard Component", () => {
       ok: true,
       entitlement: {
         planId: "free",
-        walletLimit: 3,
+        walletLimit: 5,
         isActivePro: false,
+        isPaid: false,
+        isTrial: false,
+        features: { walletIntel: false, confluence: false, conviction: false },
         currentPeriodEnd: null,
       },
     });
@@ -55,9 +60,9 @@ describe("BillingStatusCard Component", () => {
 
     // Test mode badge must be unconditionally present
     expect(await screen.findByText("Test mode")).toBeInTheDocument();
-    expect(await screen.findByText("Free Plan (3 wallets)")).toBeInTheDocument();
+    expect(await screen.findByText("Free Plan (5 wallets)")).toBeInTheDocument();
     expect(screen.getByText("Free Tier")).toBeInTheDocument();
-    expect(screen.getByText("3 tracked wallets")).toBeInTheDocument();
+    expect(screen.getByText("5 tracked wallets")).toBeInTheDocument();
     // Free is a daily sync sweep, not a real-time stream.
     expect(screen.getByText("Core activity")).toBeInTheDocument();
     expect(screen.getByText("Daily sync sweep")).toBeInTheDocument();
@@ -73,6 +78,9 @@ describe("BillingStatusCard Component", () => {
         planId: "pro",
         walletLimit: 25,
         isActivePro: true,
+        isPaid: true,
+        isTrial: false,
+        features: { walletIntel: true, confluence: true, conviction: true },
         currentPeriodEnd: futureDate,
       },
     });
@@ -83,9 +91,8 @@ describe("BillingStatusCard Component", () => {
     expect(screen.getByText("Up to 25 wallets")).toBeInTheDocument();
     expect(screen.getByText("5-minute cadence")).toBeInTheDocument();
     expect(screen.getByText("Real-time notifications")).toBeInTheDocument();
-    expect(
-      screen.getByText(/5-minute sync cadence, and real-time alert notifications/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Sync Cadence")).toBeInTheDocument();
+    expect(screen.getByText("Dispatch Speed")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Extend Pro Pilot/i })).toBeInTheDocument();
   });
 
@@ -105,8 +112,11 @@ describe("BillingStatusCard Component", () => {
       ok: true,
       entitlement: {
         planId: "free",
-        walletLimit: 3,
+        walletLimit: 5,
         isActivePro: false,
+        isPaid: false,
+        isTrial: false,
+        features: { walletIntel: false, confluence: false, conviction: false },
         currentPeriodEnd: null,
       },
     });
@@ -139,8 +149,11 @@ describe("BillingStatusCard Component", () => {
       ok: true,
       entitlement: {
         planId: "free",
-        walletLimit: 3,
+        walletLimit: 5,
         isActivePro: false,
+        isPaid: false,
+        isTrial: false,
+        features: { walletIntel: false, confluence: false, conviction: false },
         currentPeriodEnd: null,
       },
     });
@@ -177,7 +190,8 @@ describe("BillingStatusCard Component", () => {
     // Type signature
     fireEvent.change(sigInput, {
       target: {
-        value: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+        value:
+          "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
       },
     });
 
@@ -188,7 +202,8 @@ describe("BillingStatusCard Component", () => {
       expect(billingFunctions.submitPaymentSignature).toHaveBeenCalledWith({
         data: {
           invoiceId: "inv-test-123",
-          signature: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
+          signature:
+            "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc",
         },
       });
     });
@@ -199,8 +214,11 @@ describe("BillingStatusCard Component", () => {
       ok: true,
       entitlement: {
         planId: "free",
-        walletLimit: 3,
+        walletLimit: 5,
         isActivePro: false,
+        isPaid: false,
+        isTrial: false,
+        features: { walletIntel: false, confluence: false, conviction: false },
         currentPeriodEnd: null,
       },
     });
@@ -216,8 +234,11 @@ describe("BillingStatusCard Component", () => {
       ok: true,
       entitlement: {
         planId: "free",
-        walletLimit: 3,
+        walletLimit: 5,
         isActivePro: false,
+        isPaid: false,
+        isTrial: false,
+        features: { walletIntel: false, confluence: false, conviction: false },
         currentPeriodEnd: null,
       },
     });
@@ -241,7 +262,9 @@ describe("BillingStatusCard Component", () => {
     fireEvent.click(invoiceBtn);
 
     expect(await screen.findByText("Expired")).toBeInTheDocument();
-    expect(screen.getByText(/Invoice expired\. Please generate a new invoice\./i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Invoice expired\. Please generate a new invoice\./i),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /New Invoice/i })).toBeInTheDocument();
   });
 
@@ -250,8 +273,11 @@ describe("BillingStatusCard Component", () => {
       ok: true,
       entitlement: {
         planId: "free",
-        walletLimit: 3,
+        walletLimit: 5,
         isActivePro: false,
+        isPaid: false,
+        isTrial: false,
+        features: { walletIntel: false, confluence: false, conviction: false },
         currentPeriodEnd: null,
         billingEnabled: false,
       },
@@ -259,7 +285,9 @@ describe("BillingStatusCard Component", () => {
 
     renderWithClient(<BillingStatusCard />);
 
-    expect(await screen.findByText(/On-chain pilot payments are temporarily paused/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/On-chain pilot payments are temporarily paused/i),
+    ).toBeInTheDocument();
     const btn = screen.getByRole("button", { name: /Payments Paused/i });
     expect(btn).toBeDisabled();
   });

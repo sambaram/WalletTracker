@@ -119,6 +119,7 @@ export function parseTelegramLinkUpdate(update: unknown): LinkUpdate {
 export type TelegramActionUpdate =
   | { kind: "link"; chatId: string; token: string }
   | { kind: "direct_link"; chatId: string; walletAddress: string }
+  | { kind: "watch_command"; chatId: string; walletAddress: string }
   | { kind: "referral"; chatId: string; referrerCode: string }
   | { kind: "points_command"; chatId: string }
   | { kind: "command"; chatId: string; command: string }
@@ -192,12 +193,24 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
     const text = typeof u.message.text === "string" ? u.message.text.trim() : "";
     if (chatId && text) {
       // Check for /link <wallet_address> or /start <wallet_address>
-      const linkMatch = /^\/(?:start|link)(?:@\w+)?(?:\s+([1-9A-HJ-NP-Za-km-z]{32,44}))\s*$/.exec(text);
+      const linkMatch = /^\/(?:start|link)(?:@\w+)?(?:\s+([1-9A-HJ-NP-Za-km-z]{32,44}))\s*$/.exec(
+        text,
+      );
       if (linkMatch && linkMatch[1]) {
         return {
           kind: "direct_link",
           chatId,
           walletAddress: linkMatch[1],
+        };
+      }
+
+      // /watch <wallet_address> — follow a burner wallet from the alert banner.
+      const watchMatch = /^\/watch(?:@\w+)?\s+([1-9A-HJ-NP-Za-km-z]{32,44})\s*$/.exec(text);
+      if (watchMatch && watchMatch[1]) {
+        return {
+          kind: "watch_command",
+          chatId,
+          walletAddress: watchMatch[1],
         };
       }
 

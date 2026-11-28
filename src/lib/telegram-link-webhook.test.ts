@@ -190,6 +190,36 @@ describe("parseTelegramActionUpdate", () => {
     });
   });
 
+  it("parses /watch <wallet_address> as a follow command", () => {
+    const wallet = "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw";
+    const res = parseTelegramActionUpdate({
+      update_id: 107,
+      message: {
+        text: `/watch ${wallet}`,
+        chat: { id: 778899, type: "private" },
+        from: { id: 778899, is_bot: false },
+      },
+    });
+
+    expect(res).toEqual({
+      kind: "watch_command",
+      chatId: "778899",
+      walletAddress: wallet,
+    });
+
+    // Malformed addresses must not be treated as a watch command.
+    expect(
+      parseTelegramActionUpdate({
+        update_id: 108,
+        message: {
+          text: "/watch not-an-address",
+          chat: { id: 778899, type: "private" },
+          from: { id: 778899, is_bot: false },
+        },
+      }).kind,
+    ).not.toBe("watch_command");
+  });
+
   it("parses /referral, /help, and /status commands", () => {
     const cmdPayload = {
       update_id: 101,

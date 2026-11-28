@@ -24,8 +24,12 @@ export function Wordmark({ className }: { className?: string }) {
 }
 
 const product = [
-  { to: "/wallet-intelligence", title: "Wallet Intelligence", desc: "Track wallets and inspect every move." },
-  { to: "/smart-money", title: "Smart Money (Q1 2027 Roadmap)", desc: "Research methodology & Q1 2027 roadmap." },
+  {
+    to: "/wallet-intelligence",
+    title: "Wallet Intelligence",
+    desc: "Track wallets and inspect every move.",
+  },
+  { to: "/smart-money", title: "Smart Money", desc: "Live 7-day leaderboard & evidence rules." },
 ] as const;
 
 export function SiteHeader() {
@@ -46,8 +50,7 @@ export function SiteHeader() {
         console.warn("Failed to load header entitlement", error);
       }
       const isProLocal =
-        typeof window !== "undefined" &&
-        localStorage.getItem("cadelyt_pro_active") === "true";
+        typeof window !== "undefined" && localStorage.getItem("cadelyt_pro_active") === "true";
       return {
         ok: true as const,
         entitlement: {
@@ -98,14 +101,24 @@ export function SiteHeader() {
         <div className="flex items-center gap-12">
           <Wordmark />
           <nav className="hidden items-center gap-8 text-[13px] tracking-wide text-zinc-200 font-medium md:flex">
-            <Link to="/smart-money" className="transition-colors hover:text-white drop-shadow-sm">Smart Money (Q1 2027)</Link>
-            <Link to="/pricing" className="transition-colors hover:text-white drop-shadow-sm">Pricing</Link>
-            <Link to="/docs" className="transition-colors hover:text-white drop-shadow-sm">Documentation</Link>
+            <Link to="/smart-money" className="transition-colors hover:text-white drop-shadow-sm">
+              Smart Money
+            </Link>
+            <Link to="/pricing" className="transition-colors hover:text-white drop-shadow-sm">
+              Pricing
+            </Link>
+            <Link to="/docs" className="transition-colors hover:text-white drop-shadow-sm">
+              Documentation
+            </Link>
           </nav>
         </div>
         <div className="hidden items-center gap-3 md:flex">
           {session ? (
-            <Button asChild size="sm" className="h-10 px-6 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold press">
+            <Button
+              asChild
+              size="sm"
+              className="h-10 px-6 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold press"
+            >
               <Link to="/dashboard">Dashboard</Link>
             </Button>
           ) : (
@@ -119,18 +132,36 @@ export function SiteHeader() {
             </Button>
           )}
         </div>
-        <button className="md:hidden text-white" aria-label="Toggle menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <button
+          className="md:hidden text-white"
+          aria-label="Toggle menu"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
           {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
       </div>
-      <div className={cn("overflow-hidden border-t transition-[max-height] duration-300 md:hidden", open ? "max-h-96" : "max-h-0 border-transparent")}>
+      <div
+        className={cn(
+          "overflow-hidden border-t transition-[max-height] duration-300 md:hidden",
+          open ? "max-h-96" : "max-h-0 border-transparent",
+        )}
+      >
         <nav className="flex flex-col gap-1 px-6 py-4 text-sm" onClick={() => setOpen(false)}>
-          <Link to="/smart-money" className="py-2">Smart Money (Q1 2027 Roadmap)</Link>
-          <Link to="/pricing" className="py-2">Pricing</Link>
-          <Link to="/docs" className="py-2">Documentation</Link>
+          <Link to="/smart-money" className="py-2">
+            Smart Money
+          </Link>
+          <Link to="/pricing" className="py-2">
+            Pricing
+          </Link>
+          <Link to="/docs" className="py-2">
+            Documentation
+          </Link>
           <div className="mt-3 space-y-2">
             {session ? (
-              <Button asChild className="w-full press"><Link to="/dashboard">Open dashboard</Link></Button>
+              <Button asChild className="w-full press">
+                <Link to="/dashboard">Open dashboard</Link>
+              </Button>
             ) : (
               <Button
                 type="button"

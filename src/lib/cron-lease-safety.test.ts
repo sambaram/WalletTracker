@@ -424,7 +424,7 @@ describe("Cron single-flight lease safety", () => {
         {
           cronDb: mockDb as unknown as import("./cron-worker.server").CronWorkerDb,
           isLeaseStale: () => leaseLost,
-          syncServices: mockSyncServices as unknown as import("./activity.functions").SyncServices,
+          syncServices: mockSyncServices as unknown as import("./activity.server").SyncServices,
         },
       );
 

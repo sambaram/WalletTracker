@@ -22,6 +22,11 @@ import {
   rawBigIntToSafeNumber,
 } from "./solana-format";
 import { assessTransactionAmlRisk, type AmlTransactionRisk } from "./aml-sanctions";
+import {
+  extractOutboundSolTransfer,
+  type BurnerTransferHint,
+  type TransferScanTransaction,
+} from "./burner-wallet";
 
 export { formatSignedLamportsToSol, formatTokenRawDelta };
 
@@ -93,6 +98,11 @@ export type ActivityIntelligence = {
   is_fee_payer: boolean;
   is_writable: boolean;
   sol_delta_lamports?: string | null;
+  /**
+   * Evidence that the tracked wallet moved SOL to a brand-new address. The
+   * destination's freshness is probed at alert time; absence is silent.
+   */
+  burner_transfer?: BurnerTransferHint | null;
   has_sol_balance_change: boolean;
   has_token_balance_change: boolean;
   /** Null when the wallet is the fee payer but the network fee is unavailable. */
@@ -1120,10 +1130,18 @@ export function classifyActivity(input: {
   // Success
   if (input.tokenDeltas.length >= 2) {
     const hasPos = input.tokenDeltas.some((d) => {
-      try { return BigInt(d.amountDelta || "0") > 0n; } catch { return (d.uiAmountDelta ?? 0) > 0; }
+      try {
+        return BigInt(d.amountDelta || "0") > 0n;
+      } catch {
+        return (d.uiAmountDelta ?? 0) > 0;
+      }
     });
     const hasNeg = input.tokenDeltas.some((d) => {
-      try { return BigInt(d.amountDelta || "0") < 0n; } catch { return (d.uiAmountDelta ?? 0) < 0; }
+      try {
+        return BigInt(d.amountDelta || "0") < 0n;
+      } catch {
+        return (d.uiAmountDelta ?? 0) < 0;
+      }
     });
     if (hasPos && hasNeg) return "swap";
   }
@@ -1323,10 +1341,35 @@ export function normalizeActivity(
     fee_lamports = normalizeFee(tx.meta.fee);
   }
 
+  // Burner-rotation evidence: only a successful transfer that leaves the
+  // signed-in tracked wallet with less SOL, moves no tokens, and contains a
+  // native system transfer of at least BURNER_MIN_SOL. Freshness is probed
+  // later at alert time, never inferred here.
+  let walletLostSol = false;
+  try {
+    walletLostSol = BigInt(involvement.sol_delta_lamports ?? "0") < 0n;
+  } catch {
+    walletLostSol = false;
+  }
+  const burner_transfer: BurnerTransferHint | null =
+    !metadataUnavailable &&
+    status === "success" &&
+    classification === "transfer" &&
+    tokenDeltas.length === 0 &&
+    Boolean(walletAddress) &&
+    involvement.is_signer &&
+    walletLostSol
+      ? extractOutboundSolTransfer(
+          tx as unknown as TransferScanTransaction,
+          walletAddress as string,
+        )
+      : null;
+
   const intelligence: ActivityIntelligence = {
     ...involvement,
     wallet: involvement,
     token_metadata_status: tokenComputation.status,
+    burner_transfer,
     mev_tip,
     failure,
     aml:

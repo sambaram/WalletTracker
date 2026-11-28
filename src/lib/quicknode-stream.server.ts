@@ -30,6 +30,19 @@ import type { RawTransaction, SignatureInfo } from "./solana-rpc.server";
 import { createSupabaseOutboxDb, readBotTokenFromEnv } from "./telegram-outbox.server";
 import { sendTelegramMessage } from "./telegram.server";
 import { getTokenBuyerConsensus, type TokenBuyerConsensus } from "./token-buyer-consensus.server";
+import { getTrackedWalletBurst, getWalletAlertIntel } from "./wallet-alert-intel.server";
+import { resolveUserPlanFeatures } from "./plan-entitlement.server";
+import { FREE_PLAN_FEATURES } from "./plans";
+import {
+  computeBuyConviction,
+  formatConfluenceLine,
+  formatConvictionLine,
+  formatFreshWalletLine,
+  formatWalletIntelLine,
+  shouldSuppressLowConvictionBuy,
+  type AlertConfluenceBurst,
+  type AlertWalletIntel,
+} from "./wallet-alert-intel";
 
 export const QUICKNODE_STREAM_WEBHOOK_PATH = "/api/webhooks/quicknode-stream";
 export const MIN_SOL_SWAP_THRESHOLD = 0.001;
@@ -694,9 +707,17 @@ function formatBuyerConsensusLine(
   return null;
 }
 
+export type PureSwapAlertExtras = {
+  /** Multi-wallet confluence burst for this mint (BUY alerts only). */
+  confluence?: AlertConfluenceBurst | null;
+  /** Wallet Intelligence for the alerting wallet. */
+  walletIntel?: AlertWalletIntel | null;
+};
+
 export function formatPureSwapTelegramAlert(
   grouped: GroupedSwapAlert,
   buyerConsensus?: TokenBuyerConsensus | null,
+  extras: PureSwapAlertExtras = {},
 ): string {
   const isBuy = grouped.side === "BUY";
   const badge = isBuy
@@ -714,15 +735,34 @@ export function formatPureSwapTelegramAlert(
   });
   const groupTag = grouped.txCount > 1 ? ` <i>(${grouped.txCount} txs grouped)</i>` : "";
   const consensusLine = formatBuyerConsensusLine(grouped, buyerConsensus);
+  const confluenceLine = isBuy ? formatConfluenceLine(extras.confluence ?? null) : null;
+  const freshLine = formatFreshWalletLine(extras.walletIntel?.fresh ?? null);
+  const intelLine = formatWalletIntelLine(extras.walletIntel ?? null);
+  // Conviction is computed only for SOL-quoted buys; a USDC leg cannot be
+  // compared with the wallet's SOL-denominated 30D average.
+  const convictionLine =
+    isBuy && grouped.quoteAsset === "SOL"
+      ? formatConvictionLine(
+          computeBuyConviction({
+            buySol: Math.abs(grouped.totalQuoteDelta),
+            mint: grouped.tokenMint,
+            baseline: extras.walletIntel?.baseline ?? null,
+          }),
+        )
+      : null;
 
   return [
     `${badge}${groupTag}`,
+    ...(confluenceLine ? [confluenceLine] : []),
     "",
     `<b>Wallet:</b> ${walletTitle}`,
     `<b>Token:</b> <code>${grouped.tokenMint}</code>`,
     `<b>${grouped.quoteAsset} Delta:</b> <code>${quoteSign}${grouped.totalQuoteDelta.toFixed(quoteDecimals)} ${grouped.quoteAsset}</code>`,
     `<b>Token Delta:</b> <code>${tokenSign}${grouped.totalTokenDelta >= 0 ? formattedTokenAmount : `-${formattedTokenAmount}`}</code>`,
     ...(consensusLine ? [consensusLine] : []),
+    ...(freshLine ? [freshLine] : []),
+    ...(intelLine ? [intelLine] : []),
+    ...(convictionLine ? [convictionLine] : []),
     "",
     `<a href="https://solscan.io/tx/${grouped.latestSignature}">Solscan Tx</a> · <a href="https://dexscreener.com/solana/${grouped.tokenMint}">DexScreener</a>`,
   ].join("\n");
@@ -740,7 +780,7 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
 
   if (!chatId && grouped.walletAddress) {
     try {
-      const { formatWalletUuid } = await import("./wallets.functions");
+      const { formatWalletUuid } = await import("./wallet-id.server");
       const fallbackUuid = formatWalletUuid(grouped.walletAddress);
       if (fallbackUuid) {
         const fallback = await outboxDb.getUserLinkedChat(fallbackUuid);
@@ -797,7 +837,52 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
 
   const buyerConsensus =
     grouped.side === "BUY" ? await getTokenBuyerConsensus(grouped.tokenMint) : null;
-  const message = formatPureSwapTelegramAlert(grouped, buyerConsensus);
+
+  // Tier gate — identical table to the outbox path: Free receives no Wallet
+  // Intel, Starter receives no confluence banner, and the conviction baseline is
+  // Pro-only. Fails closed to Free features.
+  const planFeatures = await resolveUserPlanFeatures(grouped.userId).catch(
+    () => FREE_PLAN_FEATURES,
+  );
+
+  // Multi-wallet confluence + wallet intelligence are fail-open: a cold cache or
+  // an absent migration yields null and the alert prints exactly as before.
+  const [confluence, walletIntelRaw, alertPrefs] = await Promise.all([
+    grouped.side === "BUY" && planFeatures.confluence
+      ? getTrackedWalletBurst(grouped.tokenMint, { userId: grouped.userId }).catch(() => null)
+      : Promise.resolve(null),
+    planFeatures.walletIntel
+      ? getWalletAlertIntel(grouped.walletAddress).catch(() => null)
+      : Promise.resolve(null),
+    grouped.side === "BUY" && typeof outboxDb.getUserAlertPreferences === "function"
+      ? outboxDb.getUserAlertPreferences(grouped.userId).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const walletIntel =
+    walletIntelRaw && !planFeatures.conviction
+      ? { ...walletIntelRaw, baseline: null }
+      : walletIntelRaw;
+
+  // The conviction gate applies to the real-time path too, otherwise a user who
+  // configured "only 1.5x+ buys" would still receive every fast stream alert.
+  if (
+    grouped.side === "BUY" &&
+    grouped.quoteAsset === "SOL" &&
+    shouldSuppressLowConvictionBuy({
+      buySol: Math.abs(grouped.totalQuoteDelta),
+      mint: grouped.tokenMint,
+      baseline: walletIntel?.baseline,
+      minConvictionMultiple: alertPrefs?.minConvictionMultiple,
+      alertOnFirstTokenBuy: alertPrefs?.alertOnFirstTokenBuy,
+    })
+  ) {
+    return;
+  }
+
+  const message = formatPureSwapTelegramAlert(grouped, buyerConsensus, {
+    confluence,
+    walletIntel,
+  });
   await sendTelegramMessage(message, { botToken, chatId, timeoutMs: 8000 }, fetch, {
     parse_mode: "HTML",
     disable_web_page_preview: true,

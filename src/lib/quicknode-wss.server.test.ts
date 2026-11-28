@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-this-alias */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { EventEmitter } from "node:events";
 import {
@@ -81,7 +82,13 @@ describe("QuickNode WebSocket Manager & Multiplexer (quicknode-wss.server.ts)", 
     } as any;
 
     const onNotification = vi.fn();
-    const handle = subscribeWalletLogs(config, targetAddress, onNotification, undefined, MockWsCtor);
+    const handle = subscribeWalletLogs(
+      config,
+      targetAddress,
+      onNotification,
+      undefined,
+      MockWsCtor,
+    );
 
     // Simulate open
     mockWsInstance!.emit("open");
@@ -93,7 +100,10 @@ describe("QuickNode WebSocket Manager & Multiplexer (quicknode-wss.server.ts)", 
     expect(sent.params[1]).toEqual({ commitment: "confirmed" });
 
     // Simulate subscription ID response
-    mockWsInstance!.emit("message", Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, result: 998877 })));
+    mockWsInstance!.emit(
+      "message",
+      Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, result: 998877 })),
+    );
     expect(handle.subscriptionId).toBe(998877);
 
     // Simulate logsNotification
@@ -146,18 +156,33 @@ describe("QuickNode WebSocket Manager & Multiplexer (quicknode-wss.server.ts)", 
     const onNotification2 = vi.fn();
 
     // 1. First listener subscribes
-    const handle1 = subscribeWalletLogs(config, targetAddress, onNotification1, undefined, MockWsCtor);
+    const handle1 = subscribeWalletLogs(
+      config,
+      targetAddress,
+      onNotification1,
+      undefined,
+      MockWsCtor,
+    );
     mockWsInstance!.emit("open");
 
     expect(mockWsInstance!.sentMessages.length).toBe(1);
     expect(JSON.parse(mockWsInstance!.sentMessages[0]!).method).toBe("logsSubscribe");
 
     // Server acknowledges subscription
-    mockWsInstance!.emit("message", Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, result: 112233 })));
+    mockWsInstance!.emit(
+      "message",
+      Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, result: 112233 })),
+    );
     expect(handle1.subscriptionId).toBe(112233);
 
     // 2. Second listener subscribes to the SAME address
-    const handle2 = subscribeWalletLogs(config, targetAddress, onNotification2, undefined, MockWsCtor);
+    const handle2 = subscribeWalletLogs(
+      config,
+      targetAddress,
+      onNotification2,
+      undefined,
+      MockWsCtor,
+    );
 
     // Must NOT send another logsSubscribe upstream!
     expect(mockWsInstance!.sentMessages.length).toBe(1);
@@ -243,8 +268,14 @@ describe("QuickNode WebSocket Manager & Multiplexer (quicknode-wss.server.ts)", 
     expect(subB.params[0]).toEqual({ mentions: [addressB] });
 
     // Respond with distinct subscription IDs
-    mockWsInstance!.emit("message", Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: subA.id, result: 101 })));
-    mockWsInstance!.emit("message", Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: subB.id, result: 202 })));
+    mockWsInstance!.emit(
+      "message",
+      Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: subA.id, result: 101 })),
+    );
+    mockWsInstance!.emit(
+      "message",
+      Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: subB.id, result: 202 })),
+    );
 
     expect(handleA.subscriptionId).toBe(101);
     expect(handleB.subscriptionId).toBe(202);

@@ -17,12 +17,15 @@ import { DEFAULT_TRACKING_ALERT_PREFERENCES, type TrackingAlertPreferences } fro
 const DEFAULT_TELEGRAM_BOT_USERNAME = "CADELYTbot";
 const TELEGRAM_BOT_TOKEN_RE = /^\d+:[A-Za-z0-9_-]+$/;
 const MAX_MIN_SOL_THRESHOLD = 1_000_000_000;
+const MAX_MIN_CONVICTION_MULTIPLE = 100;
 
 export const TELEGRAM_ALERT_PREFERENCE_COLUMNS = [
   "hide_observed_only",
   "hide_micro_dust",
   "alert_on_aml_threat",
   "min_sol_threshold",
+  "min_conviction_multiple",
+  "alert_on_first_token_buy",
 ] as const;
 
 export type TelegramAlertPreferences = TrackingAlertPreferences;
@@ -60,6 +63,17 @@ function readMinSolThreshold(value: unknown, fallback: number): number {
   return Math.min(parsed, MAX_MIN_SOL_THRESHOLD);
 }
 
+function readConvictionMultiple(value: unknown, fallback: number): number {
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim() !== ""
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  return Math.min(parsed, MAX_MIN_CONVICTION_MULTIPLE);
+}
+
 /**
  * Accepts either camelCase preference objects or legacy/snake_case database
  * rows and always returns a complete, bounded settings object.
@@ -89,6 +103,14 @@ export function normalizeTelegramAlertPreferences(
       row["minSolThreshold"] ?? row["min_sol_threshold"],
       fallback.minSolThreshold,
     ),
+    minConvictionMultiple: readConvictionMultiple(
+      row["minConvictionMultiple"] ?? row["min_conviction_multiple"],
+      fallback.minConvictionMultiple,
+    ),
+    alertOnFirstTokenBuy: readBoolean(
+      row["alertOnFirstTokenBuy"] ?? row["alert_on_first_token_buy"],
+      fallback.alertOnFirstTokenBuy,
+    ),
   };
 }
 
@@ -98,6 +120,8 @@ export const telegramAlertPreferencePatchSchema = z
     hideMicroDust: z.boolean().optional(),
     alertOnAmlThreat: z.boolean().optional(),
     minSolThreshold: z.number().finite().min(0).max(MAX_MIN_SOL_THRESHOLD).optional(),
+    minConvictionMultiple: z.number().finite().min(0).max(MAX_MIN_CONVICTION_MULTIPLE).optional(),
+    alertOnFirstTokenBuy: z.boolean().optional(),
   })
   .strict();
 
@@ -202,6 +226,12 @@ export async function executeUpdateTelegramAlertPreferences(
   }
   if (patch.minSolThreshold !== undefined) {
     dbPatch["min_sol_threshold"] = merged.minSolThreshold;
+  }
+  if (patch.minConvictionMultiple !== undefined) {
+    dbPatch["min_conviction_multiple"] = merged.minConvictionMultiple;
+  }
+  if (patch.alertOnFirstTokenBuy !== undefined) {
+    dbPatch["alert_on_first_token_buy"] = merged.alertOnFirstTokenBuy;
   }
 
   if (Object.keys(dbPatch).length === 0) {
@@ -339,7 +369,7 @@ export const getTelegramLinkStatus = createServerFn({ method: "GET" })
         (context as any).walletAddress || (context.claims as any)?.user_metadata?.wallet_address;
       if (!linkRow?.chat_id && walletAddr) {
         try {
-          const { formatWalletUuid } = await import("./wallets.functions");
+          const { formatWalletUuid } = await import("./wallet-id.server");
           const walletUserId = formatWalletUuid(walletAddr);
           if (walletUserId && walletUserId !== context.userId) {
             const res = await supabaseClient
@@ -463,7 +493,8 @@ export const generateTelegramLinkToken = createServerFn({ method: "POST" })
         if (supabaseAdminClient.auth?.admin && context.userId) {
           try {
             const walletAddr =
-              (context as any).walletAddress || (context.claims as any)?.user_metadata?.wallet_address;
+              (context as any).walletAddress ||
+              (context.claims as any)?.user_metadata?.wallet_address;
             const syntheticEmail = walletAddr
               ? `${walletAddr.toLowerCase()}@wallet.cadelyt.com`
               : `wallet-${context.userId.slice(0, 8)}@wallet.cadelyt.com`;
@@ -567,9 +598,13 @@ export const unlinkTelegram = createServerFn({ method: "POST" })
         (context as any).walletAddress || (context.claims as any)?.user_metadata?.wallet_address;
       if (walletAddr) {
         try {
-          const { formatWalletUuid } = await import("./wallets.functions");
+          const { formatWalletUuid } = await import("./wallet-id.server");
           const walletUserId = formatWalletUuid(walletAddr);
-          if (walletUserId && walletUserId !== context.userId && typeof db.unlinkUser === "function") {
+          if (
+            walletUserId &&
+            walletUserId !== context.userId &&
+            typeof db.unlinkUser === "function"
+          ) {
             await db.unlinkUser(walletUserId).catch(() => {});
           }
         } catch {
@@ -623,7 +658,7 @@ export async function executeSendTelegramTestAlert(
 
   if (!linkRow?.chat_id && walletAddress) {
     try {
-      const { formatWalletUuid } = await import("./wallets.functions");
+      const { formatWalletUuid } = await import("./wallet-id.server");
       const walletUserId = formatWalletUuid(walletAddress);
       if (walletUserId && walletUserId !== userId) {
         const res = await linkClient

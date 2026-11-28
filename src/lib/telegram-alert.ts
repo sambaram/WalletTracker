@@ -15,6 +15,20 @@
 
 import { explorerTxUrl, shortAddress } from "./solana";
 import { formatCompactUsd } from "./solana-format";
+import {
+  computeBuyConviction,
+  formatConfluenceLine,
+  formatConvictionLine,
+  formatFreshWalletLine,
+  formatWalletIntelLine,
+  type AlertConfluenceBurst,
+  type AlertWalletIntel,
+} from "./wallet-alert-intel";
+import {
+  formatBurnerRotationLine,
+  type BurnerRotationIntel,
+  type BurnerTransferHint,
+} from "./burner-wallet";
 
 export type AlertTokenDelta = {
   mint?: string | null;
@@ -53,13 +67,20 @@ export type FormattableActivity = {
   wallet_buyer_count?: number | null;
   /** Window used for the buyer counts; defaults to 24 hours. */
   buyer_window_hours?: number | null;
+  /** Realized 7D PnL / win rate and freshness for the alerting wallet. */
+  wallet_intel?: AlertWalletIntel | null;
+  /** Multi-wallet confluence burst (several tracked wallets, one token). */
+  confluence?: AlertConfluenceBurst | null;
   /** On-chain token balance deltas, used to mirror the dashboard FLOW column. */
   token_deltas?: ReadonlyArray<AlertTokenDelta> | null;
   swap_direction?: "buy" | "sell" | "swap" | null;
   sol_delta_lamports?: string | number | bigint | null;
   intelligence?: {
     aml?: FormattableAmlRisk | null;
+    burner_transfer?: BurnerTransferHint | null;
   } | null;
+  /** Freshness-verified burner rotation for this transfer, if one was found. */
+  burner_wallet?: BurnerRotationIntel | null;
   mev_tip?: {
     provider?: string | null;
     recipient?: string | null;
@@ -225,6 +246,23 @@ function formatSolMagnitudeFromLamports(
   if (bi === 0n) return null;
   const abs = bi < 0n ? -bi : bi;
   return formatSolMagnitude(Number(abs) / LAMPORTS_PER_SOL);
+}
+
+/** Numeric SOL magnitude for comparisons (conviction ratio), not for display. */
+function solMagnitudeFromLamports(
+  value: string | number | bigint | null | undefined,
+): number | null {
+  if (value === null || value === undefined) return null;
+  let bi: bigint;
+  try {
+    bi = typeof value === "bigint" ? value : BigInt(String(value).trim());
+  } catch {
+    return null;
+  }
+  if (bi === 0n) return null;
+  const abs = bi < 0n ? -bi : bi;
+  const sol = Number(abs) / LAMPORTS_PER_SOL;
+  return Number.isFinite(sol) && sol > 0 ? sol : null;
 }
 
 function formatUsdValue(value: number): string | null {
@@ -498,6 +536,14 @@ export function formatTelegramAlert(
   headlineParts.push(...statusFlags);
   lines.push(headlineParts.join(" · "));
 
+  // Multi-wallet confluence sits directly under the headline: several
+  // independent tracked wallets buying one token inside a short window is the
+  // single highest-value signal the product sells, so it must be unmissable.
+  const confluenceLine = formatConfluenceLine(activity.confluence);
+  if (confluenceLine) {
+    lines.push(confluenceLine);
+  }
+
   // Flow line mirrors the dashboard table: "0.5 SOL → 213.9K WINSTON · ≈$36.72".
   // The SOL leg prefers the WSOL balance delta (what the dashboard shows) and
   // falls back to the tracked wallet's net SOL delta.
@@ -510,6 +556,16 @@ export function formatTelegramAlert(
   const solLeg = wsolDelta
     ? formatSolMagnitude(wsolDelta.uiAmountDelta as number)
     : formatSolMagnitudeFromLamports(activity.sol_delta_lamports);
+
+  // Numeric SOL spent on this buy, used only for the conviction ratio.
+  const wsolMagnitude =
+    wsolDelta && typeof wsolDelta.uiAmountDelta === "number"
+      ? Math.abs(wsolDelta.uiAmountDelta)
+      : null;
+  const buySol =
+    activity.swap_direction === "buy"
+      ? (wsolMagnitude ?? solMagnitudeFromLamports(activity.sol_delta_lamports))
+      : null;
 
   const tokenAmountUi =
     typeof activity.token_amount_ui === "number" && Number.isFinite(activity.token_amount_ui)
@@ -544,6 +600,40 @@ export function formatTelegramAlert(
     const contractPart = mint ? `CA: ${mint}` : "";
     const capPart = marketCapText ? `MC ${marketCapText}` : "";
     lines.push([contractPart, capPart].filter(Boolean).join(" · "));
+  }
+
+  // Wallet behaviour intelligence (realized PnL / win rate, freshness + funding
+  // venue). Both lines are evidence-gated upstream: nothing prints when the
+  // data does not prove it.
+  const freshLine = formatFreshWalletLine(activity.wallet_intel?.fresh ?? null);
+  if (freshLine) {
+    lines.push(freshLine);
+  }
+  const intelLine = formatWalletIntelLine(activity.wallet_intel ?? null);
+  if (intelLine) {
+    lines.push(intelLine);
+  }
+  // Conviction tag: this buy vs the same wallet's own 30D average, plus a
+  // first-buy flag when the alerting buy is the only one of this mint inside
+  // the baseline window. Evidence-gated: no baseline line without evidence.
+  const convictionLine =
+    activity.swap_direction === "buy"
+      ? formatConvictionLine(
+          computeBuyConviction({
+            buySol,
+            mint: activity.token_mint ?? null,
+            baseline: activity.wallet_intel?.baseline ?? null,
+          }),
+        )
+      : null;
+  if (convictionLine) {
+    lines.push(convictionLine);
+  }
+  // Burner rotation: a tracked wallet moving SOL to a never-seen address. The
+  // line carries the `/watch` command because that is the one-tap follow path.
+  const burnerLine = formatBurnerRotationLine(activity.burner_wallet);
+  if (burnerLine) {
+    lines.push(burnerLine);
   }
 
   // KOL / smart-money consensus: how many other monitored KOL wallets bought

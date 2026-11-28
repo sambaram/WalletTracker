@@ -8,7 +8,6 @@ import {
   type LeaderboardSortOption,
   type RankedLeaderboardEntry,
 } from "./wallet-leaderboard-algo";
-import { formatWalletUuid } from "./wallets.functions";
 import { createSupabaseBillingDb, evaluateUserEntitlement } from "./billing.functions";
 
 export const getLeaderboardSchema = z.object({
@@ -88,6 +87,7 @@ export const getLeaderboardFn = createServerFn({ method: "POST" })
   .middleware([optionalSupabaseAuth])
   .validator((d: unknown) => getLeaderboardSchema.parse(d ?? {}))
   .handler(async ({ data, context }): Promise<LeaderboardResponse> => {
+    const { formatWalletUuid } = await import("./wallet-id.server");
     const generatedAt = new Date().toISOString();
     let db: any = context.supabase;
     let isPro = false;

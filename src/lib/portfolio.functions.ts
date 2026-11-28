@@ -1,25 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { createHash } from "node:crypto";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isValidSolanaAddress } from "./solana";
-import { fetchWalletPortfolioSnapshot, type WalletPortfolioSnapshot } from "./portfolio.server";
-import { withHumanRead } from "./rpc-read-context.server";
+import type { WalletPortfolioSnapshot } from "./portfolio.server";
 import {
   detectSmartMoneyConfluence,
   type ConfluenceSignal,
   type WalletActivityDeltaSource,
 } from "./confluence-algo";
-import {
-  scanTokenSecurityAndMarket,
-  type TokenSecurityIntelligence,
-} from "./token-intelligence.server";
-
-function formatWalletUuid(address: string): string {
-  const clean = address.trim().toLowerCase();
-  const hash = createHash("sha256").update(`cadelyt-wallet:${clean}`).digest("hex");
-  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-}
+import type { TokenSecurityIntelligence } from "./token-intelligence.server";
 
 const getPortfolioSchema = z.object({
   address: z.string().trim().refine(isValidSolanaAddress, {
@@ -39,6 +28,10 @@ export const getWalletPortfolioFn = createServerFn({ method: "POST" })
   .validator((d: unknown) => getPortfolioSchema.parse(d))
   .handler(async ({ data }): Promise<GetPortfolioResult> => {
     try {
+      const [{ fetchWalletPortfolioSnapshot }, { withHumanRead }] = await Promise.all([
+        import("./portfolio.server"),
+        import("./rpc-read-context.server"),
+      ]);
       // RIGHT-OF-WAY: a person is waiting on this snapshot, so its RPC reads
       // run in the interactive lane. If the node cannot answer within the
       // human deadline the plane refuses the read fast instead of stacking it
@@ -74,6 +67,7 @@ export type GetConfluenceResult =
 export const getWatchlistConfluenceFn = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<GetConfluenceResult> => {
+    const { formatWalletUuid } = await import("./wallet-id.server");
     const isWalletAuth = Boolean(
       (context as any).isWalletAuth ||
       (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
@@ -149,6 +143,7 @@ export const getWatchlistConfluenceFn = createServerFn({ method: "GET" })
       const consensusMints = rawSignals.map((s) => s.mint);
       let marketMeta: Record<string, TokenSecurityIntelligence> = {};
       try {
+        const { scanTokenSecurityAndMarket } = await import("./token-intelligence.server");
         marketMeta = await scanTokenSecurityAndMarket(consensusMints);
       } catch {
         marketMeta = {};

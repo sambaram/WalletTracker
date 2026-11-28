@@ -43,6 +43,7 @@ import {
 } from "./DashboardSettingsView";
 import { generateTelegramLinkToken } from "@/lib/telegram-settings.functions";
 import { ConfluenceRadarCard } from "./ConfluenceRadarCard";
+import { WatchlistHealthCard } from "./WatchlistHealthCard";
 import { WalletPortfolioCard } from "./WalletPortfolioCard";
 import { getLeaderboardFn } from "@/lib/leaderboard.functions";
 
@@ -54,6 +55,8 @@ interface DashboardOverviewProps {
   onNavigateTab: (tab: DashboardTab) => void;
   onSelectWallet: (id: string) => void;
   isTelegramLinked?: boolean | undefined;
+  /** Pauses/resumes one wallet; shared with the Tracked Wallets tab. */
+  onPauseWallet?: ((id: string, currentPaused: boolean) => Promise<void> | void) | undefined;
 }
 
 const STAT_WALLET_CAP = 5;
@@ -67,6 +70,7 @@ export function DashboardOverview({
   onNavigateTab,
   onSelectWallet,
   isTelegramLinked,
+  onPauseWallet,
 }: DashboardOverviewProps) {
   const effectiveLimit = isPro ? 100 : walletLimit;
   const activeCount = wallets.filter((w) => !w.is_paused).length;
@@ -301,13 +305,16 @@ export function DashboardOverview({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-white">Telegram Real-Time Telemetry</span>
+                <span className="text-sm font-semibold text-white">
+                  Telegram Real-Time Telemetry
+                </span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                   Sub-340ms Push
                 </span>
               </div>
               <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
-                Receive instant push alerts on Telegram whenever tracked wallets execute BUY, SELL, or major transfers.
+                Receive instant push alerts on Telegram whenever tracked wallets execute BUY, SELL,
+                or major transfers.
               </p>
             </div>
           </div>
@@ -332,7 +339,9 @@ export function DashboardOverview({
           <div className="flex items-center gap-2 text-zinc-300">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
             <span className="text-white font-medium">Telegram Telemetry Active:</span>
-            <span className="text-zinc-400">Streaming real-time transaction telemetry to your linked Telegram chat.</span>
+            <span className="text-zinc-400">
+              Streaming real-time transaction telemetry to your linked Telegram chat.
+            </span>
           </div>
           <button
             onClick={() => onNavigateTab("settings")}
@@ -437,8 +446,12 @@ export function DashboardOverview({
       </div>
 
       {/* Smart Money Confluence Radar (Deterministic Consensus Across Watchlist) */}
-      <ConfluenceRadarCard
+      <ConfluenceRadarCard isPro={isPro} onUpgradeClick={() => onNavigateTab("billing")} />
+
+      {/* Weekly Watchlist Health: top performers + one-tap prune list */}
+      <WatchlistHealthCard
         isPro={isPro}
+        onPauseWallet={onPauseWallet}
         onUpgradeClick={() => onNavigateTab("billing")}
       />
 
@@ -506,7 +519,9 @@ export function DashboardOverview({
                   <div className="text-right">
                     <span className="text-[10px] text-zinc-500 block uppercase">7D Profit</span>
                     <span className="text-sm font-mono font-bold text-white">
-                      {entry.totalProfitSol > 0 ? `+${entry.totalProfitSol} SOL` : `${entry.totalProfitSol} SOL`}
+                      {entry.totalProfitSol > 0
+                        ? `+${entry.totalProfitSol} SOL`
+                        : `${entry.totalProfitSol} SOL`}
                     </span>
                   </div>
                 </div>
@@ -517,9 +532,7 @@ export function DashboardOverview({
       </div>
 
       {/* Live On-Chain Portfolio Holdings (Active Tracked Target) */}
-      {featuredWallet && (
-        <WalletPortfolioCard address={featuredWallet.address} />
-      )}
+      {featuredWallet && <WalletPortfolioCard address={featuredWallet.address} />}
 
       {/* Algorithmic Behavior Profile & Net Token Flow Ledger */}
       {statsReady && rows.length > 0 && (
@@ -617,7 +630,10 @@ export function DashboardOverview({
                         </div>
                         {usdEst !== null && usdEst > 0.01 && (
                           <div className="text-[10px] text-zinc-500">
-                            ~${usdEst >= 1000 ? Math.round(usdEst).toLocaleString() : usdEst.toFixed(2)}
+                            ~$
+                            {usdEst >= 1000
+                              ? Math.round(usdEst).toLocaleString()
+                              : usdEst.toFixed(2)}
                           </div>
                         )}
                       </div>

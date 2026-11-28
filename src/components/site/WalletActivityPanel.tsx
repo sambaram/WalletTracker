@@ -1,7 +1,17 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import React, { useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, RefreshCw, Search, Terminal, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  RefreshCw,
+  Search,
+  Terminal,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   CHECKPOINT_SAVE_FAILED_MESSAGE,
@@ -44,10 +54,12 @@ const LAMPORTS_PER_SOL = 1_000_000_000;
 const autoSyncCooldownMap = new Map<string, number>();
 const AUTO_SYNC_COOLDOWN_MS = 45_000;
 
-type NoiseFilter = "all" | "clean" | "swap" | "transfer" | "threats";
+export type NoiseFilter = "all" | "clean" | "buy" | "sell" | "swap" | "transfer" | "threats";
 
-const NOISE_FILTER_OPTIONS: ReadonlyArray<{ id: NoiseFilter; label: string }> = [
+export const NOISE_FILTER_OPTIONS: ReadonlyArray<{ id: NoiseFilter; label: string }> = [
   { id: "clean", label: "Clean Signals" },
+  { id: "buy", label: "Buys" },
+  { id: "sell", label: "Sells" },
   { id: "swap", label: "Swaps" },
   { id: "transfer", label: "Transfers" },
   { id: "threats", label: "Threats & AML" },
@@ -286,8 +298,7 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
   const isUnknownRole = !row.involvement || row.involvement === "UNKNOWN";
   const tokenMetadataStatus =
     row.token_metadata_status ?? row.intelligence?.token_metadata_status ?? null;
-  const isNonPayingWallet =
-    row.involvement === "OBSERVED_ONLY" || row.is_fee_payer === false;
+  const isNonPayingWallet = row.involvement === "OBSERVED_ONLY" || row.is_fee_payer === false;
   const walletFeeLamports =
     row.wallet_fee_lamports !== null && row.wallet_fee_lamports !== undefined
       ? row.wallet_fee_lamports
@@ -361,13 +372,8 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
             <div className="w-5 h-5 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-[10px] font-mono text-slate-200 shrink-0 uppercase font-bold">
               {(walletLabel || "T").slice(0, 1)}
             </div>
-            <span className="font-bold text-white truncate text-xs">
-              {walletLabel || "Target"}
-            </span>
-            <span
-              className="font-mono text-[11px] text-[#64748B] shrink-0"
-              title={row.signature}
-            >
+            <span className="font-bold text-white truncate text-xs">{walletLabel || "Target"}</span>
+            <span className="font-mono text-[11px] text-[#64748B] shrink-0" title={row.signature}>
               {shortAddress(row.signature, 8)}
             </span>
           </div>
@@ -394,12 +400,8 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
             {/* Semantic labels for test suites and screen readers */}
             <span className="sr-only">{status.text}</span>
             <span className="sr-only">{formatClassificationLabel(row.classification)}</span>
-            {row.involvement === "OBSERVED_ONLY" && (
-              <span className="sr-only">Observed Only</span>
-            )}
-            {row.involvement === "UNKNOWN" && (
-              <span className="sr-only">Role Unknown</span>
-            )}
+            {row.involvement === "OBSERVED_ONLY" && <span className="sr-only">Observed Only</span>}
+            {row.involvement === "UNKNOWN" && <span className="sr-only">Role Unknown</span>}
           </div>
         </td>
 
@@ -493,12 +495,14 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                     : "text-slate-100",
                 )}
               >
-                ${actionDetail.valueUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                $
+                {actionDetail.valueUsd.toLocaleString(undefined, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
               </span>
             ) : actionDetail.valueSol ? (
-              <span className="font-mono font-medium text-slate-200">
-                {actionDetail.valueSol}
-              </span>
+              <span className="font-mono font-medium text-slate-200">{actionDetail.valueSol}</span>
             ) : (
               <span className="text-[#64748B]">—</span>
             )}
@@ -527,9 +531,7 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
               </a>
             </div>
           </div>
-          {walletFee && walletFee !== "—" && (
-            <span className="sr-only">{walletFee}</span>
-          )}
+          {walletFee && walletFee !== "—" && <span className="sr-only">{walletFee}</span>}
         </td>
       </tr>
 
@@ -550,14 +552,13 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                   Wallet role unavailable — transaction metadata could not be resolved.
                 </div>
               )}
-              {tokenMetadataStatus &&
-                tokenMetadataStatus !== "complete" && (
-                  <div className="rounded border border-white/25 bg-white/[0.05] px-3.5 py-2.5 text-xs text-zinc-200">
-                    {tokenMetadataStatus === "unavailable"
-                      ? "Token balance metadata unavailable for this transaction."
-                      : "Token balance metadata incomplete — some token accounts could not be attributed to this wallet."}
-                  </div>
-                )}
+              {tokenMetadataStatus && tokenMetadataStatus !== "complete" && (
+                <div className="rounded border border-white/25 bg-white/[0.05] px-3.5 py-2.5 text-xs text-zinc-200">
+                  {tokenMetadataStatus === "unavailable"
+                    ? "Token balance metadata unavailable for this transaction."
+                    : "Token balance metadata incomplete — some token accounts could not be attributed to this wallet."}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-4 border-b border-zinc-800/60 pb-3 md:grid-cols-4">
                 <div>
@@ -602,17 +603,12 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                     Fee Details
                   </span>
                   <div className="font-sans mt-0.5 space-y-0.5 text-xs text-zinc-200">
-                    {row.wallet_fee_lamports !== null &&
-                    row.wallet_fee_lamports !== undefined ? (
+                    {row.wallet_fee_lamports !== null && row.wallet_fee_lamports !== undefined ? (
                       <>
-                        <p>
-                          Tracked Wallet Fee: {formatFee(row.wallet_fee_lamports)}
-                        </p>
+                        <p>Tracked Wallet Fee: {formatFee(row.wallet_fee_lamports)}</p>
                         <p className="text-zinc-500 text-[11px]">
                           Transaction Network Fee:{" "}
-                          {formatFee(
-                            row.transaction_fee_lamports ?? row.fee_lamports,
-                          )}
+                          {formatFee(row.transaction_fee_lamports ?? row.fee_lamports)}
                         </p>
                       </>
                     ) : isUnknownRole ? (
@@ -620,20 +616,15 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                         <p>Tracked Wallet Fee: —</p>
                         <p className="text-zinc-500 text-[11px]">
                           Transaction Network Fee:{" "}
-                          {formatFee(
-                            row.transaction_fee_lamports ?? row.fee_lamports,
-                          )}
+                          {formatFee(row.transaction_fee_lamports ?? row.fee_lamports)}
                         </p>
                       </>
-                    ) : row.is_fee_payer === false ||
-                      row.involvement === "OBSERVED_ONLY" ? (
+                    ) : row.is_fee_payer === false || row.involvement === "OBSERVED_ONLY" ? (
                       <>
                         <p>Tracked Wallet Fee: 0 SOL</p>
                         <p className="text-zinc-500 text-[11px]">
                           Transaction Network Fee:{" "}
-                          {formatFee(
-                            row.transaction_fee_lamports ?? row.fee_lamports,
-                          ) ?? "0 SOL"}
+                          {formatFee(row.transaction_fee_lamports ?? row.fee_lamports) ?? "0 SOL"}
                         </p>
                       </>
                     ) : row.transaction_fee_lamports !== undefined &&
@@ -641,8 +632,7 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                       <>
                         <p>
                           Tracked Wallet Fee:{" "}
-                          {formatFee(row.wallet_fee_lamports ?? row.fee_lamports) ??
-                            "0 SOL"}
+                          {formatFee(row.wallet_fee_lamports ?? row.fee_lamports) ?? "0 SOL"}
                         </p>
                         <p className="text-zinc-500 text-[11px]">
                           Transaction Network Fee:{" "}
@@ -653,13 +643,10 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                       <>
                         <p>
                           Tracked Wallet Fee:{" "}
-                          {formatFee(
-                            row.wallet_fee_lamports ?? row.fee_lamports,
-                          ) ?? "0 SOL"}
+                          {formatFee(row.wallet_fee_lamports ?? row.fee_lamports) ?? "0 SOL"}
                         </p>
                         <p className="text-zinc-500 text-[11px]">
-                          Transaction Network Fee:{" "}
-                          {formatFee(row.fee_lamports) ?? "0 SOL"}
+                          Transaction Network Fee: {formatFee(row.fee_lamports) ?? "0 SOL"}
                         </p>
                       </>
                     )}
@@ -676,9 +663,7 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
               </div>
 
               {Boolean(
-                row.status === "failed" ||
-                  row.failure_message ||
-                  row.intelligence?.failure,
+                row.status === "failed" || row.failure_message || row.intelligence?.failure,
               ) && (
                 <div className="rounded border border-white/35 bg-white/[0.05] p-3 space-y-1 text-xs">
                   <span className="text-white font-sans uppercase text-[10px] tracking-wider font-semibold block">
@@ -693,27 +678,23 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                     row.failure_instruction_index !== undefined) ||
                     row.failure_program_id ||
                     (row.intelligence?.failure?.instruction_index !== null &&
-                      row.intelligence?.failure?.instruction_index !==
-                        undefined) ||
+                      row.intelligence?.failure?.instruction_index !== undefined) ||
                     row.intelligence?.failure?.program_id) && (
                     <div className="flex flex-wrap gap-4 text-zinc-400 font-sans text-[11px] pt-1">
                       {(row.failure_instruction_index !== null &&
                         row.failure_instruction_index !== undefined) ||
                       (row.intelligence?.failure?.instruction_index !== null &&
-                        row.intelligence?.failure?.instruction_index !==
-                          undefined) ? (
+                        row.intelligence?.failure?.instruction_index !== undefined) ? (
                         <span>
                           Instruction index:{" "}
                           {row.failure_instruction_index ??
                             row.intelligence?.failure?.instruction_index}
                         </span>
                       ) : null}
-                      {row.failure_program_id ||
-                      row.intelligence?.failure?.program_id ? (
+                      {row.failure_program_id || row.intelligence?.failure?.program_id ? (
                         <span>
                           Program ID:{" "}
-                          {row.failure_program_id ??
-                            row.intelligence?.failure?.program_id}
+                          {row.failure_program_id ?? row.intelligence?.failure?.program_id}
                         </span>
                       ) : null}
                     </div>
@@ -721,68 +702,68 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                 </div>
               )}
 
-              {row.mev_tip && (() => {
-                const tipPres = mapTipPresentation(row.status, row.mev_tip);
-                return (
-                  <div className="rounded border border-white/25 bg-white/[0.05] p-2.5 font-sans text-xs">
-                    <span className="text-white font-sans uppercase text-[10px] tracking-wider block mb-1">
-                      MEV Tip Details
-                    </span>
-                    <p className={tipPres.className}>
-                      {tipPres.text}
-                    </p>
-                    <div className="pt-1 text-[11px] font-sans text-zinc-400 flex items-center justify-between">
-                      <span>Recipient: {shortAddress(row.mev_tip.recipient, 8)}</span>
-                      <span>Status: {tipPres.statusBadge}</span>
+              {row.mev_tip &&
+                (() => {
+                  const tipPres = mapTipPresentation(row.status, row.mev_tip);
+                  return (
+                    <div className="rounded border border-white/25 bg-white/[0.05] p-2.5 font-sans text-xs">
+                      <span className="text-white font-sans uppercase text-[10px] tracking-wider block mb-1">
+                        MEV Tip Details
+                      </span>
+                      <p className={tipPres.className}>{tipPres.text}</p>
+                      <div className="pt-1 text-[11px] font-sans text-zinc-400 flex items-center justify-between">
+                        <span>Recipient: {shortAddress(row.mev_tip.recipient, 8)}</span>
+                        <span>Status: {tipPres.statusBadge}</span>
+                      </div>
                     </div>
-                  </div>
-                );
-              })()}
+                  );
+                })()}
 
-              {actionDetail.tokenMint && (() => {
-                const meta = tokenMap[actionDetail.tokenMint];
-                const marketCap = formatCompactUsd(meta?.marketCapUsd ?? meta?.fdvUsd ?? null);
-                const liquidity = formatCompactUsd(meta?.liquidityUsd ?? null);
-                return (
-                  <div className="rounded-xl border border-white/[0.09] bg-black/45 px-3.5 py-2.5">
-                    <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
-                      Token Contract
-                    </span>
-                    <div className="mt-0.5 flex items-start justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void copyContractAddress(actionDetail.tokenMint as string);
-                        }}
-                        title={`Click to copy ${actionDetail.tokenMint}`}
-                        className="min-w-0 text-left font-mono text-[11px] text-zinc-200 hover:text-white transition-colors cursor-pointer select-none break-all"
-                      >
-                        {actionDetail.tokenMint}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void copyContractAddress(actionDetail.tokenMint as string);
-                        }}
-                        className="inline-flex shrink-0 items-center gap-1 rounded border border-white/20 bg-white/[0.06] px-2 py-0.5 text-[10px] font-sans uppercase tracking-wider text-zinc-200 hover:bg-white/[0.12] hover:text-white transition-colors cursor-pointer"
-                      >
-                        <Copy className="h-3 w-3" />
-                        Copy
-                      </button>
+              {actionDetail.tokenMint &&
+                (() => {
+                  const meta = tokenMap[actionDetail.tokenMint];
+                  const marketCap = formatCompactUsd(meta?.marketCapUsd ?? meta?.fdvUsd ?? null);
+                  const liquidity = formatCompactUsd(meta?.liquidityUsd ?? null);
+                  return (
+                    <div className="rounded-xl border border-white/[0.09] bg-black/45 px-3.5 py-2.5">
+                      <span className="text-zinc-500 font-sans uppercase text-[10px] tracking-wider block">
+                        Token Contract
+                      </span>
+                      <div className="mt-0.5 flex items-start justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void copyContractAddress(actionDetail.tokenMint as string);
+                          }}
+                          title={`Click to copy ${actionDetail.tokenMint}`}
+                          className="min-w-0 text-left font-mono text-[11px] text-zinc-200 hover:text-white transition-colors cursor-pointer select-none break-all"
+                        >
+                          {actionDetail.tokenMint}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void copyContractAddress(actionDetail.tokenMint as string);
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded border border-white/20 bg-white/[0.06] px-2 py-0.5 text-[10px] font-sans uppercase tracking-wider text-zinc-200 hover:bg-white/[0.12] hover:text-white transition-colors cursor-pointer"
+                        >
+                          <Copy className="h-3 w-3" />
+                          Copy
+                        </button>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-3 font-mono text-[11px] text-zinc-400">
+                        {meta?.symbol && <span className="text-zinc-300">${meta.symbol}</span>}
+                        {marketCap && <span>MC {marketCap}</span>}
+                        {liquidity && <span>Liq {liquidity}</span>}
+                        {!marketCap && !liquidity && (
+                          <span className="text-zinc-500">Market data unavailable</span>
+                        )}
+                      </div>
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-3 font-mono text-[11px] text-zinc-400">
-                      {meta?.symbol && <span className="text-zinc-300">${meta.symbol}</span>}
-                      {marketCap && <span>MC {marketCap}</span>}
-                      {liquidity && <span>Liq {liquidity}</span>}
-                      {!marketCap && !liquidity && (
-                        <span className="text-zinc-500">Market data unavailable</span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
+                  );
+                })()}
 
               {row.token_deltas.length > 0 && (
                 <div>
@@ -793,15 +774,9 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                     <table className="w-full text-xs">
                       <thead className="bg-[rgba(255,255,255,0.03)] text-zinc-400 text-[10px] font-sans uppercase tracking-wider border-b border-white/[0.07]">
                         <tr>
-                          <th className="px-3 py-1.5 text-left font-normal">
-                            Token Mint
-                          </th>
-                          <th className="px-3 py-1.5 text-right font-normal">
-                            Net Amount Delta
-                          </th>
-                          <th className="px-3 py-1.5 text-right font-normal">
-                            Decimals
-                          </th>
+                          <th className="px-3 py-1.5 text-left font-normal">Token Mint</th>
+                          <th className="px-3 py-1.5 text-right font-normal">Net Amount Delta</th>
+                          <th className="px-3 py-1.5 text-right font-normal">Decimals</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-800/40">
@@ -858,7 +833,10 @@ const ActivityTableRow = React.memo(function ActivityTableRow({
                                 <div>{formatted}</div>
                                 {usdEst !== null && usdEst > 0.01 && (
                                   <div className="text-[10px] text-zinc-500 font-mono">
-                                    ~${usdEst >= 1000 ? Math.round(usdEst).toLocaleString() : usdEst.toFixed(2)}
+                                    ~$
+                                    {usdEst >= 1000
+                                      ? Math.round(usdEst).toLocaleString()
+                                      : usdEst.toFixed(2)}
                                   </div>
                                 )}
                               </td>
@@ -915,7 +893,9 @@ export function WalletActivityPanel({
   const [statusFilter, setStatusFilter] = useState<"all" | "success" | "failed">("all");
   const [pageSize, setPageSize] = useState<number>(compact ? 5 : 10);
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [signalFilters, setSignalFilters] = useState<SignalFilterSettings>(() => readSignalFilters());
+  const [signalFilters, setSignalFilters] = useState<SignalFilterSettings>(() =>
+    readSignalFilters(),
+  );
 
   React.useEffect(() => {
     const syncFilters = () => setSignalFilters(readSignalFilters());
@@ -975,7 +955,9 @@ export function WalletActivityPanel({
     lastGapSyncAtRef.current = now;
     try {
       await sync({ data: { walletId, address } });
-    } catch {}
+    } catch {
+      // Gap recovery is best effort; the live stream can retry naturally.
+    }
     await qc.invalidateQueries({ queryKey: ["activity", walletId] });
     await qc.invalidateQueries({ queryKey: ["activity", walletId, address] });
   }, [qc, walletId, address, sync]);
@@ -1088,7 +1070,7 @@ export function WalletActivityPanel({
         toast.success(`Activity refreshed. ${res.inserted} new transaction(s).`);
       }
       await qc.invalidateQueries({ queryKey: ["activity", walletId] });
-    await qc.invalidateQueries({ queryKey: ["activity", walletId, address] });
+      await qc.invalidateQueries({ queryKey: ["activity", walletId, address] });
       await qc.invalidateQueries({ queryKey: ["wallets"] });
     } catch {
       const message = "Refresh failed. Please try again.";
@@ -1105,26 +1087,38 @@ export function WalletActivityPanel({
   // hidden-noise statistic reflects rows the noise filter actually removed.
   const rowsBeforeNoiseFilter = allRows.filter((row) => {
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+      const q = searchQuery.toLowerCase().trim();
+      const actionDetail = resolveActivityAction(row, tokenMap, solPriceUsd);
       const matchSig = row.signature.toLowerCase().includes(q);
       const matchType = (row.classification || "").toLowerCase().includes(q);
+      const matchAction = actionDetail.action.toLowerCase().includes(q);
+      const matchSymbol = actionDetail.tokenSymbol?.toLowerCase().includes(q);
       const matchToken = row.token_deltas.some((d) => d.mint.toLowerCase().includes(q));
-      if (!matchSig && !matchType && !matchToken) return false;
+      if (!matchSig && !matchType && !matchAction && !matchSymbol && !matchToken) return false;
     }
     if (statusFilter !== "all" && row.status !== statusFilter) return false;
     return true;
   });
 
   const filteredRows = rowsBeforeNoiseFilter.filter((row) => {
+    const actionDetail = resolveActivityAction(row, tokenMap, solPriceUsd);
     switch (noiseFilter) {
       case "clean":
         return !isNoiseRow(row, signalFilters);
+      case "buy":
+        return !isNoiseRow(row, signalFilters) && actionDetail.action === "BUY";
+      case "sell":
+        return !isNoiseRow(row, signalFilters) && actionDetail.action === "SELL";
       case "swap":
-        return !isNoiseRow(row, signalFilters) && row.classification === "swap";
+        return !isNoiseRow(row, signalFilters) && actionDetail.action === "SWAP";
       case "transfer":
-        return !isNoiseRow(row, signalFilters) && row.classification === "transfer";
+        return (
+          !isNoiseRow(row, signalFilters) &&
+          (actionDetail.action === "TRANSFER" || row.classification === "transfer")
+        );
       case "threats":
         return isThreatRow(row, address);
+      case "all":
       default:
         return true;
     }
@@ -1152,7 +1146,12 @@ export function WalletActivityPanel({
   const paginatedRows = filteredRows.slice(startIndex, endIndex);
 
   return (
-    <section className={cn("cadelyt-linear-panel cadelyt-enter rounded-[20px] overflow-hidden max-w-full", compact ? "mt-3" : "mt-6")}>
+    <section
+      className={cn(
+        "cadelyt-linear-panel cadelyt-enter rounded-[20px] overflow-hidden max-w-full",
+        compact ? "mt-3" : "mt-6",
+      )}
+    >
       {/* Panel Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 sm:px-6 py-3.5 bg-[rgba(255,255,255,0.02)]">
         <div className="min-w-0">
@@ -1195,7 +1194,9 @@ export function WalletActivityPanel({
             disabled={syncing}
             className="h-7 rounded-full border-white/[0.13] bg-[rgba(255,255,255,0.05)] hover:bg-[rgba(255,255,255,0.11)] hover:border-white/[0.22] text-zinc-100 text-xs px-3 font-medium transition-all press cursor-pointer"
           >
-            <RefreshCw className={cn("mr-1.5 h-3 w-3 text-zinc-200", syncing && "animate-spin text-white")} />
+            <RefreshCw
+              className={cn("mr-1.5 h-3 w-3 text-zinc-200", syncing && "animate-spin text-white")}
+            />
             {syncing ? "Refreshing…" : "Refresh"}
           </Button>
 
@@ -1275,6 +1276,30 @@ export function WalletActivityPanel({
               </button>
               <button
                 type="button"
+                onClick={() => setNoiseFilter("buy")}
+                className={cn(
+                  "px-3 py-1 rounded-full transition-all whitespace-nowrap cursor-pointer text-xs",
+                  noiseFilter === "buy"
+                    ? "bg-white text-black font-semibold shadow-sm"
+                    : "text-zinc-300 hover:text-white hover:bg-white/[0.08] font-medium",
+                )}
+              >
+                Buys
+              </button>
+              <button
+                type="button"
+                onClick={() => setNoiseFilter("sell")}
+                className={cn(
+                  "px-3 py-1 rounded-full transition-all whitespace-nowrap cursor-pointer text-xs",
+                  noiseFilter === "sell"
+                    ? "bg-white text-black font-semibold shadow-sm"
+                    : "text-zinc-300 hover:text-white hover:bg-white/[0.08] font-medium",
+                )}
+              >
+                Sells
+              </button>
+              <button
+                type="button"
                 onClick={() => setNoiseFilter("swap")}
                 className={cn(
                   "px-3 py-1 rounded-full transition-all whitespace-nowrap cursor-pointer text-xs",
@@ -1283,7 +1308,19 @@ export function WalletActivityPanel({
                     : "text-zinc-300 hover:text-white hover:bg-white/[0.08] font-medium",
                 )}
               >
-                Swaps Only
+                Swaps
+              </button>
+              <button
+                type="button"
+                onClick={() => setNoiseFilter("transfer")}
+                className={cn(
+                  "px-3 py-1 rounded-full transition-all whitespace-nowrap cursor-pointer text-xs",
+                  noiseFilter === "transfer"
+                    ? "bg-white text-black font-semibold shadow-sm"
+                    : "text-zinc-300 hover:text-white hover:bg-white/[0.08] font-medium",
+                )}
+              >
+                Transfers
               </button>
               <button
                 type="button"
@@ -1300,7 +1337,9 @@ export function WalletActivityPanel({
             </div>
           </div>
           <span className="text-[10px] font-sans text-zinc-500 tabular-nums">
-            {hiddenNoiseCount > 0 ? `${hiddenNoiseCount} noise filtered` : `${filteredRows.length} activities`}
+            {hiddenNoiseCount > 0
+              ? `${hiddenNoiseCount} noise filtered`
+              : `${filteredRows.length} activities`}
           </span>
         </div>
       )}
@@ -1430,8 +1469,9 @@ export function WalletActivityPanel({
               setSyncing(true);
               try {
                 await sync({ data: { walletId, address } });
-              } catch {}
-              finally {
+              } catch {
+                // Keep the last known activity visible when a manual sync fails.
+              } finally {
                 setSyncing(false);
                 await qc.invalidateQueries({ queryKey: ["activity", walletId] });
                 await qc.invalidateQueries({ queryKey: ["activity", walletId, address] });
@@ -1454,7 +1494,8 @@ export function WalletActivityPanel({
           {!searchQuery.trim() && statusFilter === "all" && noiseFilter !== "all" ? (
             <>
               <p className="text-xs text-zinc-400">
-                All {allRows.length} recorded transaction{allRows.length === 1 ? " was" : "s were"} filtered out in{" "}
+                All {allRows.length} recorded transaction{allRows.length === 1 ? " was" : "s were"}{" "}
+                filtered out in{" "}
                 <span className="text-white font-medium">
                   {NOISE_FILTER_OPTIONS.find((o) => o.id === noiseFilter)?.label ?? noiseFilter}
                 </span>{" "}
@@ -1477,7 +1518,12 @@ export function WalletActivityPanel({
         </div>
       ) : (
         <>
-          <div className={cn("overflow-x-auto w-full overflow-y-auto cadelyt-table-scroll", compact ? "max-h-[260px]" : "max-h-[500px]")}>
+          <div
+            className={cn(
+              "overflow-x-auto w-full overflow-y-auto cadelyt-table-scroll",
+              compact ? "max-h-[260px]" : "max-h-[500px]",
+            )}
+          >
             <table className="w-full text-sm tabular-nums border-collapse">
               <thead className="sticky top-0 z-10 text-[10px] font-mono uppercase tracking-wider text-slate-400 bg-[#0B0F19] border-b border-[#1E293B]">
                 <tr>
@@ -1522,8 +1568,12 @@ export function WalletActivityPanel({
           {compact && filteredRows.length > 0 && (
             <div className="border-t border-white/[0.08] px-5 sm:px-6 py-2.5 bg-[rgba(255,255,255,0.02)] flex flex-wrap items-center justify-between gap-2 text-xs font-sans text-zinc-400">
               <span className="text-[11px]">
-                Showing <span className="font-mono text-white font-medium">{Math.min(filteredRows.length, pageSize)}</span> of{" "}
-                <span className="font-mono text-white font-medium">{filteredRows.length}</span> clean activities
+                Showing{" "}
+                <span className="font-mono text-white font-medium">
+                  {Math.min(filteredRows.length, pageSize)}
+                </span>{" "}
+                of <span className="font-mono text-white font-medium">{filteredRows.length}</span>{" "}
+                clean activities
               </span>
               {onFocusFullScreen && (
                 <button
@@ -1542,7 +1592,13 @@ export function WalletActivityPanel({
             <div className="border-t border-white/[0.08] px-5 sm:px-6 py-2.5 bg-[rgba(255,255,255,0.02)] flex flex-wrap items-center justify-between gap-3 text-xs font-sans text-zinc-400">
               <div className="flex items-center gap-2">
                 <span>
-                  Showing <span className="font-mono text-white font-medium">{filteredRows.length > 0 ? startIndex + 1 : 0}</span>–<span className="font-mono text-white font-medium">{endIndex}</span> of <span className="font-mono text-white font-medium">{filteredRows.length}</span> activities
+                  Showing{" "}
+                  <span className="font-mono text-white font-medium">
+                    {filteredRows.length > 0 ? startIndex + 1 : 0}
+                  </span>
+                  –<span className="font-mono text-white font-medium">{endIndex}</span> of{" "}
+                  <span className="font-mono text-white font-medium">{filteredRows.length}</span>{" "}
+                  activities
                 </span>
                 {hiddenNoiseCount > 0 && (
                   <span className="text-[11px] text-zinc-500 font-mono">
@@ -1554,7 +1610,9 @@ export function WalletActivityPanel({
               <div className="flex items-center gap-3">
                 {/* Page Size Toggle */}
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-medium">Per Page:</span>
+                  <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-medium">
+                    Per Page:
+                  </span>
                   <div className="flex items-center bg-white/[0.03] rounded-lg border border-white/10 p-0.5 text-[11px]">
                     {[10, 25, 50].map((size) => (
                       <button
@@ -1568,7 +1626,7 @@ export function WalletActivityPanel({
                           "px-2 py-0.5 rounded cursor-pointer transition-all",
                           pageSize === size
                             ? "bg-white/20 text-white font-medium shadow-sm"
-                            : "text-zinc-400 hover:text-white"
+                            : "text-zinc-400 hover:text-white",
                         )}
                       >
                         {size}

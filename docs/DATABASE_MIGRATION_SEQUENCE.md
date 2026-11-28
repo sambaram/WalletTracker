@@ -1,8 +1,14 @@
 # CADELYT — Database Migration Sequence
 
-**Total Migrations:** 18 (0000 through 0017)  
-**Schema Verification:** Validated by `safe-migration-runner.ts` and `migration-manifest.ts`  
-**All Hashes Normalized:** LF line-endings, sha256 checksummed  
+**Total Migrations:** 30 (0000 through 0029)
+
+**Schema Verification:** Validated by `safe-migration-runner.ts` and `migration-manifest.ts`
+
+**All Hashes Normalized:** LF line-endings, sha256 checksummed
+
+> The table below preserves the original baseline migration documentation.
+> `src/lib/migration-manifest.ts` is the authoritative current sequence through
+> migration `0029_smart_money_per_wallet_feed.sql`.
 
 ---
 

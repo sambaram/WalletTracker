@@ -20,10 +20,8 @@ import {
   ACTIVITY_TABLE,
   CHECKPOINT_SAVE_FAILED_MESSAGE,
   planCheckpointWrite,
-  runSync,
-  type SyncClient,
-  type SyncServices,
 } from "./activity.functions";
+import { runSync, type SyncClient, type SyncServices } from "./activity.server";
 import { SolanaRpcError } from "./solana-rpc.server";
 import { observationFromNormalized, type ObservationFact } from "./observation-facts";
 import { resetRpcEconomy } from "./rpc-economy";
@@ -854,7 +852,7 @@ describe("Local development mock mode (PGRST205 fallback)", () => {
   });
 
   it("handles PGRST205 during executeListWalletActivity by returning labeled mock rows when opt-in", async () => {
-    const { executeListWalletActivity } = await import("./activity.functions");
+    const { executeListWalletActivity } = await import("./activity.server");
     const pgrst205Error = pgError("PGRST205", "Could not find table in schema cache");
 
     const mockSupabase = {
@@ -883,7 +881,7 @@ describe("Local development mock mode (PGRST205 fallback)", () => {
   });
 
   it("surfaces normal error for PGRST205 when mock mode is disabled", async () => {
-    const { executeListWalletActivity } = await import("./activity.functions");
+    const { executeListWalletActivity } = await import("./activity.server");
     const pgrst205Error = pgError("PGRST205", "Could not find table in schema cache");
 
     const mockSupabase = {
@@ -909,7 +907,7 @@ describe("Local development mock mode (PGRST205 fallback)", () => {
   });
 
   it("surfaces normal error for non-PGRST205 errors even when mock mode is enabled", async () => {
-    const { executeListWalletActivity } = await import("./activity.functions");
+    const { executeListWalletActivity } = await import("./activity.server");
     const otherError = pgError("42501", "permission denied for table wallet_activity");
 
     const mockSupabase = {
@@ -1042,7 +1040,7 @@ describe("Activity intelligence serialization and unpacking", () => {
   });
 
   it("executeListWalletActivity assigns unpacked intelligence fields to ActivityRow", async () => {
-    const { executeListWalletActivity } = await import("./activity.functions");
+    const { executeListWalletActivity } = await import("./activity.server");
 
     const rowFromDb = {
       id: "row-intel-1",
@@ -1131,7 +1129,7 @@ describe("Activity intelligence serialization and unpacking", () => {
   });
 
   it("executeListWalletActivity exposes persisted sol_delta_lamports and has_sol_balance_change", async () => {
-    const { executeListWalletActivity } = await import("./activity.functions");
+    const { executeListWalletActivity } = await import("./activity.server");
 
     const walletInvolvement = {
       involvement: "SIGNER_FEE_PAYER",
@@ -1196,7 +1194,7 @@ describe("Activity intelligence serialization and unpacking", () => {
   });
 
   it("executeListWalletActivity preserves backwards compatibility with legacy array rows", async () => {
-    const { executeListWalletActivity } = await import("./activity.functions");
+    const { executeListWalletActivity } = await import("./activity.server");
 
     const legacyRowFromDb = {
       id: "row-legacy-1",

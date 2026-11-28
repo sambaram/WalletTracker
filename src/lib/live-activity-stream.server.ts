@@ -34,7 +34,10 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
     if (init?.headers) {
       new Headers(init.headers).forEach((value, key) => headers.set(key, value));
     }
-    if (isNewSupabaseApiKey(supabaseKey) && headers.get("Authorization") === `Bearer ${supabaseKey}`) {
+    if (
+      isNewSupabaseApiKey(supabaseKey) &&
+      headers.get("Authorization") === `Bearer ${supabaseKey}`
+    ) {
       headers.delete("Authorization");
     }
     headers.set("apikey", supabaseKey);
@@ -44,7 +47,7 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
       signal =
         signal && typeof AbortSignal.any === "function"
           ? AbortSignal.any([signal, timeoutSignal])
-          : signal ?? timeoutSignal;
+          : (signal ?? timeoutSignal);
     }
     try {
       return await fetch(input, { ...init, headers, ...(signal ? { signal } : {}) });
@@ -76,7 +79,19 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 async function authenticateRequestAndWallet(
   request: Request,
   url: URL,
-): Promise<{ ok: true; userId: string; wallet: { id: string; address: string; checkpoint_signature: string | null; label?: string | null } } | { ok: false; status: number; error: string }> {
+): Promise<
+  | {
+      ok: true;
+      userId: string;
+      wallet: {
+        id: string;
+        address: string;
+        checkpoint_signature: string | null;
+        label?: string | null;
+      };
+    }
+  | { ok: false; status: number; error: string }
+> {
   const authHeader = request.headers.get("authorization");
   const queryToken = url.searchParams.get("token");
   const queryTicket = url.searchParams.get("ticket");
@@ -106,7 +121,6 @@ async function authenticateRequestAndWallet(
     return { ok: false, status: 401, error: "Unauthorized: Missing authentication token" };
   }
 
-
   let SUPABASE_URL = process.env["SUPABASE_URL"]?.trim();
   if (SUPABASE_URL && SUPABASE_URL.includes("jlocpfuhffavjrnqirnb")) {
     SUPABASE_URL = "https://zafbemoqtnhtbccubfgu.supabase.co";
@@ -115,7 +129,9 @@ async function authenticateRequestAndWallet(
   const legacyServiceRole = process.env["SUPABASE_SERVICE_ROLE_KEY"]?.trim();
   const modernSecret = process.env["SUPABASE_SECRET_KEY"]?.trim();
   const SUPABASE_SECRET_KEY =
-    (legacyServiceRole && !isNewSupabaseApiKey(legacyServiceRole) ? legacyServiceRole : undefined) ||
+    (legacyServiceRole && !isNewSupabaseApiKey(legacyServiceRole)
+      ? legacyServiceRole
+      : undefined) ||
     modernSecret ||
     legacyServiceRole;
 
@@ -151,7 +167,7 @@ async function authenticateRequestAndWallet(
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    let { data: wallet, error: walletError } = await adminClient
+    let { data: wallet } = await adminClient
       .from("tracked_wallets")
       .select("id, address, checkpoint_signature, is_paused, user_id, label")
       .eq("id", walletId)
@@ -180,7 +196,7 @@ async function authenticateRequestAndWallet(
             is_paused: false,
             checkpoint_at: new Date().toISOString(),
           },
-          { onConflict: "user_id,address" }
+          { onConflict: "user_id,address" },
         )
         .select("id, address, checkpoint_signature, is_paused, user_id, label")
         .maybeSingle();
@@ -216,7 +232,6 @@ async function authenticateRequestAndWallet(
     },
     auth: { persistSession: false, autoRefreshToken: false },
   });
-
 
   const { data: claimsData, error: claimsError } = await userClient.auth.getClaims(token);
   const userId = claimsData?.claims?.sub;
@@ -287,10 +302,11 @@ export async function handleLiveActivityStreamRequest(
   }
   const legacyServiceRole = process.env["SUPABASE_SERVICE_ROLE_KEY"]?.trim();
   const modernSecret = process.env["SUPABASE_SECRET_KEY"]?.trim();
-  const SUPABASE_SECRET_KEY =
-    ((legacyServiceRole && !isNewSupabaseApiKey(legacyServiceRole) ? legacyServiceRole : undefined) ||
-      modernSecret ||
-      legacyServiceRole)!;
+  const SUPABASE_SECRET_KEY = ((legacyServiceRole && !isNewSupabaseApiKey(legacyServiceRole)
+    ? legacyServiceRole
+    : undefined) ||
+    modernSecret ||
+    legacyServiceRole)!;
   const adminClient = createClient<Database>(SUPABASE_URL, SUPABASE_SECRET_KEY, {
     global: { fetch: createSupabaseFetch(SUPABASE_SECRET_KEY) },
     auth: { persistSession: false, autoRefreshToken: false },
@@ -334,17 +350,16 @@ export async function handleLiveActivityStreamRequest(
       }
 
       function drainNotificationQueue() {
-        while (!closed && inFlight < MAX_CONCURRENT_NOTIFICATIONS && pendingNotifications.length > 0) {
+        while (
+          !closed &&
+          inFlight < MAX_CONCURRENT_NOTIFICATIONS &&
+          pendingNotifications.length > 0
+        ) {
           const next = pendingNotifications.shift();
           if (!next) break;
           inFlight += 1;
           Promise.resolve(
-            processNotification(
-              rpcConfig,
-              { ...wallet, user_id: ownerUserId },
-              next,
-              adminClient,
-            ),
+            processNotification(rpcConfig, { ...wallet, user_id: ownerUserId }, next, adminClient),
           )
             .then((res) => {
               const isTradeOrSigned =
@@ -364,9 +379,7 @@ export async function handleLiveActivityStreamRequest(
                     row.token_deltas,
                   );
                   const solDeltaLamports =
-                    row.sol_delta_lamports ??
-                    row.intelligence?.sol_delta_lamports ??
-                    null;
+                    row.sol_delta_lamports ?? row.intelligence?.sol_delta_lamports ?? null;
 
                   void import("./telegram-outbox.server")
                     .then(({ createSupabaseOutboxDb, processOutboxAlerts }) =>
@@ -477,7 +490,7 @@ export async function handleLiveActivityStreamRequest(
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
-      "Connection": "keep-alive",
+      Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     },
   });

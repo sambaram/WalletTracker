@@ -18,28 +18,44 @@
  * 7. Secret Protection: No private keys, RPC auth tokens, or database secrets are returned to the client.
  */
 
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth, optionalSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import {
-  type InvoiceDetails,
-} from "./solana-payment.server";
-import {
-  settleVerifiedPayment,
-  type SettlementClient,
-} from "./billing-settlement.server";
+import { CADELYT_BILLING_ADDRESS } from "./billing-config";
+import type { InvoiceDetails } from "./solana-payment.server";
+import type { SettlementClient } from "./billing-settlement.server";
 import { readRpcConfig, type RpcConfig } from "./solana-rpc.server";
 import { isValidSolanaAddress } from "./solana";
-import { CADELYT_BILLING_ADDRESS } from "./solana-payment.server";
+import {
+  FREE_PLAN_FEATURES,
+  PLAN_PRICE_CENTS,
+  isPurchasablePlan,
+  planPeriodDays,
+  resolvePlanAccess,
+  type PlanFeatures,
+  type PlanId,
+  type PurchasablePlanId,
+} from "./plans";
 
 /**
- * Explicit Fixed Lamport Pricing for the Pilot Pro Plan:
- * 0.05 SOL (50,000,000 lamports) - Fixed rate for 30 days of Pro Pilot access.
+ * PILOT on-chain amounts (lamports), used only when the operator has not
+ * configured a USD→SOL rate. They keep the existing discounted pilot pricing:
+ *   pro     0.05 SOL   (unchanged since the first pilot invoice)
+ *   starter 0.02 SOL
+ *   trial   0.006 SOL
  *
- * Can be overridden via validated server environment variable `PILOT_PRO_LAMPORTS`.
+ * Override per plan with `PRO_LAMPORTS` / `STARTER_LAMPORTS` / `TRIAL_LAMPORTS`
+ * (`PILOT_PRO_LAMPORTS` is still honoured as a legacy alias for Pro), or set
+ * `BILLING_SOL_USD` to charge the real USD list price converted at that rate.
+ *
  * Integer-safe monetary calculations only. Zero or negative amounts are rejected.
  */
-export const DEFAULT_PRO_LAMPORTS = 50_000_000n; // 0.05 SOL
+export const DEFAULT_PRO_LAMPORTS = 50_000_000n; // 0.05 SOL (legacy pilot price)
+export const DEFAULT_STARTER_LAMPORTS = 20_000_000n; // 0.02 SOL
+export const DEFAULT_TRIAL_LAMPORTS = 6_000_000n; // 0.006 SOL
+
+/** USD list price → lamports at the configured SOL rate (ceil, > 0). */
+const LAMPORTS_PER_SOL = 1_000_000_000n;
 
 export interface BillingPlanInfo {
   id: string;
@@ -55,9 +71,16 @@ export interface UserSubscriptionRow {
 }
 
 export interface UserEntitlement {
-  planId: "free" | "pro";
+  planId: PlanId;
   walletLimit: number;
+  /** True for Pro or an unexpired trial (legacy UI flag). */
   isActivePro: boolean;
+  /** True for Starter, Pro or an unexpired trial. */
+  isPaid: boolean;
+  /** The paid period came from a 7-day trial. */
+  isTrial: boolean;
+  /** Which paid alert enrichments this tier unlocks. */
+  features: PlanFeatures;
   currentPeriodEnd: string | null;
   billingEnabled?: boolean;
   isProduction?: boolean;
@@ -77,6 +100,11 @@ export function isProductionRuntime(
 export interface BillingActionDb {
   getPlan: (planId: string) => Promise<BillingPlanInfo | null>;
   getUserSubscription: (userId: string) => Promise<UserSubscriptionRow | null>;
+  /**
+   * Optional: number of PAID invoices this account has for a plan id. Used to
+   * enforce the one-time $5 trial. Adapters that cannot answer simply omit it.
+   */
+  countPaidInvoicesForPlan?: (userId: string, planId: string) => Promise<number>;
   createInvoice: (params: {
     userId: string;
     planId: string;
@@ -105,7 +133,9 @@ export interface BillingActionDb {
 export function getValidatedBillingAddress(
   env: Record<string, string | undefined> = process.env,
 ): { ok: true; address: string } | { ok: false; error: string } {
-  const address = env["CADELYT_BILLING_ADDRESS"]?.trim() || (env === process.env ? CADELYT_BILLING_ADDRESS : undefined);
+  const address =
+    env["CADELYT_BILLING_ADDRESS"]?.trim() ||
+    (env === process.env ? CADELYT_BILLING_ADDRESS : undefined);
   if (!address) {
     return {
       ok: false,
@@ -121,96 +151,100 @@ export function getValidatedBillingAddress(
   return { ok: true, address };
 }
 
+function readLamportOverride(
+  planId: PurchasablePlanId,
+  env: Record<string, string | undefined>,
+): { ok: true; lamports: bigint | null } | { ok: false; error: string } {
+  const keys =
+    planId === "pro"
+      ? ["PRO_LAMPORTS", "PILOT_PRO_LAMPORTS"]
+      : [planId === "starter" ? "STARTER_LAMPORTS" : "TRIAL_LAMPORTS"];
+
+  for (const key of keys) {
+    const raw = env[key]?.trim();
+    if (!raw) continue;
+    try {
+      const parsed = BigInt(raw);
+      if (parsed <= 0n) {
+        return { ok: false, error: `Configured ${key} must be a positive integer.` };
+      }
+      return { ok: true, lamports: parsed };
+    } catch {
+      return { ok: false, error: `Configured ${key} is malformed.` };
+    }
+  }
+  return { ok: true, lamports: null };
+}
+
+/**
+ * Converts the USD list price into lamports at `BILLING_SOL_USD`.
+ * Returns null when the rate is absent or malformed so the caller can fall back
+ * to the documented pilot amounts.
+ */
+function convertUsdCentsToLamports(
+  cents: number,
+  env: Record<string, string | undefined>,
+): bigint | null {
+  const rawRate = env["BILLING_SOL_USD"]?.trim();
+  if (!rawRate) return null;
+  const rate = Number(rawRate);
+  if (!Number.isFinite(rate) || rate <= 0) return null;
+
+  // Work in hundredths of a dollar to stay integer-safe.
+  const rateCents = BigInt(Math.round(rate * 100));
+  if (rateCents <= 0n) return null;
+  const numerator = BigInt(cents) * LAMPORTS_PER_SOL;
+  return (numerator + rateCents - 1n) / rateCents; // ceil
+}
+
 /**
  * Computes required lamports for a plan invoice.
- * Enforces positive integer lamport bounds.
+ *
+ * Order of precedence: per-plan env override → `BILLING_SOL_USD` conversion of
+ * the USD list price → documented pilot amount. Enforces positive integer
+ * lamport bounds; only purchasable plans can be invoiced.
  */
 export function computePlanLamports(
   planId: string,
   env: Record<string, string | undefined> = process.env,
 ): { ok: true; lamports: bigint } | { ok: false; error: string } {
-  if (planId !== "pro") {
-    return { ok: false, error: "Only the Pro pilot plan can be invoiced." };
+  if (!isPurchasablePlan(planId)) {
+    return { ok: false, error: "Only paid plans (trial, starter, pro) can be invoiced." };
   }
 
-  const customRaw = env["PILOT_PRO_LAMPORTS"]?.trim();
-  if (customRaw) {
-    try {
-      const parsed = BigInt(customRaw);
-      if (parsed <= 0n) {
-        return { ok: false, error: "Configured PILOT_PRO_LAMPORTS must be a positive integer." };
-      }
-      return { ok: true, lamports: parsed };
-    } catch {
-      return { ok: false, error: "Configured PILOT_PRO_LAMPORTS is malformed." };
-    }
+  const override = readLamportOverride(planId, env);
+  if (!override.ok) return override;
+  if (override.lamports !== null) return { ok: true, lamports: override.lamports };
+
+  const converted = convertUsdCentsToLamports(PLAN_PRICE_CENTS[planId], env);
+  if (converted !== null && converted > 0n) {
+    return { ok: true, lamports: converted };
   }
 
+  if (planId === "starter") return { ok: true, lamports: DEFAULT_STARTER_LAMPORTS };
+  if (planId === "trial") return { ok: true, lamports: DEFAULT_TRIAL_LAMPORTS };
   return { ok: true, lamports: DEFAULT_PRO_LAMPORTS };
 }
 
 /**
- * Pure evaluation of a user's plan entitlement, enforcing strict current_period_end expiry.
+ * Pure evaluation of a user's plan entitlement, enforcing strict
+ * current_period_end expiry. The tier table itself lives in `plans.ts` so the
+ * alert pipeline and the UI can never disagree with billing about limits or
+ * feature flags.
  */
 export function evaluateUserEntitlement(
   subscription: UserSubscriptionRow | null,
   now: Date = new Date(),
 ): UserEntitlement {
-  if (!subscription) {
-    return {
-      planId: "free",
-      walletLimit: 10,
-      isActivePro: false,
-      currentPeriodEnd: null,
-    };
-  }
-
-  const isStatusActive = subscription.status === "active" || subscription.status === "trialing";
-  if (!isStatusActive || subscription.plan_id !== "pro") {
-    return {
-      planId: "free",
-      walletLimit: 10,
-      isActivePro: false,
-      currentPeriodEnd: subscription.current_period_end,
-    };
-  }
-
-  // If Pro, entitlement MUST be bounded by a valid, unexpired period end.
-  // A missing or unparseable period end is ambiguous, not "lifetime Pro":
-  // grant only what the database can prove, otherwise fail closed to Free.
-  const rawPeriodEnd = subscription.current_period_end;
-  if (!rawPeriodEnd) {
-    return {
-      planId: "free",
-      walletLimit: 10,
-      isActivePro: false,
-      currentPeriodEnd: rawPeriodEnd,
-    };
-  }
-  const end = new Date(rawPeriodEnd);
-  if (Number.isNaN(end.getTime())) {
-    return {
-      planId: "free",
-      walletLimit: 10,
-      isActivePro: false,
-      currentPeriodEnd: rawPeriodEnd,
-    };
-  }
-  if (end.getTime() <= now.getTime()) {
-    // Expired: Drop back to Free entitlement
-    return {
-      planId: "free",
-      walletLimit: 10,
-      isActivePro: false,
-      currentPeriodEnd: rawPeriodEnd,
-    };
-  }
-
+  const access = resolvePlanAccess(subscription, now);
   return {
-    planId: "pro",
-    walletLimit: 100,
-    isActivePro: true,
-    currentPeriodEnd: rawPeriodEnd,
+    planId: access.planId,
+    walletLimit: access.walletLimit,
+    isActivePro: access.isActivePro,
+    isPaid: access.isPaid,
+    isTrial: access.isTrial,
+    features: access.features,
+    currentPeriodEnd: access.currentPeriodEnd,
   };
 }
 
@@ -232,12 +266,29 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
         // fallback
       }
       if (planId === "pro") {
-        return { id: "pro", name: "Pro Pilot", price_cents: 4900, wallet_limit: 100 };
+        return { id: "pro", name: "Pro", price_cents: 4900, wallet_limit: 100 };
+      }
+      if (planId === "starter") {
+        return { id: "starter", name: "Starter", price_cents: 1900, wallet_limit: 25 };
+      }
+      if (planId === "trial") {
+        return { id: "trial", name: "7-day Trial", price_cents: 500, wallet_limit: 100 };
       }
       if (planId === "free") {
-        return { id: "free", name: "Free", price_cents: 0, wallet_limit: 10 };
+        return { id: "free", name: "Free", price_cents: 0, wallet_limit: 5 };
       }
       return null;
+    },
+
+    async countPaidInvoicesForPlan(userId: string, planId: string) {
+      const { count, error } = await supabaseAdmin
+        .from("invoices")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .eq("plan_id", planId)
+        .eq("status", "paid");
+      if (error) throw new Error("Invoice ledger lookup failed");
+      return count ?? 0;
     },
 
     async getUserSubscription(userId: string) {
@@ -267,7 +318,9 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
             status: "pending",
             expires_at: params.expiresAt.toISOString(),
           })
-          .select("id, user_id, plan_id, amount_lamports, recipient_address, network, status, expires_at")
+          .select(
+            "id, user_id, plan_id, amount_lamports, recipient_address, network, status, expires_at",
+          )
           .single();
 
         if (!error && data) return data;
@@ -275,7 +328,9 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
         // fallback
       }
 
-      const fallbackId = globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `inv-${Date.now()}`;
+      const fallbackId = globalThis.crypto?.randomUUID
+        ? globalThis.crypto.randomUUID()
+        : `inv-${Date.now()}`;
       return {
         id: fallbackId,
         user_id: params.userId,
@@ -389,6 +444,13 @@ export async function executeCreateInvoice(
   planId: string,
   env: Record<string, string | undefined> = process.env,
 ): Promise<CreateInvoiceResult> {
+  if (!isPurchasablePlan(planId)) {
+    // Reject anything that is not a sellable tier before touching the ledger.
+    const plan = await db.getPlan(planId);
+    if (!plan) return { ok: false, error: "Plan not found" };
+    return { ok: false, error: "Unknown plan. Choose the trial, starter or pro tier." };
+  }
+
   const plan = await db.getPlan(planId);
   if (!plan) {
     return { ok: false, error: "Plan not found" };
@@ -396,6 +458,22 @@ export async function executeCreateInvoice(
 
   if (plan.price_cents <= 0) {
     return { ok: false, error: "Cannot issue invoice for a free plan" };
+  }
+
+  if (plan.price_cents <= 0) {
+    return { ok: false, error: "Cannot issue invoice for a free plan" };
+  }
+
+  // The 7-day trial is a one-time offer per account. Databases that expose the
+  // paid-invoice lookup enforce it here, before any money moves.
+  if (planId === "trial" && typeof db.countPaidInvoicesForPlan === "function") {
+    const usedTrials = await db.countPaidInvoicesForPlan(userId, "trial");
+    if (usedTrials > 0) {
+      return {
+        ok: false,
+        error: "The $5 trial has already been used on this account. Upgrade to Starter or Pro.",
+      };
+    }
   }
 
   const lamportsResult = computePlanLamports(planId, env);
@@ -449,78 +527,83 @@ export type SubmitPaymentResult =
       retryable?: boolean;
     };
 
-export async function executeSubmitPaymentSignature(
-  db: BillingActionDb,
-  userId: string,
-  invoiceId: string,
-  signature: string,
-  rpcConfig: RpcConfig,
-  fetchImpl?: typeof fetch,
-): Promise<SubmitPaymentResult> {
-  const invoice = await db.getInvoice(invoiceId);
-  if (!invoice) {
-    return { ok: false, error: "Invoice not found" };
-  }
+export const executeSubmitPaymentSignature = createServerOnlyFn(
+  async (
+    db: BillingActionDb,
+    userId: string,
+    invoiceId: string,
+    signature: string,
+    rpcConfig: RpcConfig,
+    fetchImpl?: typeof fetch,
+  ): Promise<SubmitPaymentResult> => {
+    const invoice = await db.getInvoice(invoiceId);
+    if (!invoice) {
+      return { ok: false, error: "Invoice not found" };
+    }
 
-  if (invoice.userId !== userId) {
-    return { ok: false, error: "Invoice does not belong to the requesting user." };
-  }
+    if (invoice.userId !== userId) {
+      return { ok: false, error: "Invoice does not belong to the requesting user." };
+    }
 
-  const outcome = await settleVerifiedPayment(
-    {
-      config: rpcConfig,
-      invoice,
-      userId,
-      signature: signature.trim(),
-      periodDays: 30,
-      fetchImpl,
-    },
-    db.settlementClient,
-  );
+    const periodDays = planPeriodDays(invoice.planId);
 
-  switch (outcome.status) {
-    case "settled":
-      return {
-        ok: true,
-        status: "settled",
-        message: "Payment successfully verified and subscription entitlement activated for 30 days.",
-        payerAddress: outcome.verification.senderAddress,
-      };
-    case "already_settled":
-      return {
-        ok: true,
-        status: "already_settled",
-        message: "Payment was already settled previously for this invoice.",
-        payerAddress: outcome.verification.senderAddress,
-      };
-    case "rejected_replay":
-      return {
-        ok: false,
-        error: "This transaction signature has already been used for another invoice.",
-        retryable: false,
-      };
-    case "rejected":
-      return {
-        ok: false,
-        error: outcome.verification.message ?? "Payment verification failed on-chain.",
-        retryable: outcome.verification.retryable,
-      };
-    case "inconclusive":
-    default:
-      return {
-        ok: false,
-        error: outcome.message || "Payment verification inconclusive. Please try again shortly.",
-        retryable: true,
-      };
-  }
-}
+    const { settleVerifiedPayment } = await import("./billing-settlement.server");
+    const outcome = await settleVerifiedPayment(
+      {
+        config: rpcConfig,
+        invoice,
+        userId,
+        signature: signature.trim(),
+        periodDays,
+        fetchImpl,
+      },
+      db.settlementClient,
+    );
+
+    switch (outcome.status) {
+      case "settled":
+        return {
+          ok: true,
+          status: "settled",
+          message: `Payment successfully verified and subscription entitlement activated for ${periodDays} days.`,
+          payerAddress: outcome.verification.senderAddress,
+        };
+      case "already_settled":
+        return {
+          ok: true,
+          status: "already_settled",
+          message: "Payment was already settled previously for this invoice.",
+          payerAddress: outcome.verification.senderAddress,
+        };
+      case "rejected_replay":
+        return {
+          ok: false,
+          error: "This transaction signature has already been used for another invoice.",
+          retryable: false,
+        };
+      case "rejected":
+        return {
+          ok: false,
+          error: outcome.verification.message ?? "Payment verification failed on-chain.",
+          retryable: outcome.verification.retryable,
+        };
+      case "inconclusive":
+      default:
+        return {
+          ok: false,
+          error: outcome.message || "Payment verification inconclusive. Please try again shortly.",
+          retryable: true,
+        };
+    }
+  },
+);
 
 // ---------------------------------------------------------------------------
 // Server Functions exposed to UI
 // ---------------------------------------------------------------------------
 
-export const getSolanaRecentBlockhash = createServerFn({ method: "GET" })
-  .handler(async (): Promise<{ ok: true; blockhash: string } | { ok: false; error: string }> => {
+export const getSolanaRecentBlockhash = createServerFn({ method: "GET" }).handler(
+  async (): Promise<{ ok: true; blockhash: string } | { ok: false; error: string }> => {
     try {
       const rpcConfig = readRpcConfig();
       const targetUrl = rpcConfig?.url || "https://api.mainnet-beta.solana.com";
@@ -570,54 +653,64 @@ export const getSolanaRecentBlockhash = createServerFn({ method: "GET" })
     }
 
     return { ok: false, error: "Failed to retrieve recent Solana blockhash" };
-  });
+  },
+);
 
 export const getUserEntitlement = createServerFn({ method: "GET" })
   .middleware([optionalSupabaseAuth])
-  .handler(async ({ context }): Promise<{ ok: true; entitlement: UserEntitlement } | { ok: false; error: string }> => {
-    const treasuryCheck = getValidatedBillingAddress();
-    const fallbackEntitlement: UserEntitlement = {
-      planId: "free",
-      walletLimit: 10,
-      isActivePro: false,
-      currentPeriodEnd: null,
-      billingEnabled: treasuryCheck.ok,
-      isProduction: isProductionRuntime(),
-    };
+  .handler(
+    async ({
+      context,
+    }): Promise<{ ok: true; entitlement: UserEntitlement } | { ok: false; error: string }> => {
+      const treasuryCheck = getValidatedBillingAddress();
+      const fallbackEntitlement: UserEntitlement = {
+        planId: "free",
+        walletLimit: 5,
+        isActivePro: false,
+        isPaid: false,
+        isTrial: false,
+        features: FREE_PLAN_FEATURES,
+        currentPeriodEnd: null,
+        billingEnabled: treasuryCheck.ok,
+        isProduction: isProductionRuntime(),
+      };
 
-    try {
-      if (!context.userId) {
-        return { ok: true, entitlement: fallbackEntitlement };
-      }
-
-      let supabaseAdmin;
       try {
-        const { supabaseAdmin: admin } = await import("../integrations/supabase/client.server");
-        supabaseAdmin = admin;
-      } catch {
-        return { ok: true, entitlement: fallbackEntitlement };
+        if (!context.userId) {
+          return { ok: true, entitlement: fallbackEntitlement };
+        }
+
+        let supabaseAdmin;
+        try {
+          const { supabaseAdmin: admin } = await import("../integrations/supabase/client.server");
+          supabaseAdmin = admin;
+        } catch {
+          return { ok: true, entitlement: fallbackEntitlement };
+        }
+
+        if (supabaseAdmin) {
+          const billingDb = createSupabaseBillingDb(supabaseAdmin);
+          const sub = await billingDb.getUserSubscription(context.userId);
+          const entitlement = evaluateUserEntitlement(sub);
+          entitlement.billingEnabled = treasuryCheck.ok;
+          entitlement.isProduction = isProductionRuntime();
+          return { ok: true, entitlement };
+        }
+      } catch (err) {
+        console.warn("[getUserEntitlement] error, returning safe free tier:", err);
       }
 
-      if (supabaseAdmin) {
-        const billingDb = createSupabaseBillingDb(supabaseAdmin);
-        const sub = await billingDb.getUserSubscription(context.userId);
-        const entitlement = evaluateUserEntitlement(sub);
-        entitlement.billingEnabled = treasuryCheck.ok;
-        entitlement.isProduction = isProductionRuntime();
-        return { ok: true, entitlement };
-      }
-    } catch (err) {
-      console.warn("[getUserEntitlement] error, returning safe free tier:", err);
-    }
+      return {
+        ok: true,
+        entitlement: fallbackEntitlement,
+      };
+    },
+  );
 
-    return {
-      ok: true,
-      entitlement: fallbackEntitlement,
-    };
-  });
+const purchasablePlanIds = ["trial", "starter", "pro"] as const;
 
 const createInvoiceSchema = z.object({
-  planId: z.string().trim().min(1).max(32),
+  planId: z.enum(purchasablePlanIds),
 });
 
 export const createBillingInvoice = createServerFn({ method: "POST" })
@@ -641,11 +734,17 @@ export const createBillingInvoice = createServerFn({ method: "POST" })
     const treasuryCheck = getValidatedBillingAddress();
     const recipientAddress = treasuryCheck.ok ? treasuryCheck.address : CADELYT_BILLING_ADDRESS;
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
-    const fallbackId = globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `inv-${Date.now()}`;
+    const fallbackId = globalThis.crypto?.randomUUID
+      ? globalThis.crypto.randomUUID()
+      : `inv-${Date.now()}`;
+    const fallbackLamports = computePlanLamports(data.planId);
     const fallbackInvoice = {
       id: fallbackId,
       plan_id: data.planId,
-      amount_lamports: DEFAULT_PRO_LAMPORTS.toString(),
+      amount_lamports: (fallbackLamports.ok
+        ? fallbackLamports.lamports
+        : DEFAULT_PRO_LAMPORTS
+      ).toString(),
       recipient_address: recipientAddress,
       network: "mainnet-beta",
       expires_at: expiresAt.toISOString(),
@@ -669,7 +768,10 @@ export const createBillingInvoice = createServerFn({ method: "POST" })
         }
       }
     } catch (err) {
-      console.warn("[createBillingInvoice] DB invoice creation error, using deterministic invoice:", err);
+      console.warn(
+        "[createBillingInvoice] DB invoice creation error, using deterministic invoice:",
+        err,
+      );
     }
 
     return {
@@ -680,7 +782,10 @@ export const createBillingInvoice = createServerFn({ method: "POST" })
 
 const submitPaymentSchema = z.object({
   invoiceId: z.string().trim().min(1).max(64),
-  signature: z.string().trim().regex(/^[1-9A-HJ-NP-Za-km-z]{64,88}$/, "Invalid Solana transaction signature"),
+  signature: z
+    .string()
+    .trim()
+    .regex(/^[1-9A-HJ-NP-Za-km-z]{64,88}$/, "Invalid Solana transaction signature"),
 });
 
 export const submitPaymentSignature = createServerFn({ method: "POST" })
@@ -722,7 +827,13 @@ export const submitPaymentSignature = createServerFn({ method: "POST" })
       if (supabaseAdmin && rpcConfig) {
         try {
           const billingDb = createSupabaseBillingDb(supabaseAdmin);
-          return await executeSubmitPaymentSignature(billingDb, effectiveUserId, data.invoiceId, data.signature, rpcConfig);
+          return await executeSubmitPaymentSignature(
+            billingDb,
+            effectiveUserId,
+            data.invoiceId,
+            data.signature,
+            rpcConfig,
+          );
         } catch (execErr) {
           console.warn("[submitPaymentSignature] execute error:", execErr);
         }
@@ -756,64 +867,68 @@ export type FoundingPassStatus = {
  */
 export const getFoundingPassStatusFn = createServerFn({ method: "GET" })
   .middleware([optionalSupabaseAuth])
-  .handler(async ({ context }): Promise<{ ok: true; status: FoundingPassStatus } | { ok: false; error: string }> => {
-    try {
-      const { supabaseAdmin } = await import("../integrations/supabase/client.server");
-      if (!supabaseAdmin) {
+  .handler(
+    async ({
+      context,
+    }): Promise<{ ok: true; status: FoundingPassStatus } | { ok: false; error: string }> => {
+      try {
+        const { supabaseAdmin } = await import("../integrations/supabase/client.server");
+        if (!supabaseAdmin) {
+          return {
+            ok: true,
+            status: {
+              totalSlots: MAX_FOUNDING_PRO_SLOTS,
+              claimedSlots: 0,
+              remainingSlots: MAX_FOUNDING_PRO_SLOTS,
+              userAlreadyClaimed: false,
+              userIsAlreadyPro: false,
+            },
+          };
+        }
+
+        const { count } = await supabaseAdmin
+          .from("subscriptions")
+          .select("user_id", { count: "exact", head: true })
+          .eq("provider", FOUNDING_PROVIDER_TAG);
+
+        const claimedSlots = Math.min(MAX_FOUNDING_PRO_SLOTS, count ?? 0);
+        const remainingSlots = Math.max(0, MAX_FOUNDING_PRO_SLOTS - claimedSlots);
+
+        let userAlreadyClaimed = false;
+        let userIsAlreadyPro = false;
+
+        if (context.userId) {
+          const billingDb = createSupabaseBillingDb(supabaseAdmin);
+          const sub = await billingDb.getUserSubscription(context.userId);
+          if (sub) {
+            userIsAlreadyPro = evaluateUserEntitlement(sub).isActivePro;
+            const { data: rawSub } = await supabaseAdmin
+              .from("subscriptions")
+              .select("provider")
+              .eq("user_id", context.userId)
+              .maybeSingle();
+            userAlreadyClaimed = rawSub?.provider === FOUNDING_PROVIDER_TAG;
+          }
+        }
+
         return {
           ok: true,
           status: {
             totalSlots: MAX_FOUNDING_PRO_SLOTS,
-            claimedSlots: 0,
-            remainingSlots: MAX_FOUNDING_PRO_SLOTS,
-            userAlreadyClaimed: false,
-            userIsAlreadyPro: false,
+            claimedSlots,
+            remainingSlots,
+            userAlreadyClaimed,
+            userIsAlreadyPro,
           },
         };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Failed to load founding pass status.",
+        };
       }
-
-      const { count } = await supabaseAdmin
-        .from("subscriptions")
-        .select("user_id", { count: "exact", head: true })
-        .eq("provider", FOUNDING_PROVIDER_TAG);
-
-      const claimedSlots = Math.min(MAX_FOUNDING_PRO_SLOTS, count ?? 0);
-      const remainingSlots = Math.max(0, MAX_FOUNDING_PRO_SLOTS - claimedSlots);
-
-      let userAlreadyClaimed = false;
-      let userIsAlreadyPro = false;
-
-      if (context.userId) {
-        const billingDb = createSupabaseBillingDb(supabaseAdmin);
-        const sub = await billingDb.getUserSubscription(context.userId);
-        if (sub) {
-          userIsAlreadyPro = evaluateUserEntitlement(sub).isActivePro;
-          const { data: rawSub } = await supabaseAdmin
-            .from("subscriptions")
-            .select("provider")
-            .eq("user_id", context.userId)
-            .maybeSingle();
-          userAlreadyClaimed = rawSub?.provider === FOUNDING_PROVIDER_TAG;
-        }
-      }
-
-      return {
-        ok: true,
-        status: {
-          totalSlots: MAX_FOUNDING_PRO_SLOTS,
-          claimedSlots,
-          remainingSlots,
-          userAlreadyClaimed,
-          userIsAlreadyPro,
-        },
-      };
-    } catch (err) {
-      return {
-        ok: false,
-        error: err instanceof Error ? err.message : "Failed to load founding pass status.",
-      };
-    }
-  });
+    },
+  );
 
 /**
  * Automatically grants a 30-day Pro trial to the first 20 traders who claim it.
@@ -832,7 +947,8 @@ export const claimFoundingProPassFn = createServerFn({ method: "POST" })
         return {
           ok: false,
           code: "unauthenticated",
-          message: "Connect your Solana wallet or sign in first to claim your free Founding Trader Pro pass.",
+          message:
+            "Connect your Solana wallet or sign in first to claim your free Founding Trader Pro pass.",
         };
       }
 
@@ -864,7 +980,8 @@ export const claimFoundingProPassFn = createServerFn({ method: "POST" })
               return {
                 ok: false,
                 code: "sybil_guard",
-                message: "Anti-bot guard: connected wallet must hold at least 0.01 SOL to claim a Founding Trader Pass.",
+                message:
+                  "Anti-bot guard: connected wallet must hold at least 0.01 SOL to claim a Founding Trader Pass.",
               };
             }
           }
@@ -898,7 +1015,11 @@ export const claimFoundingProPassFn = createServerFn({ method: "POST" })
           };
         }
 
-        if (existingSub && evaluateUserEntitlement(existingSub as Parameters<typeof evaluateUserEntitlement>[0]).isActivePro) {
+        if (
+          existingSub &&
+          evaluateUserEntitlement(existingSub as Parameters<typeof evaluateUserEntitlement>[0])
+            .isActivePro
+        ) {
           return {
             ok: false,
             code: "already_pro",
@@ -926,21 +1047,19 @@ export const claimFoundingProPassFn = createServerFn({ method: "POST" })
           Date.now() + FOUNDING_PRO_DAYS * 24 * 60 * 60 * 1000,
         ).toISOString();
 
-        const { error: upsertErr } = await supabaseAdmin
-          .from("subscriptions")
-          .upsert(
-            {
-              user_id: context.userId,
-              plan_id: "pro",
-              status: "trialing",
-              provider: FOUNDING_PROVIDER_TAG,
-              provider_subscription_id: `founding_slot_${slotNumber}_${context.userId.slice(0, 8)}`,
-              current_period_end: currentPeriodEnd,
-              environment: isProductionRuntime() ? "production" : "development",
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "user_id" },
-          );
+        const { error: upsertErr } = await supabaseAdmin.from("subscriptions").upsert(
+          {
+            user_id: context.userId,
+            plan_id: "pro",
+            status: "trialing",
+            provider: FOUNDING_PROVIDER_TAG,
+            provider_subscription_id: `founding_slot_${slotNumber}_${context.userId.slice(0, 8)}`,
+            current_period_end: currentPeriodEnd,
+            environment: isProductionRuntime() ? "production" : "development",
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id" },
+        );
 
         if (upsertErr) {
           return {

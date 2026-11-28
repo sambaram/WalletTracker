@@ -118,6 +118,8 @@ export function DashboardSettingsView({
     readSignalFilters(),
   );
   const [minSolThreshold, setMinSolThreshold] = useState<number>(0);
+  const [minConvictionMultiple, setMinConvictionMultiple] = useState<number>(0);
+  const [alertOnFirstTokenBuy, setAlertOnFirstTokenBuy] = useState<boolean>(true);
   const [isSyncedWithTelegram, setIsSyncedWithTelegram] = useState(false);
 
   const getStatus = useServerFn(getTelegramLinkStatus);
@@ -144,7 +146,9 @@ export function DashboardSettingsView({
       if (typeof loadAlertPreferences !== "function") return null;
       return (await loadAlertPreferences()) ?? null;
     },
-    enabled: Boolean(userId && telegramStatus?.isLinked && typeof loadAlertPreferences === "function"),
+    enabled: Boolean(
+      userId && telegramStatus?.isLinked && typeof loadAlertPreferences === "function",
+    ),
     retry: false,
   });
 
@@ -159,6 +163,8 @@ export function DashboardSettingsView({
     setSignalFilters(synced);
     writeSignalFilters(synced);
     setMinSolThreshold(res.preferences.minSolThreshold);
+    setMinConvictionMultiple(res.preferences.minConvictionMultiple);
+    setAlertOnFirstTokenBuy(res.preferences.alertOnFirstTokenBuy);
     setIsSyncedWithTelegram(true);
   }, [alertPrefsQuery.data]);
 
@@ -167,6 +173,8 @@ export function DashboardSettingsView({
     hideMicroDust?: boolean;
     alertOnAmlThreat?: boolean;
     minSolThreshold?: number;
+    minConvictionMultiple?: number;
+    alertOnFirstTokenBuy?: boolean;
   }) => {
     if (!telegramStatus?.isLinked || typeof saveAlertPreferences !== "function") return;
     try {
@@ -201,6 +209,26 @@ export function DashboardSettingsView({
         : "Telegram SOL size filter set to all signed alerts",
     );
     void persistTelegramPrefs({ minSolThreshold: value });
+  };
+
+  const updateMinConvictionMultiple = (value: number) => {
+    setMinConvictionMultiple(value);
+    toast.success(
+      value > 0
+        ? `BUY alerts below ${value}x the wallet's 30D average will be held back`
+        : "Conviction filter off: every BUY alert is delivered",
+    );
+    void persistTelegramPrefs({ minConvictionMultiple: value });
+  };
+
+  const updateAlertOnFirstTokenBuy = (value: boolean) => {
+    setAlertOnFirstTokenBuy(value);
+    toast.success(
+      value
+        ? "First buy of a token always alerts"
+        : "First buys must also clear the conviction threshold",
+    );
+    void persistTelegramPrefs({ alertOnFirstTokenBuy: value });
   };
   const statusTokenLink =
     telegramStatus?.activeToken && telegramStatus.botUsername
@@ -643,7 +671,9 @@ export function DashboardSettingsView({
         {telegramStatus?.isLinked && (
           <div className="mt-3 cadelyt-linear-row flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5">
             <div className="min-w-0">
-              <div className="text-xs font-medium text-white">Minimum Telegram Alert Size (SOL)</div>
+              <div className="text-xs font-medium text-white">
+                Minimum Telegram Alert Size (SOL)
+              </div>
               <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
                 Suppress small signed transactions below this SOL threshold in Telegram push alerts.
               </p>
@@ -667,8 +697,58 @@ export function DashboardSettingsView({
           </div>
         )}
 
+        {telegramStatus?.isLinked && (
+          <div className="mt-3 cadelyt-linear-row rounded-xl p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-white">
+                  Conviction Gate (× wallet 30D average)
+                </div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                  Hold back BUY alerts below this multiple of the wallet&apos;s own average order
+                  size. 0 delivers every buy.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[0, 1.5, 3, 5].map((val) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => updateMinConvictionMultiple(val)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-mono transition-all cursor-pointer border ${
+                      minConvictionMultiple === val
+                        ? "bg-white text-black border-white font-semibold"
+                        : "bg-white/[0.04] text-zinc-300 border-white/10 hover:border-white/25 hover:text-white"
+                    }`}
+                  >
+                    {val === 0 ? "Off" : `${val}x`}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-white">
+                  Always alert the first buy of a token
+                </div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                  A wallet entering a new token is a signal even when the size is ordinary.
+                </p>
+              </div>
+              <Switch
+                aria-label="Always alert the first buy of a token"
+                checked={alertOnFirstTokenBuy}
+                onCheckedChange={updateAlertOnFirstTokenBuy}
+                className="shrink-0 data-[state=checked]:bg-white data-[state=unchecked]:bg-white/15"
+              />
+            </div>
+          </div>
+        )}
+
         <p className="mt-4 text-[11px] leading-relaxed text-zinc-500">
-          Preferences are stored in this browser{telegramStatus?.isLinked ? " and synced to your Telegram push filter" : ""}. Overview and Live Activity apply observed-only and dust filters immediately.
+          Preferences are stored in this browser
+          {telegramStatus?.isLinked ? " and synced to your Telegram push filter" : ""}. Overview and
+          Live Activity apply observed-only and dust filters immediately.
         </p>
       </div>
 

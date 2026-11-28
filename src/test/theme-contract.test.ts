@@ -70,6 +70,7 @@ describe("Global Black & White Theme Contract", () => {
       "dashboard.tsx",
       "WhaleRadar.tsx",
       "ConfluenceRadarCard.tsx",
+      "WatchlistHealthCard.tsx",
       "FundingFlowGraph.tsx",
       "ViralShareModal.tsx",
       "WalletPortfolioCard.tsx",

@@ -33,7 +33,8 @@ interface DashboardSidebarProps {
   walletLimit: number;
   userEmail?: string | null | undefined;
   isPro?: boolean | undefined;
-  selectedWallet?: { id: string; address: string; label?: string | null | undefined } | null | undefined;
+  selectedWallet?:
+    { id: string; address: string; label?: string | null | undefined } | null | undefined;
   onSignOut: () => Promise<void>;
   className?: string | undefined;
   onCloseMobile?: (() => void) | undefined;
@@ -78,7 +79,10 @@ export function DashboardSidebar({
       label: "Live Activity",
       icon: Activity,
       badge: (
-        <span className="h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)] animate-pulse" title="Live network stream" />
+        <span
+          className="h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)] animate-pulse"
+          title="Live network stream"
+        />
       ),
     },
     {
@@ -88,7 +92,7 @@ export function DashboardSidebar({
     },
     {
       id: "leaderboard",
-      label: "7D Leaderboard",
+      label: "Smart Money",
       icon: Trophy,
       badge: isPro ? (
         <span className="text-[9px] font-sans uppercase tracking-widest text-emerald-400 border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 rounded-md font-semibold">
@@ -96,7 +100,7 @@ export function DashboardSidebar({
         </span>
       ) : (
         <span className="text-[9px] font-mono text-amber-300/90 border border-amber-500/20 bg-amber-500/10 px-1.5 py-0.5 rounded-md">
-          ALPHA
+          7D
         </span>
       ),
     },
@@ -146,7 +150,9 @@ export function DashboardSidebar({
             CADELYT
           </span>
         </Link>
-        <span className="text-[10px] font-sans text-zinc-300 font-mono uppercase tracking-widest border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 rounded-full backdrop-blur-md">v1.0</span>
+        <span className="text-[10px] font-sans text-zinc-300 font-mono uppercase tracking-widest border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 rounded-full backdrop-blur-md">
+          v1.0
+        </span>
       </div>
 
       {/* Main Navigation */}

@@ -4,7 +4,8 @@ import {
   type CronWorkerDb,
   type CronWalletItem,
 } from "./cron-worker.server";
-import type { SyncResult, SyncServices } from "./activity.functions";
+import type { SyncResult } from "./activity.types";
+import type { SyncServices } from "./activity.server";
 import { SolanaRpcError, type RpcConfig } from "./solana-rpc.server";
 
 describe("Scheduled monitoring run execution", () => {

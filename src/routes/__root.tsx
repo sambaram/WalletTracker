@@ -14,6 +14,7 @@ import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
 import { SmoothScrollProvider } from "@/components/site/SmoothScrollProvider";
 import { CookieConsentBanner } from "@/components/site/CookieConsentBanner";
+import { AnalyticsProvider } from "@/components/site/AnalyticsProvider";
 
 function NotFoundComponent() {
   return (
@@ -78,7 +79,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "CADELYT" },
-      { name: "description", content: "CADELYT - Solana Wallet Intelligence and Activity Monitoring" },
+      {
+        name: "description",
+        content: "CADELYT - Solana Wallet Intelligence and Activity Monitoring",
+      },
       { name: "author", content: "CADELYT" },
       { property: "og:title", content: "CADELYT" },
       { property: "og:description", content: "Solana Wallet Intelligence and Activity Monitoring" },
@@ -114,7 +118,10 @@ function RootShell({ children }: { children: ReactNode }) {
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Italiana&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600&display=swap" rel="stylesheet" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Italiana&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600&display=swap"
+          rel="stylesheet"
+        />
         <script src="/vendor/lenis.min.js"></script>
         <HeadContent />
       </head>
@@ -132,6 +139,8 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <SmoothScrollProvider />
+      {/* Consent-gated PostHog: no SDK, no requests unless analytics is accepted. */}
+      <AnalyticsProvider />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
       <CookieConsentBanner />

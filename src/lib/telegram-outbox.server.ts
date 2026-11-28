@@ -39,6 +39,13 @@ import {
   type TrackingAlertPreferences,
 } from "./scam-detector";
 import { executeLoadTelegramAlertPreferences } from "./telegram-settings.functions";
+import {
+  shouldSuppressLowConvictionBuy,
+  type AlertConfluenceBurst,
+  type AlertWalletIntel,
+} from "./wallet-alert-intel";
+import type { BurnerRotationIntel, BurnerTransferHint } from "./burner-wallet";
+import { FREE_PLAN_FEATURES, type PlanFeatures } from "./plans";
 
 export const MAX_ALERT_ATTEMPTS = 3;
 export const DEFAULT_LEASE_SECONDS = 120;
@@ -189,7 +196,7 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
 
         // Fallback: if userId is a base58 wallet address, check formatWalletUuid(userId)
         try {
-          const { formatWalletUuid } = await import("./wallets.functions");
+          const { formatWalletUuid } = await import("./wallet-id.server");
           const walletUuid = formatWalletUuid(userId);
           if (walletUuid && walletUuid !== userId) {
             const fallback = await client
@@ -397,7 +404,12 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
             wallet_fee_lamports:
               intelligence?.wallet_fee_lamports ?? (intelligence?.is_fee_payer ? feeLamports : 0),
             network_fee_lamports: intelligence?.transaction_fee_lamports ?? feeLamports,
-            intelligence: intelligence ? { aml: intelligence.aml ?? null } : null,
+            intelligence: intelligence
+              ? {
+                  aml: intelligence.aml ?? null,
+                  burner_transfer: intelligence.burner_transfer ?? null,
+                }
+              : null,
             mev_tip: intelligence?.mev_tip ?? null,
             token_mint: tokenMint,
             token_symbol: null,
@@ -426,6 +438,31 @@ export type OutboxDispatchServices = {
    * estimate). Optional/injectable so tests never touch the network.
    */
   resolveTokenMarket?: TokenMarketResolver;
+  /**
+   * Wallet Intelligence enrichment (realized 7D PnL / win rate, freshness and
+   * funding venue). Optional/injectable: a null answer simply omits the lines.
+   */
+  resolveWalletIntel?: (address: string) => Promise<AlertWalletIntel | null>;
+  /**
+   * Multi-wallet confluence lookup for one token mint, scoped to this user's
+   * private watchlist. Optional/injectable: a null answer simply omits the
+   * confluence banner.
+   */
+  resolveConfluence?: (mint: string, userId?: string) => Promise<AlertConfluenceBurst | null>;
+  /**
+   * Tier gate: which paid alert enrichments (Wallet Intel, confluence,
+   * conviction) the recipient's plan unlocks. Optional/injectable; the default
+   * reads `subscriptions` and fails closed to Free features.
+   */
+  resolvePlanFeatures?: (userId: string) => Promise<PlanFeatures>;
+  /**
+   * Burner-rotation freshness probe for one outbound SOL transfer. Optional/
+   * injectable: a null answer simply omits the burner banner.
+   */
+  resolveBurnerRotation?: (
+    source: string,
+    hint: BurnerTransferHint,
+  ) => Promise<BurnerRotationIntel | null>;
   sendTelegramMessage?: (
     text: string,
     config: TelegramConfig,
@@ -453,6 +490,87 @@ async function defaultResolveTokenMarket(
 > {
   const { resolveTokenMarketSnapshots } = await import("./token-intelligence.server");
   return resolveTokenMarketSnapshots(mints);
+}
+
+function isVitestRuntime(): boolean {
+  return typeof process !== "undefined" && process.env["VITEST"] === "true";
+}
+
+async function defaultResolveWalletIntel(address: string): Promise<AlertWalletIntel | null> {
+  // Unit tests inject their own resolver; never touch the database from a test.
+  if (isVitestRuntime()) return null;
+  const { getWalletAlertIntel } = await import("./wallet-alert-intel.server");
+  return getWalletAlertIntel(address);
+}
+
+async function defaultResolveConfluence(
+  mint: string,
+  userId?: string,
+): Promise<AlertConfluenceBurst | null> {
+  if (isVitestRuntime()) return null;
+  const { getTrackedWalletBurst } = await import("./wallet-alert-intel.server");
+  // Scoped to the alert recipient's own watchlist: the paid-tier promise is
+  // "3 of YOUR 200 wallets", never a global crowd count.
+  return getTrackedWalletBurst(mint, { userId: userId ?? null });
+}
+
+async function defaultResolveBurnerRotation(
+  source: string,
+  hint: BurnerTransferHint,
+): Promise<BurnerRotationIntel | null> {
+  if (isVitestRuntime()) return null;
+  const { probeBurnerRotation } = await import("./burner-wallet.server");
+  return probeBurnerRotation(source, hint);
+}
+
+async function defaultResolvePlanFeatures(userId: string): Promise<PlanFeatures> {
+  // Unit tests inject their own resolver; never read billing state in a test.
+  if (isVitestRuntime()) return FREE_PLAN_FEATURES;
+  const { resolveUserPlanFeatures } = await import("./plan-entitlement.server");
+  return resolveUserPlanFeatures(userId);
+}
+
+/**
+ * Best-effort enrichment: a cold cache, a missing migration or an RPC hiccup
+ * must never block, fail, or delay an alert beyond its own bounded lookup.
+ */
+async function resolveEnrichment<T>(
+  resolver: ((key: string) => Promise<T | null>) | undefined,
+  fallback: (key: string) => Promise<T | null>,
+  key: string,
+): Promise<T | null> {
+  try {
+    return await (resolver ?? fallback)(key);
+  } catch {
+    return null;
+  }
+}
+
+const WSOL_MINT = "So11111111111111111111111111111111111111112";
+
+/** SOL spent on the alerting buy, from the WSOL leg or the net SOL delta. */
+function activityBuySol(activity: AlertActivityItem): number | null {
+  const wsol = (activity.token_deltas ?? []).find(
+    (delta) =>
+      delta?.mint === WSOL_MINT &&
+      typeof delta?.uiAmountDelta === "number" &&
+      delta.uiAmountDelta !== 0,
+  );
+  if (wsol && typeof wsol.uiAmountDelta === "number") {
+    const sol = Math.abs(wsol.uiAmountDelta);
+    if (sol > 0) return sol;
+  }
+  if (activity.sol_delta_lamports === null || activity.sol_delta_lamports === undefined) {
+    return null;
+  }
+  try {
+    const bi = BigInt(String(activity.sol_delta_lamports).trim());
+    const abs = bi < 0n ? -bi : bi;
+    const sol = Number(abs) / 1_000_000_000;
+    return Number.isFinite(sol) && sol > 0 ? sol : null;
+  } catch {
+    return null;
+  }
 }
 
 export type OutboxDispatchOptions = {
@@ -504,7 +622,7 @@ const PLACEHOLDER_TOKEN_SYMBOLS = new Set(["pump.fun", "pumpfun"]);
  * Ingestion writes "Pump.fun" as a placeholder ticker when it only knows the mint
  * suffix. That placeholder must never mask a symbol resolved from market data.
  */
-function useTokenSymbol(value: string | null | undefined): string | null {
+function resolveTokenSymbol(value: string | null | undefined): string | null {
   const trimmed = typeof value === "string" ? value.trim() : "";
   if (!trimmed) return null;
   return PLACEHOLDER_TOKEN_SYMBOLS.has(trimmed.toLowerCase()) ? null : trimmed;
@@ -793,6 +911,87 @@ export async function processOutboxAlerts(
     services.resolveTokenMarket ?? defaultResolveTokenMarket,
   );
 
+  // TIER GATE: the recipient's plan decides which paid lines may be rendered.
+  // Fail closed to Free features, so a lookup failure can never hand a paid
+  // line (Wallet Intel / confluence / conviction) to a non-paying account.
+  const planFeatures = await resolveEnrichment(
+    services.resolvePlanFeatures,
+    defaultResolvePlanFeatures,
+    userId,
+  );
+  const features = planFeatures ?? FREE_PLAN_FEATURES;
+
+  // Wallet Intelligence is resolved once per batch (one tracked wallet per
+  // call); confluence once per bought mint. Both are cached and fail-open, so a
+  // cold RPC or an absent migration simply omits the corresponding line, and a
+  // tier that does not pay for a line never even runs its lookup.
+  const [walletIntel, confluenceByMint, burnerByActivity] = await Promise.all([
+    features.walletIntel
+      ? resolveEnrichment(services.resolveWalletIntel, defaultResolveWalletIntel, walletAddress)
+      : Promise.resolve(null),
+    (async () => {
+      const resolved = new Map<string, AlertConfluenceBurst | null>();
+      if (!features.confluence) return resolved;
+      const mints = new Set<string>();
+      for (const act of activityMap.values()) {
+        if (act.swap_direction === "sell") continue;
+        const mint = typeof act.token_mint === "string" ? act.token_mint.trim() : "";
+        if (mint) mints.add(mint);
+      }
+      await Promise.all(
+        Array.from(mints)
+          .slice(0, 10)
+          .map(async (mint) => {
+            resolved.set(
+              mint,
+              await resolveEnrichment(
+                services.resolveConfluence
+                  ? (m) => services.resolveConfluence!(m, userId)
+                  : undefined,
+                (m) => defaultResolveConfluence(m, userId),
+                mint,
+              ),
+            );
+          }),
+      );
+      return resolved;
+    })(),
+    (async () => {
+      // At most 10 transfer alerts per batch get a freshness probe; each probe
+      // is cached per destination and fails open. Burner rotation is part of
+      // the Pro wallet-intel bundle.
+      const resolved = new Map<string, BurnerRotationIntel | null>();
+      if (!features.conviction) return resolved;
+      const candidates = Array.from(activityMap.values())
+        .filter((act) => Boolean(act.intelligence?.burner_transfer))
+        .slice(0, 10);
+      await Promise.all(
+        candidates.map(async (act) => {
+          const hint = act.intelligence?.burner_transfer;
+          if (!hint) return;
+          try {
+            resolved.set(
+              act.id,
+              await (services.resolveBurnerRotation ?? defaultResolveBurnerRotation)(
+                walletAddress,
+                hint,
+              ),
+            );
+          } catch {
+            resolved.set(act.id, null);
+          }
+        }),
+      );
+      return resolved;
+    })(),
+  ]);
+
+  // Starter pays for Wallet Intel but not the Pro-only conviction tag, so the
+  // 30D baseline is stripped once and used by both the delivery gate and the
+  // formatter. This prevents a downgraded user's old gate from still filtering.
+  const effectiveWalletIntel =
+    walletIntel && !features.conviction ? { ...walletIntel, baseline: null } : walletIntel;
+
   let sentCount = 0;
   let rateLimitCooldownSeconds = 0;
   const handled = new Set<string>();
@@ -814,6 +1013,22 @@ export async function processOutboxAlerts(
     if (!shouldDeliverItem(act)) {
       // Noise is terminal, not retryable. Mark it delivered so old/reconciled
       // records cannot keep re-entering the push queue.
+      await db.markAlertDelivered(item.activity_id, claimVersion);
+      return;
+    }
+
+    if (
+      act.swap_direction === "buy" &&
+      shouldSuppressLowConvictionBuy({
+        buySol: activityBuySol(act),
+        mint: act.token_mint ?? null,
+        baseline: effectiveWalletIntel?.baseline,
+        minConvictionMultiple: userAlertPrefs?.minConvictionMultiple,
+        alertOnFirstTokenBuy: userAlertPrefs?.alertOnFirstTokenBuy,
+      })
+    ) {
+      // Low-conviction buys are terminal too: keeping them pending would just
+      // re-filter them on every retry.
       await db.markAlertDelivered(item.activity_id, claimVersion);
       return;
     }
@@ -850,7 +1065,7 @@ export async function processOutboxAlerts(
       network_fee_lamports: act.network_fee_lamports ?? null,
       mev_tip: act.mev_tip ?? null,
       token_mint: act.token_mint ?? null,
-      token_symbol: useTokenSymbol(act.token_symbol) ?? market?.symbol ?? null,
+      token_symbol: resolveTokenSymbol(act.token_symbol) ?? market?.symbol ?? null,
       token_amount: act.token_amount ?? null,
       token_amount_ui: tokenAmountUi,
       value_usd: valueUsd,
@@ -859,6 +1074,11 @@ export async function processOutboxAlerts(
       swap_direction: act.swap_direction ?? null,
       sol_delta_lamports: act.sol_delta_lamports ?? null,
       intelligence: act.intelligence ?? null,
+      burner_wallet: burnerByActivity.get(act.id) ?? null,
+      wallet_intel: effectiveWalletIntel,
+      ...(act.token_mint && act.swap_direction !== "sell"
+        ? { confluence: confluenceByMint.get(act.token_mint) ?? null }
+        : {}),
       ...(buyerConsensus
         ? {
             kol_buyer_count: buyerConsensus.kolBuyers,
@@ -904,12 +1124,12 @@ export async function processOutboxAlerts(
     }
 
     try {
-      const res = await sendFn(
-        message,
-        targetConfig,
-        fetch,
-        replyMarkup ? { reply_markup: replyMarkup } : undefined,
-      );
+      const res = await sendFn(message, targetConfig, fetch, {
+        // A Solscan URL expands into a full-height preview card on mobile and
+        // buries the next alerts; the inline keyboard already links the tx.
+        disable_web_page_preview: true,
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      });
       if (res.ok) {
         const { success } = await db.markAlertDelivered(item.activity_id, claimVersion);
         if (success) {

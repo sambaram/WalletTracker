@@ -864,12 +864,11 @@ export async function callRpcWithRetry(
 
         await new Promise<void>((resolve, reject) => {
           let settled = false;
-          let sleepTimer: ReturnType<typeof setTimeout> | undefined;
 
           const finish = (fn: () => void) => {
             if (settled) return;
             settled = true;
-            if (sleepTimer !== undefined) clearTimeout(sleepTimer);
+            clearTimeout(sleepTimer);
             signal?.removeEventListener("abort", onAbort);
             fn();
           };
@@ -880,7 +879,7 @@ export async function callRpcWithRetry(
             );
           }
 
-          sleepTimer = setTimeout(() => finish(resolve), delayMs);
+          const sleepTimer = setTimeout(() => finish(resolve), delayMs);
           signal?.addEventListener("abort", onAbort, { once: true });
           // `addEventListener` does not fire for an already-aborted signal, so
           // close the race where the caller aborts between the loop check and

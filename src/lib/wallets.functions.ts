@@ -1,21 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { createHash } from "node:crypto";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { isValidSolanaAddress, BLOCKED_SYSTEM_AND_DEX_PROGRAMS, validateTrackableWallet } from "./solana";
+import {
+  isValidSolanaAddress,
+  BLOCKED_SYSTEM_AND_DEX_PROGRAMS,
+  validateTrackableWallet,
+} from "./solana";
 export { BLOCKED_SYSTEM_AND_DEX_PROGRAMS, validateTrackableWallet };
-
-export function formatWalletUuid(input: string): string {
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input)) {
-    return input;
-  }
-  const clean = input
-    .replace(/^wallet-/, "")
-    .trim()
-    .toLowerCase();
-  const hash = createHash("sha256").update(`cadelyt-wallet:${clean}`).digest("hex");
-  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-}
 
 export const WALLET_GROUP_SUGGESTIONS = ["Whale", "Smart Money", "Research"] as const;
 export type WalletGroupSuggestion = (typeof WALLET_GROUP_SUGGESTIONS)[number];
@@ -97,9 +88,16 @@ function tagsWithWalletGroup(
   return normalizeWalletTags([...tags, WALLET_GROUP_TAGS[group]]);
 }
 
-
 const addSchema = z.object({
-  address: z.string().trim().refine((addr) => validateTrackableWallet(addr).ok, (addr) => ({ message: validateTrackableWallet(addr).error || "Not a valid Solana public address" })),
+  address: z
+    .string()
+    .trim()
+    .refine(
+      (addr) => validateTrackableWallet(addr).ok,
+      (addr) => ({
+        message: validateTrackableWallet(addr).error || "Not a valid Solana public address",
+      }),
+    ),
   label: z.string().trim().max(60).optional(),
   tags: z.array(z.string().trim().min(1).max(24)).max(8).default([]),
   group: z.enum(WALLET_GROUP_SUGGESTIONS).optional(),
@@ -149,6 +147,7 @@ export const addWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => addSchema.parse(d))
   .handler(async ({ data, context }) => {
+    const { formatWalletUuid } = await import("./wallet-id.server");
     const isWalletAuth = Boolean(
       (context as any).isWalletAuth ||
       (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
@@ -342,6 +341,7 @@ export const addWallet = createServerFn({ method: "POST" })
 export const listWallets = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
+    const { formatWalletUuid } = await import("./wallet-id.server");
     const isWalletAuth = Boolean(
       (context as any).isWalletAuth ||
       (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
@@ -402,6 +402,7 @@ export const updateWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => updateSchema.parse(d))
   .handler(async ({ data, context }) => {
+    const { formatWalletUuid } = await import("./wallet-id.server");
     const isWalletAuth = Boolean(
       (context as any).isWalletAuth ||
       (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||
@@ -456,6 +457,7 @@ export const removeWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
+    const { formatWalletUuid } = await import("./wallet-id.server");
     const isWalletAuth = Boolean(
       (context as any).isWalletAuth ||
       (typeof context.userId === "string" && context.userId.startsWith("wallet-")) ||

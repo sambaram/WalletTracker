@@ -107,6 +107,7 @@ export function formatTelegramHelpMessage(): string {
     "<b>Available commands:</b>",
     "/start - Open the bot guide",
     "/wallets - List monitored wallets and sync state",
+    "/watch &lt;wallet_address&gt; - Follow a wallet (e.g. a burner from an alert)",
     "/link &lt;wallet_address&gt; - Activate alerts for your Telegram chat",
     "/status - Check tracking, noise-filter, and security status",
     "/stats - View monitored activity statistics",
@@ -145,10 +146,7 @@ export function formatTelegramStatusMessage(input: {
 }
 
 function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 export async function resolveTelegramLinkedStatus(
@@ -244,14 +242,17 @@ export async function handleTelegramWebhookRequest(
     if (botToken) {
       try {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { formatWalletUuid, validateTrackableWallet } = await import("./wallets.functions");
+        const [{ formatWalletUuid }, { validateTrackableWallet }] = await Promise.all([
+          import("./wallet-id.server"),
+          import("./wallets.functions"),
+        ]);
         const check = validateTrackableWallet(parsed.walletAddress);
         if (!check.ok) {
           await sendTelegramMessage(
             "⚠️ <b>Cannot link address:</b> " + check.error,
             { botToken, chatId: parsed.chatId, timeoutMs: 8000 },
             fetch,
-            { parse_mode: "HTML" }
+            { parse_mode: "HTML" },
           );
           return new Response(JSON.stringify({ ok: true, action: "blocked_link" }), {
             status: 200,
@@ -316,6 +317,96 @@ export async function handleTelegramWebhookRequest(
     }
 
     return new Response(JSON.stringify({ ok: true, action: "direct_link" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  // 3b. Handle /watch <address> — follow a burner wallet from an alert banner.
+  if (parsed.kind === "watch_command") {
+    if (botToken) {
+      const reply = (text: string) =>
+        sendTelegramMessage(text, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch, {
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+        });
+      try {
+        const { data: link, error: linkError } = await supabaseAdmin
+          .from("telegram_links")
+          .select("user_id")
+          .eq("chat_id", parsed.chatId)
+          .maybeSingle();
+        if (linkError || !link?.user_id) {
+          await reply(
+            "⚠️ <b>Link your CADELYT account first.</b>\n\nOpen https://cadelyt.com/dashboard and connect Telegram, then send /watch again.",
+          );
+          return new Response(JSON.stringify({ ok: true, action: "watch_unlinked" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+
+        const { validateTrackableWallet } = await import("./wallets.functions");
+        const check = validateTrackableWallet(parsed.walletAddress);
+        if (!check.ok) {
+          await reply(
+            `⚠️ <b>Cannot track address:</b> ${escapeHtml(check.error ?? "invalid address")}`,
+          );
+          return new Response(JSON.stringify({ ok: true, action: "watch_invalid" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+
+        const { data: existing } = await supabaseAdmin
+          .from("tracked_wallets")
+          .select("id")
+          .eq("user_id", link.user_id)
+          .eq("address", parsed.walletAddress)
+          .maybeSingle();
+        if (existing?.id) {
+          await reply(
+            `👀 <b>Already tracking</b> <code>${parsed.walletAddress}</code>.\n\nUse /wallets to review your watchlist.`,
+          );
+          return new Response(JSON.stringify({ ok: true, action: "watch_exists" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+
+        const { error: insertError } = await supabaseAdmin.from("tracked_wallets").insert({
+          user_id: link.user_id,
+          address: parsed.walletAddress,
+          label: "Burner rotation",
+          tags: ["burner"],
+        });
+        if (insertError) {
+          const limitReached = /WALLET_LIMIT_REACHED/i.test(insertError.message ?? "");
+          await reply(
+            limitReached
+              ? "📦 <b>Watchlist limit reached.</b>\n\nPause or remove a wallet in https://cadelyt.com/dashboard before following another."
+              : "❌ <b>Could not follow that wallet.</b> Please try again from the dashboard.",
+          );
+          return new Response(JSON.stringify({ ok: true, action: "watch_failed" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+
+        await reply(
+          [
+            `✅ <b>Now tracking</b> <code>${parsed.walletAddress}</code>`,
+            "",
+            "This wallet was moved here from a burner rotation. Alerts start on its next transaction.",
+            "Manage the list: https://cadelyt.com/dashboard",
+          ].join("\n"),
+        );
+      } catch {
+        await reply("❌ <b>Could not follow that wallet.</b> Please try again in a moment.");
+      }
+    }
+
+    return new Response(JSON.stringify({ ok: true, action: "watch_command" }), {
       status: 200,
       headers: { "content-type": "application/json" },
     });
@@ -431,8 +522,12 @@ export async function handleTelegramWebhookRequest(
                 .select("is_paused")
                 .eq("user_id", linkRow.user_id);
               if (Array.isArray(walletRows)) {
-                activeWallets = walletRows.filter((w: { is_paused?: boolean }) => !w.is_paused).length;
-                pausedWallets = walletRows.filter((w: { is_paused?: boolean }) => Boolean(w.is_paused)).length;
+                activeWallets = walletRows.filter(
+                  (w: { is_paused?: boolean }) => !w.is_paused,
+                ).length;
+                pausedWallets = walletRows.filter((w: { is_paused?: boolean }) =>
+                  Boolean(w.is_paused),
+                ).length;
               }
             }
           } catch {
@@ -524,9 +619,14 @@ export async function handleTelegramWebhookRequest(
           "Commands: /wallets · /status · /help",
           "Dashboard: https://cadelyt.com/dashboard",
         ].join("\n");
-        await sendTelegramMessage(alreadyLinkedText, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch, {
-          parse_mode: "HTML",
-        }).catch(() => {});
+        await sendTelegramMessage(
+          alreadyLinkedText,
+          { botToken, chatId: parsed.chatId, timeoutMs: 8000 },
+          fetch,
+          {
+            parse_mode: "HTML",
+          },
+        ).catch(() => {});
       } else {
         const errorText =
           result.code === "chat_already_claimed"
@@ -537,9 +637,14 @@ export async function handleTelegramWebhookRequest(
                 "👉 <b>Quick Link:</b> Send <code>/link &lt;your_wallet_address&gt;</code> in this chat to activate alerts immediately.",
                 "Or click <b>Connect Telegram</b> at https://cadelyt.com/dashboard",
               ].join("\n");
-        await sendTelegramMessage(errorText, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch, {
-          parse_mode: "HTML",
-        }).catch(() => {});
+        await sendTelegramMessage(
+          errorText,
+          { botToken, chatId: parsed.chatId, timeoutMs: 8000 },
+          fetch,
+          {
+            parse_mode: "HTML",
+          },
+        ).catch(() => {});
       }
     }
 
@@ -568,9 +673,14 @@ export async function handleTelegramWebhookRequest(
       "Commands: /wallets · /status · /help",
       "Dashboard: https://cadelyt.com/dashboard",
     ].join("\n");
-    await sendTelegramMessage(confirmText, { botToken, chatId: parsed.chatId, timeoutMs: 8000 }, fetch, {
-      parse_mode: "HTML",
-    }).catch(() => {});
+    await sendTelegramMessage(
+      confirmText,
+      { botToken, chatId: parsed.chatId, timeoutMs: 8000 },
+      fetch,
+      {
+        parse_mode: "HTML",
+      },
+    ).catch(() => {});
   }
 
   return new Response(

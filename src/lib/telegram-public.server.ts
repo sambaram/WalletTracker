@@ -209,6 +209,8 @@ export async function dispatchPublicChannelAlerts(
     });
     const result = await send(message, { botToken, chatId: channelId, timeoutMs: 8000 }, fetch, {
       parse_mode: "HTML",
+      // Keep channel posts compact: the inline keyboard carries the links.
+      disable_web_page_preview: true,
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
     });
     if (result.ok) {

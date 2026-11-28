@@ -25,6 +25,14 @@ export interface MigrationHistoryRecord {
   applied_by: string;
 }
 
+/** Accepts the current on-disk hash plus explicitly documented legacy hashes. */
+export function isAcceptedMigrationHash(
+  entry: MigrationManifestEntry,
+  recordedHash: string,
+): boolean {
+  return recordedHash === entry.sha256 || Boolean(entry.legacySha256?.includes(recordedHash));
+}
+
 export type DatabaseClassification =
   | "S1_CLEAN"
   | "S2_LEGACY_0000"
@@ -1731,7 +1739,7 @@ export async function planMigrations(
         };
       }
 
-      if (recorded.sha256 !== expectedManifest.sha256) {
+      if (!isAcceptedMigrationHash(expectedManifest, recorded.sha256)) {
         return {
           classification: "S4_UNKNOWN_OR_INCONSISTENT",
           targetIdentity: identity,
@@ -1748,7 +1756,7 @@ export async function planMigrations(
         targetIdentity: identity,
         alreadyApplied: history,
         pendingMigrations: [],
-        explanation: "All manifest migrations (0000-0012) have already been verified and applied.",
+        explanation: `All ${manifest.length} manifest migrations have already been verified and applied.`,
       };
     }
 
@@ -2067,6 +2075,7 @@ export async function executeMigrations(
         // 6. We check cadelyt_meta.migration_history for entry.filename and entry.sha256.
         // 7. We release the recovery lock and session safely in finally.
         const recoverySql = sql;
+        // eslint-disable-next-line no-useless-catch -- keep ambiguous-commit context explicit
         try {
           const recoverySession = await recoverySql.reserve();
           let recoveryLockAcquired = false;
@@ -2117,7 +2126,11 @@ export async function executeMigrations(
 
             if (histRows.length > 0) {
               const rec = histRows[0];
-              if (rec?.sha256 === entry.sha256 && rec?.sequence === entry.sequence) {
+              if (
+                rec?.sha256 &&
+                isAcceptedMigrationHash(entry, rec.sha256) &&
+                rec.sequence === entry.sequence
+              ) {
                 // Transaction actually committed before connection drop!
                 appliedFilenames.push(entry.filename);
                 // The current reserved session is broken, so stop migration run and fail closed with state explanation

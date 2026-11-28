@@ -13,7 +13,7 @@ import {
   type CronWorkerDb,
   type CronWalletItem,
 } from "./cron-worker.server";
-import { runSync } from "./activity.functions";
+import { runSync } from "./activity.server";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -67,7 +67,10 @@ describe("Antigravity Regression Suite — Cron Lease, Activity Ingestion & Sync
         rpc: vi.fn(async (fn: string) => {
           calls.push(fn);
           if (fn === "acquire_cron_lease") {
-            return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
+            return {
+              data: null,
+              error: { code: "57014", message: "canceling statement due to statement timeout" },
+            };
           }
           if (fn === "try_cron_sync_lock") {
             return { data: true, error: null };
@@ -295,9 +298,7 @@ describe("Antigravity Regression Suite — Cron Lease, Activity Ingestion & Sync
       });
 
       // 2. Check wallet_activity upsert injects targetUserId into rows
-      scopedClient.from("wallet_activity").upsert([
-        { wallet_id: "w-1", signature: "sig-1" },
-      ]);
+      scopedClient.from("wallet_activity").upsert([{ wallet_id: "w-1", signature: "sig-1" }]);
       const upsertCall = capturedQueries.find(
         (q) => q.table === "wallet_activity" && q.method === "upsert",
       );

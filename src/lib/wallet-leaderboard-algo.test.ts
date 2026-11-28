@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
   calculateWallet7DayMetrics,
+  groupCuratedFeedActivity,
+  groupCuratedSmartMoneyActivity,
   rankLeaderboardWallets,
+  type CuratedFeedRow,
   type WalletLeaderboardMetrics,
 } from "./wallet-leaderboard-algo";
 import type { ActivityRow } from "./activity.functions";
@@ -254,6 +257,67 @@ describe("wallet-leaderboard-algo", () => {
     expect(ranked[1]?.address).toBe(ADDR_B);
   });
 
+  it("excludes sells without an observed buy and SOL proceeds from realized metrics", () => {
+    const unpricedSellTime = new Date(BASE_TIME - 250_000).toISOString();
+    const pricedBuyTime = new Date(BASE_TIME - 200_000).toISOString();
+    const pricedSellTime = new Date(BASE_TIME - 150_000).toISOString();
+    const WIF_MINT = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
+
+    const activities: ActivityRow[] = [
+      {
+        id: "unpriced-sell",
+        signature: "sig-unpriced-sell",
+        slot: 100,
+        block_time: unpricedSellTime,
+        status: "success",
+        fee_lamports: 5_000,
+        classification: "swap",
+        created_at: unpricedSellTime,
+        sol_delta_lamports: "5000000000",
+        token_deltas: [
+          { mint: WIF_MINT, amountDelta: "-1000", decimals: 6, uiAmountDelta: -0.001 },
+        ],
+      },
+      {
+        id: "priced-buy",
+        signature: "sig-priced-buy",
+        slot: 101,
+        block_time: pricedBuyTime,
+        status: "success",
+        fee_lamports: 5_000,
+        classification: "swap",
+        created_at: pricedBuyTime,
+        sol_delta_lamports: "-1000000000",
+        token_deltas: [{ mint: MINT_BONK, amountDelta: "1000", decimals: 5, uiAmountDelta: 0.001 }],
+      },
+      {
+        id: "priced-sell",
+        signature: "sig-priced-sell",
+        slot: 102,
+        block_time: pricedSellTime,
+        status: "success",
+        fee_lamports: 5_000,
+        classification: "swap",
+        created_at: pricedSellTime,
+        sol_delta_lamports: "1500000000",
+        token_deltas: [
+          { mint: MINT_BONK, amountDelta: "-1000", decimals: 5, uiAmountDelta: -0.001 },
+        ],
+      },
+    ];
+
+    const metrics = calculateWallet7DayMetrics(activities, ADDR_A, "Honest Trader", BASE_TIME);
+
+    expect(metrics.totalTrades).toBe(1);
+    expect(metrics.winsCount).toBe(1);
+    expect(metrics.totalProfitSol).toBe(0.5);
+    expect(metrics.winRate).toBe(100);
+    expect(metrics.unpricedSellCount).toBe(1);
+    expect(metrics.recentTrades.map((trade) => trade.txSignature)).not.toContain(
+      "sig-unpriced-sell",
+    );
+  });
+
   it("ranks wallets correctly by win rate and profit", () => {
     const wallet1: WalletLeaderboardMetrics = {
       address: ADDR_A,
@@ -369,5 +433,129 @@ describe("wallet-leaderboard-algo", () => {
     expect(metrics.lossesCount).toBe(0);
     expect(metrics.winRate).toBe(0);
     expect(metrics.totalProfitSol).toBe(0);
+  });
+});
+
+describe("groupCuratedFeedActivity", () => {
+  const NOW = 1_700_000_000_000;
+  const WALLET = "2MxsByU3X5gMaqwaNZYUZnHFTpB6yCMfUxxCoeWvWQ8J";
+  const OTHER_WALLET = "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9";
+  const WSOL_MINT = "So11111111111111111111111111111111111111112";
+  const MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+
+  function feedRow(overrides: Partial<CuratedFeedRow> = {}): CuratedFeedRow {
+    const blockTime = new Date(NOW - 1_000).toISOString();
+    return {
+      id: "row-1",
+      address: WALLET,
+      label: "Smart Money 01",
+      tagline: null,
+      display_rank: 1,
+      signature: "sig-1",
+      slot: 1,
+      block_time: blockTime,
+      status: "success",
+      fee_lamports: 5_000,
+      classification: "swap",
+      token_deltas: [],
+      created_at: blockTime,
+      ...overrides,
+    };
+  }
+
+  it("unwraps both token_deltas envelopes and filters to curated addresses", () => {
+    const rows = [
+      feedRow({
+        id: "buy",
+        token_deltas: { deltas: [{ mint: MINT, amountDelta: "1000000", uiAmountDelta: 10 }] },
+      }),
+      feedRow({
+        id: "sell",
+        token_deltas: [{ mint: MINT, amountDelta: "-1000000", uiAmountDelta: -10 }],
+      }),
+      feedRow({ id: "foreign", address: OTHER_WALLET }),
+    ];
+
+    const grouped = groupCuratedFeedActivity(rows, [WALLET]);
+
+    expect([...grouped.keys()]).toEqual([WALLET]);
+    const walletRows = grouped.get(WALLET) ?? [];
+    expect(walletRows).toHaveLength(2);
+    expect(walletRows[0]?.token_deltas[0]?.mint).toBe(MINT);
+    expect(walletRows[1]?.token_deltas[0]?.mint).toBe(MINT);
+  });
+
+  it("returns an empty map for missing input", () => {
+    expect(groupCuratedFeedActivity(null).size).toBe(0);
+  });
+
+  it("feeds realized PnL into calculateWallet7DayMetrics", () => {
+    const buyTime = new Date(NOW - 3_000).toISOString();
+    const sellTime = new Date(NOW - 2_000).toISOString();
+    const rows: CuratedFeedRow[] = [
+      feedRow({
+        id: "buy",
+        signature: "sig-buy",
+        block_time: buyTime,
+        created_at: buyTime,
+        token_deltas: {
+          deltas: [
+            { mint: WSOL_MINT, amountDelta: "-2000000000", uiAmountDelta: -2 },
+            { mint: MINT, amountDelta: "1000000", uiAmountDelta: 10 },
+          ],
+        },
+      }),
+      feedRow({
+        id: "sell",
+        signature: "sig-sell",
+        block_time: sellTime,
+        created_at: sellTime,
+        token_deltas: [
+          { mint: WSOL_MINT, amountDelta: "3500000000", uiAmountDelta: 3.5 },
+          { mint: MINT, amountDelta: "-1000000", uiAmountDelta: -10 },
+        ],
+      }),
+    ];
+
+    const grouped = groupCuratedFeedActivity(rows, [WALLET]);
+    const metrics = calculateWallet7DayMetrics(
+      grouped.get(WALLET) ?? [],
+      WALLET,
+      "Smart Money 01",
+      NOW,
+    );
+
+    expect(metrics.totalTrades).toBe(1);
+    expect(metrics.winRate).toBe(100);
+    expect(metrics.totalProfitSol).toBe(1.5);
+  });
+});
+
+describe("groupCuratedSmartMoneyActivity", () => {
+  it("groups compact rows and preserves the verified SOL delta", () => {
+    const row = {
+      address: "2MxsByU3X5gMaqwaNZYUZnHFTpB6yCMfUxxCoeWvWQ8J",
+      signature: "compact-sig",
+      block_time: "2026-11-28T00:00:00.000Z",
+      status: "success",
+      classification: "swap",
+      sol_delta_lamports: "-1250000000",
+      token_deltas: [
+        {
+          mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+          amountDelta: "1000",
+          decimals: 5,
+          uiAmountDelta: 0.01,
+        },
+      ],
+      created_at: "2026-11-28T00:00:00.000Z",
+    };
+
+    const grouped = groupCuratedSmartMoneyActivity([row]);
+    const activity = grouped.get(row.address)?.[0];
+
+    expect(activity?.sol_delta_lamports).toBe("-1250000000");
+    expect(activity?.token_deltas[0]?.mint).toBe(row.token_deltas[0]?.mint);
+    expect(activity?.id).toBe(`${row.address}:${row.signature}`);
   });
 });

@@ -144,6 +144,14 @@ export type TrackingAlertPreferences = {
   alertOnAmlThreat: boolean;
   /** Minimum absolute SOL movement, expressed in SOL rather than lamports. */
   minSolThreshold: number;
+  /**
+   * Conviction gate for BUY alerts: 0 = deliver every buy, otherwise only
+   * deliver a buy at least this multiple of the wallet's own 30D average (or
+   * its first buy of the mint when `alertOnFirstTokenBuy` is on).
+   */
+  minConvictionMultiple: number;
+  /** Keep the first buy of a mint visible even below the size multiple. */
+  alertOnFirstTokenBuy: boolean;
 };
 
 export const DEFAULT_TRACKING_ALERT_PREFERENCES: Readonly<TrackingAlertPreferences> = {
@@ -151,6 +159,8 @@ export const DEFAULT_TRACKING_ALERT_PREFERENCES: Readonly<TrackingAlertPreferenc
   hideMicroDust: true,
   alertOnAmlThreat: true,
   minSolThreshold: 0,
+  minConvictionMultiple: 0,
+  alertOnFirstTokenBuy: true,
 };
 
 export type TrackingClassificationContext = {

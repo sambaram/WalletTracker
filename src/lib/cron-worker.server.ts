@@ -17,7 +17,7 @@ import {
   runSync,
   type SyncResult,
   type SyncServices,
-} from "./activity.functions";
+} from "./activity.server";
 import { processOutboxAlerts, type OutboxDispatchServices } from "./telegram-outbox.server";
 import { CURATED_WALLET_MAX, CURATED_WALLET_OWNER_ID, CURATED_WALLET_TAG } from "./curated-wallets";
 import { computeFailureRetryPlan, computeWalletPollPlan } from "./wallet-attention-scheduler";

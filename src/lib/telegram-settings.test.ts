@@ -212,12 +212,16 @@ describe("Telegram tracking-noise alert preferences", () => {
         hideMicroDust: false,
         alert_on_aml_threat: "true",
         min_sol_threshold: "0.25",
+        min_conviction_multiple: "3",
+        alert_on_first_token_buy: "false",
       }),
     ).toEqual({
       hideObservedOnly: false,
       hideMicroDust: false,
       alertOnAmlThreat: true,
       minSolThreshold: 0.25,
+      minConvictionMultiple: 3,
+      alertOnFirstTokenBuy: false,
     });
 
     expect(
@@ -248,6 +252,8 @@ describe("Telegram tracking-noise alert preferences", () => {
         hideMicroDust: true,
         alertOnAmlThreat: false,
         minSolThreshold: 0.05,
+        minConvictionMultiple: 0,
+        alertOnFirstTokenBuy: true,
       },
     });
   });
@@ -292,6 +298,8 @@ describe("Telegram tracking-noise alert preferences", () => {
         hideMicroDust: true,
         alertOnAmlThreat: true,
         minSolThreshold: 0.1,
+        minConvictionMultiple: 0,
+        alertOnFirstTokenBuy: true,
       },
     });
     expect(updates).toEqual([

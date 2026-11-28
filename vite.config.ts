@@ -12,7 +12,7 @@ export default defineConfig({
       importProtection: {
         behavior: "error",
         client: {
-          files: ["**/server/**"],
+          files: ["**/server/**", "**/*.server.ts"],
           specifiers: ["server-only"],
         },
       },

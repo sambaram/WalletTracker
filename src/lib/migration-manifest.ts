@@ -4,6 +4,12 @@ import { resolve } from "node:path";
 
 export interface MigrationManifestEntry {
   readonly filename: string;
+  /**
+   * Explicit compatibility hashes for migrations that were applied before a
+   * comments-only or otherwise non-schema edit. The current on-disk hash must
+   * still match `sha256`.
+   */
+  readonly legacySha256?: readonly string[];
   readonly sha256: string;
   readonly sequence: number;
 }
@@ -21,7 +27,7 @@ export function computeNormalizedSha256(content: string): string {
 }
 
 /**
- * Authoritative, immutable manifest of migrations 0000 through 0022.
+ * Authoritative, immutable manifest of migrations 0000 through 0029.
  * Hashes are computed over normalized LF content.
  */
 export const MIGRATION_MANIFEST: readonly MigrationManifestEntry[] = [
@@ -59,6 +65,9 @@ export const MIGRATION_MANIFEST: readonly MigrationManifestEntry[] = [
     sequence: 6,
     filename: "0006_billing_invoices_and_payments.sql",
     sha256: "fa93f4e944da07f70d01e886d7b27ffc1437bf378f31fcf087565bfa09fa34f7",
+    // Dependency comments were added after this migration was applied on
+    // 2026-10-29. The executable DDL is unchanged.
+    legacySha256: ["31b582ff83eb6f4b49914e17a79552efe362110533d5f1a66b73e07260cd2acc"],
   },
   {
     sequence: 7,
@@ -139,6 +148,41 @@ export const MIGRATION_MANIFEST: readonly MigrationManifestEntry[] = [
     sequence: 22,
     filename: "0022_token_buyer_consensus.sql",
     sha256: "372194b7c174505e4a9b9363357111d413ebd9a676c7a251383fbc9648d9382c",
+  },
+  {
+    sequence: 23,
+    filename: "0023_tracked_wallet_burst.sql",
+    sha256: "fb6bcc279d0dea7030e04b7f36e12bd069a4e35d38b31b5d49ae6942fdf05b9e",
+  },
+  {
+    sequence: 24,
+    filename: "0024_private_list_confluence.sql",
+    sha256: "a6b14fb6792d3d0c55113def230ce4ec035272389a456bf6a51f3a8879fa7e04",
+  },
+  {
+    sequence: 25,
+    filename: "0025_plan_tiers.sql",
+    sha256: "0ad9271b1e75964557ca40ee9842309b26673c7d180421acfa6cfe086b3aa0fa",
+  },
+  {
+    sequence: 26,
+    filename: "0026_conviction_alert_preferences.sql",
+    sha256: "0fcb76ccdf5c4899988c3140f008ed6105984f62bc9ee46f3872764fd70d001e",
+  },
+  {
+    sequence: 27,
+    filename: "0027_smart_money_compact_feed.sql",
+    sha256: "c75f47cfe7526c86fb499990c5570a60031c37bcacf093bcc96113f081829162",
+  },
+  {
+    sequence: 28,
+    filename: "0028_lock_audit_table_grants.sql",
+    sha256: "a9098f8c5de6f3c724d965ce74a2ce77e26cbaae7bacac4db7dae8dddf9d7742",
+  },
+  {
+    sequence: 29,
+    filename: "0029_smart_money_per_wallet_feed.sql",
+    sha256: "2c00fe47b01aeef3fba608b99163ce541500c7f68e0c5b894fb7910305557aed",
   },
 ] as const;
 

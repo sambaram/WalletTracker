@@ -23,6 +23,11 @@ export interface PlanItem {
   ctaVariant?: "default" | "secondary" | "outline";
 }
 
+/**
+ * The commercial tier table, in the same order and with the same numbers as
+ * `src/lib/plans.ts` (wallet limits, prices) and migration 0025. A tier is only
+ * advertised here if the server can actually enforce it.
+ */
 export const PRICING_PLANS: PlanItem[] = [
   {
     id: "free",
@@ -30,14 +35,12 @@ export const PRICING_PLANS: PlanItem[] = [
     price: "$0",
     period: "/ month",
     features: [
-      "Up to 10 tracked wallets",
-      "7-day Leaderboard: Top 11 – Top 50 (unlocks with 3+ wallets)",
-      "Top 10 Leaderboard: Locked & blurred",
-      "Telegram alerts: Standard delivery (15–20s cadence)",
-      "Daily alert limit: Up to 50 alerts / day",
-      "Zero-Noise & micro-SOL dust filtering",
-      "Wallet tags: Basic (1 group)",
-      "Confluence radar: Not included",
+      "Up to 5 tracked wallets",
+      "Telegram alerts: basic buy/sell signals",
+      "Wallet Intel (7D PnL / win rate): locked",
+      "Multi-wallet confluence: locked",
+      "Zero-noise & micro-SOL dust filtering",
+      "7-day alert history",
       "No credit card required",
     ],
     cta: "Start free",
@@ -45,62 +48,72 @@ export const PRICING_PLANS: PlanItem[] = [
     ctaVariant: "outline",
   },
   {
-    id: "pro",
-    name: "Pro Pilot",
-    price: "$49 USD",
-    period: "/ month (or 49 USDC / SOL via wallet)",
-    badge: "Popular",
+    id: "trial",
+    name: "7-day Trial",
+    price: "$5",
+    period: "one-time / 7 days",
+    badge: "Try everything",
     popular: true,
     features: [
+      "Full Pro access for 7 days",
       "Up to 100 tracked wallets",
-      "Full 7-day Leaderboard: Top 1 – Top 100 unlocked with Win-rate & PnL filtering",
-      "Real-time Telegram stream (<2s priority dispatch)",
-      "Unlimited Telegram alerts / day",
-      "Smart Money Confluence alerts (>=2 watchlist wallets buying the same token within 5m)",
-      "Unlimited custom tags & per-wallet forensic notes",
-      "1-click Solana payment via Phantom / Solflare (49 USDC or SOL equivalent)",
-      "Zero-Noise MEV filtering (clean signals only)",
-      "1-hop AML & scammer source-of-funds screening",
-      "Deep address forensics & fund genealogy",
+      "Wallet Intel: 7D PnL + win rate",
+      "Fresh wallet funding detection",
+      "🔥 Multi-wallet confluence alerts",
+      "First buy in 30D conviction tag",
+      "One-time payment, expires automatically",
     ],
-    cta: "Get Pro Pilot",
+    cta: "Start 7-day trial",
     ctaLink: "/dashboard",
     ctaVariant: "default",
   },
   {
-    id: "advanced",
-    name: "Advanced",
-    price: "Roadmap",
-    period: "",
-    badge: "In Development",
-    disabled: true,
+    id: "starter",
+    name: "Starter",
+    price: "$19",
+    period: "/ month",
     features: [
-      "500+ tracked wallets",
-      "Sub-minute RPC streaming",
-      "Custom alert webhooks & filters",
-      "Multi-wallet portfolio analytics",
-      "API access",
+      "Up to 25 tracked wallets",
+      "Wallet Intel: 7D PnL + win rate",
+      "🆕 Fresh wallet funding alerts",
+      "Instant Telegram dispatch",
+      "Multi-wallet confluence: Pro only",
+      "30-day alert history",
     ],
-    cta: "Coming Soon",
-    ctaLink: "#",
+    cta: "Choose Starter",
+    ctaLink: "/dashboard",
     ctaVariant: "outline",
   },
   {
-    id: "enterprise",
-    name: "Enterprise",
-    price: "Custom",
-    period: "",
+    id: "pro",
+    name: "Pro",
+    price: "$49",
+    period: "/ month",
+    badge: "Best value",
     features: [
-      "Custom wallet limits",
-      "Dedicated RPC infrastructure",
-      "Team access & custom SLA",
-      "Direct engineer support",
+      "Up to 100 tracked wallets",
+      "Wallet Intel + Fresh wallet",
+      "🔥 Multi-Wallet Confluence alerts",
+      "First buy in 30D + avg-size conviction",
+      "Unlimited custom tags & forensic notes",
+      "90-day alert history",
     ],
-    cta: "Contact us",
-    ctaLink: "mailto:cadelyt.dev@gmail.com",
-    ctaVariant: "outline",
+    cta: "Get Pro",
+    ctaLink: "/dashboard",
+    ctaVariant: "default",
   },
 ];
+
+/** Kept outside the four-tier grid: custom deals are a conversation, not a SKU. */
+export const ENTERPRISE_CONTACT = {
+  name: "Enterprise / fund desk",
+  price: "Custom",
+  cta: "Contact us",
+  ctaLink: "mailto:cadelyt.dev@gmail.com",
+  features: "Custom wallet limits · dedicated RPC · team access & SLA",
+} as const;
+
+const PAID_PLAN_IDS = new Set(["trial", "starter", "pro"]);
 
 export function PricingTable() {
   const { session, loading: sessionLoading } = useSession();
@@ -134,8 +147,11 @@ export function PricingTable() {
     retry: false,
     refetchOnWindowFocus: true,
   });
-  const isActivePro = Boolean(
-    entitlementQuery.data?.ok && entitlementQuery.data.entitlement?.isActivePro,
+  const activePlanId =
+    (entitlementQuery.data?.ok ? entitlementQuery.data.entitlement?.planId : undefined) ?? "free";
+  const isTrialActive = Boolean(
+    entitlementQuery.data?.ok &&
+    (entitlementQuery.data.entitlement as { isTrial?: boolean })?.isTrial,
   );
   const planStatusLoading = sessionLoading || (Boolean(session) && entitlementQuery.isLoading);
 
@@ -167,7 +183,9 @@ export function PricingTable() {
   }
 
   function handleStartPlan(planId: string) {
-    if (planId === "pro") {
+    // Every paid tier (trial, starter, pro) is bought through the same
+    // server-issued invoice flow; the tier only decides the amount and period.
+    if (PAID_PLAN_IDS.has(planId)) {
       if (session) {
         focusBillingCheckout();
       } else {
@@ -184,67 +202,73 @@ export function PricingTable() {
         setTargetRedirect("/dashboard");
         setWalletModalOpen(true);
       }
-      return;
     }
   }
 
   return (
-    <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-      {PRICING_PLANS.map((plan) => {
-        const isFeatured = plan.popular;
-        const isProPlan = plan.id === "pro";
-        const proBadge = isProPlan && isActivePro ? "Current Plan (Active)" : plan.badge;
-        const proCta = isProPlan && isActivePro ? "Manage billing" : plan.cta;
-        return (
-          <div
-            key={plan.id}
-            className={cn(
-              "flex flex-col justify-between rounded-3xl border p-8 transition-all duration-500",
-              isFeatured
-                ? "border-white/30 bg-zinc-950/80 shadow-[0_20px_50px_-15px_rgba(255,255,255,0.06)]"
-                : "border-white/[0.08] bg-black hover:border-white/20 hover:bg-[#070709]",
-              plan.disabled && "opacity-60",
-            )}
-          >
-            <div>
-              <div className="flex items-center justify-between">
-                <h3 className="text-xl font-medium tracking-tight text-white">{plan.name}</h3>
-                {proBadge && (
-                  <span
-                    className={cn(
-                      "rounded-full px-3 py-1 text-[11px] font-sans tracking-wider uppercase",
-                      isFeatured || (isProPlan && isActivePro)
-                        ? "bg-white text-black font-semibold"
-                        : "border border-white/10 text-zinc-400 bg-white/[0.02]",
-                    )}
-                  >
-                    {proBadge}
+    <div className="space-y-6">
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+        {PRICING_PLANS.map((plan) => {
+          const isFeatured = Boolean(plan.popular);
+          const isCurrent = activePlanId === plan.id || (plan.id === "trial" && isTrialActive);
+          const badge = isCurrent ? "Current plan" : plan.badge;
+          return (
+            <div
+              key={plan.id}
+              className={cn(
+                "flex flex-col justify-between rounded-3xl border p-8 transition-all duration-500",
+                isFeatured
+                  ? "border-white/30 bg-zinc-950/80 shadow-[0_20px_50px_-15px_rgba(255,255,255,0.06)]"
+                  : "border-white/[0.08] bg-black hover:border-white/20 hover:bg-[#070709]",
+                plan.disabled && "opacity-60",
+              )}
+            >
+              <div>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xl font-medium tracking-tight text-white">{plan.name}</h3>
+                  {badge && (
+                    <span
+                      className={cn(
+                        "rounded-full px-3 py-1 text-[11px] font-sans tracking-wider uppercase",
+                        isFeatured || isCurrent
+                          ? "bg-white text-black font-semibold"
+                          : "border border-white/10 text-zinc-400 bg-white/[0.02]",
+                      )}
+                    >
+                      {badge}
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-6 flex items-baseline gap-1.5">
+                  <span className="tabular text-4xl font-normal tracking-tight text-white">
+                    {plan.price}
                   </span>
-                )}
+                  {plan.period && (
+                    <span className="text-xs font-sans text-zinc-500">{plan.period}</span>
+                  )}
+                </div>
+
+                <ul className="mt-8 space-y-3.5 text-sm font-light text-zinc-400">
+                  {plan.features.map((f) => (
+                    <li key={f} className="flex items-start gap-3">
+                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
+                      <span className="text-zinc-300">{f}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
 
-              <div className="mt-6 flex items-baseline gap-1.5">
-                <span className="tabular text-4xl font-normal tracking-tight text-white">
-                  {plan.price}
-                </span>
-                {plan.period && (
-                  <span className="text-xs font-sans text-zinc-500">{plan.period}</span>
-                )}
-              </div>
-
-              <ul className="mt-8 space-y-3.5 text-sm font-light text-zinc-400">
-                {plan.features.map((f) => (
-                  <li key={f} className="flex items-start gap-3">
-                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
-                    <span className="text-zinc-300">{f}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="mt-10">
-              {isProPlan && !isActivePro ? (
-                planStatusLoading ? (
+              <div className="mt-10">
+                {isCurrent ? (
+                  <Button
+                    asChild
+                    variant="secondary"
+                    className="w-full h-12 rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 press cursor-pointer"
+                  >
+                    <Link to="/dashboard">Manage billing</Link>
+                  </Button>
+                ) : planStatusLoading && PAID_PLAN_IDS.has(plan.id) ? (
                   <Button
                     variant="default"
                     disabled
@@ -252,107 +276,95 @@ export function PricingTable() {
                   >
                     Checking plan...
                   </Button>
-                ) : session ? (
+                ) : plan.disabled ? (
+                  <Button
+                    variant="outline"
+                    disabled
+                    className="w-full h-12 rounded-full border-white/10 text-zinc-600 cursor-not-allowed"
+                  >
+                    {plan.cta}
+                  </Button>
+                ) : plan.ctaLink.startsWith("mailto:") ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="w-full h-12 rounded-full border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white press cursor-pointer"
+                  >
+                    <a href={plan.ctaLink}>{plan.cta}</a>
+                  </Button>
+                ) : plan.id === "free" ? (
                   <Button
                     type="button"
-                    onClick={() => handleStartPlan("pro")}
-                    variant="default"
-                    className="w-full h-12 px-4 rounded-full bg-white text-black hover:bg-zinc-200 text-xs sm:text-sm font-semibold shadow-md press cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis"
+                    onClick={() => handleStartPlan("free")}
+                    variant={isFeatured ? "default" : "outline"}
+                    className={cn(
+                      "w-full h-12 rounded-full press cursor-pointer",
+                      isFeatured
+                        ? "bg-white text-black hover:bg-zinc-200 font-semibold"
+                        : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
+                    )}
                   >
-                    Upgrade to Pro Pilot
+                    {session ? "Enter Terminal" : plan.cta}
+                  </Button>
+                ) : plan.ctaLink.startsWith("/dashboard") ? (
+                  <Button
+                    type="button"
+                    onClick={() => handleStartPlan(plan.id)}
+                    variant={isFeatured ? "default" : "outline"}
+                    className={cn(
+                      "w-full h-12 rounded-full press cursor-pointer",
+                      isFeatured
+                        ? "bg-white text-black hover:bg-zinc-200 font-semibold"
+                        : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
+                    )}
+                  >
+                    {plan.cta}
                   </Button>
                 ) : (
                   <Button
-                    type="button"
-                    onClick={() => handleStartPlan("pro")}
-                    variant="default"
-                    className="w-full h-12 px-4 rounded-full bg-white text-black hover:bg-zinc-200 text-xs sm:text-sm font-semibold shadow-md press cursor-pointer whitespace-nowrap overflow-hidden text-ellipsis"
+                    asChild
+                    variant={isFeatured ? "default" : "outline"}
+                    className={cn(
+                      "w-full h-12 rounded-full press cursor-pointer",
+                      isFeatured
+                        ? "bg-white text-black hover:bg-zinc-200 font-semibold"
+                        : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
+                    )}
                   >
-                    Get Pro Pilot
+                    <Link to="/auth" search={{ mode: "signup" }}>
+                      {plan.cta}
+                    </Link>
                   </Button>
-                )
-              ) : isProPlan && isActivePro ? (
-                <Button
-                  asChild
-                  variant="secondary"
-                  className="w-full h-12 rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 press cursor-pointer"
-                >
-                  <Link to="/dashboard">{proCta}</Link>
-                </Button>
-              ) : plan.disabled ? (
-                <Button
-                  variant="outline"
-                  disabled
-                  className="w-full h-12 rounded-full border-white/10 text-zinc-600 cursor-not-allowed"
-                >
-                  {plan.cta}
-                </Button>
-              ) : plan.ctaLink.startsWith("mailto:") ? (
-                <Button
-                  asChild
-                  variant="outline"
-                  className="w-full h-12 rounded-full border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white press cursor-pointer"
-                >
-                  <a href={plan.ctaLink}>{plan.cta}</a>
-                </Button>
-              ) : plan.id === "free" ? (
-                <Button
-                  type="button"
-                  onClick={() => handleStartPlan("free")}
-                  variant={isFeatured ? "default" : "outline"}
-                  className={cn(
-                    "w-full h-12 rounded-full press cursor-pointer",
-                    isFeatured
-                      ? "bg-white text-black hover:bg-zinc-200 font-semibold"
-                      : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
-                  )}
-                >
-                  {session ? "Enter Terminal" : plan.cta}
-                </Button>
-              ) : plan.ctaLink.startsWith("/dashboard") ? (
-                <Button
-                  asChild
-                  variant={isFeatured ? "default" : "outline"}
-                  className={cn(
-                    "w-full h-12 rounded-full press cursor-pointer",
-                    isFeatured
-                      ? "bg-white text-black hover:bg-zinc-200 font-semibold"
-                      : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
-                  )}
-                >
-                  <Link to="/dashboard">{plan.cta}</Link>
-                </Button>
-              ) : (
-                <Button
-                  asChild
-                  variant={isFeatured ? "default" : "outline"}
-                  className={cn(
-                    "w-full h-12 rounded-full press cursor-pointer",
-                    isFeatured
-                      ? "bg-white text-black hover:bg-zinc-200 font-semibold"
-                      : "border-white/20 bg-transparent text-white hover:bg-white/5 hover:border-white",
-                  )}
-                >
-                  <Link to="/auth" search={{ mode: "signup" }}>
-                    {plan.cta}
-                  </Link>
-                </Button>
-              )}
+                )}
+              </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
 
-      <WalletConnectModal
-        open={walletModalOpen}
-        onOpenChange={setWalletModalOpen}
-        isSignInFlow={true}
-        onSuccess={() => {
-          if (typeof window !== "undefined") {
-            window.location.assign(targetRedirect);
-          }
-        }}
-      />
+        <WalletConnectModal
+          open={walletModalOpen}
+          onOpenChange={setWalletModalOpen}
+          isSignInFlow={true}
+          onSuccess={() => {
+            if (typeof window !== "undefined") {
+              window.location.assign(targetRedirect);
+            }
+          }}
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-black/40 px-5 py-4">
+        <div>
+          <p className="text-sm font-medium text-white">{ENTERPRISE_CONTACT.name}</p>
+          <p className="text-[11px] font-sans text-zinc-500">{ENTERPRISE_CONTACT.features}</p>
+        </div>
+        <a
+          href={ENTERPRISE_CONTACT.ctaLink}
+          className="rounded-full border border-white/20 px-4 py-2 text-xs font-semibold text-white transition-colors hover:border-white hover:bg-white/5"
+        >
+          {ENTERPRISE_CONTACT.cta}
+        </a>
+      </div>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import {
   type CronWorkerDb,
 } from "./cron-worker.server";
 import { SolanaRpcError, type RpcConfig } from "./solana-rpc.server";
-import type { SyncServices } from "./activity.functions";
+import type { SyncServices } from "./activity.server";
 
 const WALLET: CronWalletItem = {
   id: "wallet-1",
