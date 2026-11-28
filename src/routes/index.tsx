@@ -15,16 +15,17 @@ import { WhaleRadar } from "@/components/site/WhaleRadar";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "CADELYT — See Wallets Moving Solana" },
+      { title: "CADELYT — Track Solana whales. Zero bot spam." },
       {
         name: "description",
         content:
-          "Track Solana wallets, investigate on-chain behavior, and get alerts when the wallets you follow make a move.",
+          "Sub-340ms Telegram alerts when smart money actually apes in. Failed txs, MEV loops, dust pings and address poisoning are stripped before they reach your phone.",
       },
-      { property: "og:title", content: "CADELYT — See Wallets Moving Solana" },
+      { property: "og:title", content: "CADELYT — Track Solana whales. Zero bot spam." },
       {
         property: "og:description",
-        content: "Solana wallet tracking, smart money research and transaction alerts.",
+        content:
+          "Real-time Solana wallet tracking with sub-340ms Telegram alerts and zero-noise filtering.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -36,76 +37,76 @@ export const Route = createFileRoute("/")({
 const capabilities = [
   {
     num: "01",
-    tag: "REAL_TIME_TRACKING",
-    title: "Real-Time Whale Wallet Tracking",
-    desc: "Direct QuickNode WSS streaming surfaces high-conviction wallet moves as they land. Follow smart money across Solana with sub-340ms delivery and zero watchlist noise.",
+    tag: "SUB_340MS_DISPATCH",
+    title: "Sub-340ms Telegram Alerts",
+    desc: "Direct QuickNode WSS stream. Know what a whale bought on Jupiter, Raydium, Pump.fun, or Meteora before the candle even closes.",
   },
   {
     num: "02",
-    tag: "ZERO_SPAM_SMART_ALERTS",
-    title: "Zero-Spam Smart Alerts",
-    desc: "3-layer verification filters out 100% of failed txs, dust pings, and non-signer airdrops. Alerts fire only on signed DEX swaps (Jupiter, Raydium, Pump.fun, Meteora) with 2s DCA grouping.",
+    tag: "NOISE_PURGE",
+    title: "No More Notification Fatigue",
+    desc: "We automatically drop failed transactions, non-signer airdrops, and micro-SOL dust. Multiple rapid buys get grouped into a clean 2-second DCA alert.",
   },
   {
     num: "03",
-    tag: "POISONING_DEFENSE",
-    title: "Scammer & Address Poisoning Detection",
-    desc: "Flags unsolicited micro-SOL dust, look-alike counterparties, and observed-only mentions before they reach your alert stream. Every row carries an explicit threat verdict.",
+    tag: "POISONING_SHIELD",
+    title: "Anti-Poisoning & Scam Shield",
+    desc: "Fake look-alike addresses and malicious dust transfers get flagged and killed before they ever hit your Telegram.",
   },
   {
     num: "04",
-    tag: "SPL_ACCOUNTING",
-    title: "True Net Balance Deltas",
-    desc: "Exact lamport-level token math across Raydium, Pump.fun, and Orca CPMM pools. Never get deceived by multi-hop inner instruction volume spoofing.",
+    tag: "TRUE_TOKEN_MATH",
+    title: "Real Token Math (No Volume Spoofing)",
+    desc: "Lamport-level balance tracking across CPMM pools. See the exact net SOL spent and tokens received — not inflated multi-hop router noise.",
   },
   {
     num: "05",
-    tag: "AML_SOURCE_OF_FUNDS",
-    title: "1-Hop AML Source-of-Funds Audit",
-    desc: "Screens counterparties against OFAC SDN, privacy mixers, and cross-chain bridge hops. Risk scores and signal-level detail ship with every transaction dossier.",
+    tag: "SOURCE_OF_FUNDS",
+    title: "1-Hop Funding & Insider Check",
+    desc: "Instantly see if a fresh wallet was funded via a CEX, bridge, mixer, or known dev wallet right inside the alert.",
   },
   {
     num: "06",
-    tag: "CRYPTOGRAPHIC_PROOF",
-    title: "Zero-Knowledge Non-Custodial",
-    desc: "Surveillance requires zero private keys, zero signature permissions, and zero tracking cookies. Pure verifiable on-chain telemetry.",
+    tag: "NON_CUSTODIAL",
+    title: "Zero Wallet Permissions",
+    desc: "Read-only on-chain tracking. No signatures, no approvals, no risk to your keys.",
   },
 ];
 
 const pillars = [
   {
-    step: "PHASE I",
-    subtitle: "INGESTION",
-    title: "Zero-Knowledge Watchlist",
-    desc: "Add any target Solana wallet. Pure non-custodial surveillance with zero wallet approval prompts or retroactive fee deductions.",
+    step: "STEP 01",
+    subtitle: "INGEST",
+    title: "Add Wallets",
+    desc: "Paste the addresses you want to shadow.",
   },
   {
-    step: "PHASE II",
-    subtitle: "NOISE PURGE",
-    title: "Zero-Noise MEV Filter",
-    desc: "Quarantines circular arbitrage, back-run sandwiches, and dust pings. Separates institutional volume from micro-bot noise.",
+    step: "STEP 02",
+    subtitle: "FILTER",
+    title: "Kill the Noise",
+    desc: "Our filter purges sandwich bots, circular arb, and dust pings in real time.",
   },
   {
-    step: "PHASE III",
-    subtitle: "FORENSICS",
-    title: "AML & Poisoning Forensics",
-    desc: "Deep instruction extraction: net SPL balance changes, signer attribution, Jito MEV tips, OFAC / mixer / bridge exposure, and address-poisoning checks.",
+    step: "STEP 03",
+    subtitle: "VERIFY",
+    title: "Run Checks",
+    desc: "Engine calculates net balance changes, Jito tips, and 1-hop funding sources.",
   },
   {
-    step: "PHASE IV",
+    step: "STEP 04",
     subtitle: "DISPATCH",
-    title: "Sub-340ms Telegram Stream",
-    desc: "Direct push notifications to your private Telegram channel with 1-click Solscan and DexScreener links.",
+    title: "Ping Telegram",
+    desc: "Clean alert lands in your TG under 340ms with 1-click DexScreener & Solscan links.",
   },
 ];
 
 const tickerEvents = [
-  "⚡ SUB-340MS TELEGRAM DISPATCH · DIRECT WSS PRIORITY STREAM",
-  "⚡ REAL-TIME WHALE WALLET TRACKING · PUMP.FUN INSIDER FLOW SURFACED",
-  "⚡ ZERO-NOISE MEV FILTERING · CIRCULAR ARBITRAGE PURGED · CLEAN SIGNAL ONLY",
-  "⚡ SCAMMER & ADDRESS-POISONING DETECTION · MICRO-SOL DUST FLAGGED",
-  "⚡ 1-HOP AML SOURCE-OF-FUNDS AUDIT · OFAC / MIXER / BRIDGE EXPOSURE",
-  "⚡ SOLANA MAINNET TELEMETRY · 2,840 TPS · ZERO RETROACTIVE NOISE",
+  "SOLANA MAINNET · <340MS TELEGRAM ALERTS",
+  "WHALE BUYS SURFACED · JUPITER / RAYDIUM / PUMP.FUN / METEORA",
+  "FAILED TXS · MEV LOOPS · DUST PINGS PURGED",
+  "ADDRESS POISONING FLAGGED BEFORE TELEGRAM",
+  "1-HOP FUNDING · CEX / BRIDGE / MIXER / DEV WALLET",
+  "READ-ONLY TRACKING · NO SIGNATURES · NO APPROVALS",
 ];
 
 function Home() {
@@ -140,21 +141,25 @@ function Home() {
         <div className="pointer-events-none absolute -inset-y-12 -left-12 w-full md:w-[65%] bg-gradient-to-r from-black via-black/90 to-transparent z-0 blur-2xl opacity-95" />
 
         <div className="relative z-10 mx-auto max-w-5xl text-center md:text-left">
+          <div className="rise inline-flex items-center gap-2 rounded-full border border-white/[0.14] bg-white/[0.04] px-3.5 py-1.5 text-[10px] font-sans font-semibold uppercase tracking-[0.18em] text-zinc-200 backdrop-blur-xl">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+            SOLANA MAINNET · &lt;340MS TELEGRAM ALERTS
+          </div>
+
           {/* Canonical Slogan in Monumental Dulcedo Editorial Typography */}
-          <h1 className="display rise tracking-[-0.055em] font-normal leading-[0.92]">
-            <span className="text-white font-bold">See Wallets</span>{" "}
+          <h1 className="display rise mt-7 tracking-[-0.055em] font-normal leading-[0.92]">
+            <span className="text-white font-bold">Track Solana whales.</span>{" "}
             <br className="hidden md:block" />
-            <span className="editorial-serif italic font-light text-zinc-100">Moving</span>{" "}
-            <span className="text-white font-bold">Solana.</span>
+            <span className="editorial-serif italic font-light text-zinc-100">Zero bot spam.</span>
           </h1>
 
           <p
             className="rise mt-10 max-w-2xl text-lg md:text-xl font-normal leading-relaxed text-zinc-100"
             style={{ animationDelay: "140ms" }}
           >
-            Sub-340ms Telegram alert dispatch, real-time whale wallet tracking, zero-noise MEV
-            filtering, scammer &amp; address-poisoning detection, and 1-hop AML source-of-funds
-            audits on Solana. Follow smart money and insider accumulation with zero bot spam.
+            Get Telegram alerts in under 340ms when smart money actually apes in. We strip out
+            failed txs, MEV loops, dust pings, and address poisoning — so your phone only buzzes for
+            real trades.
           </p>
 
           <div
@@ -175,7 +180,7 @@ function Home() {
                 className="h-14 px-10 rounded-full bg-white text-black hover:bg-zinc-200 text-sm font-semibold tracking-wide transition-all cursor-pointer shadow-[0_10px_35px_-10px_rgba(255,255,255,0.4)]"
                 onClick={() => setWalletModalOpen(true)}
               >
-                Start Tracking
+                Start Tracking Free
               </Button>
             )}
             <Button
@@ -184,18 +189,26 @@ function Home() {
               variant="outline"
               className="h-14 px-10 rounded-full border border-white/20 bg-white/[0.02] hover:bg-white/[0.08] hover:border-white/40 text-sm font-medium text-white transition-all"
             >
-              <Link to="/wallet-intelligence" className="flex items-center gap-2">
-                Explore Intelligence <ArrowUpRight className="h-4 w-4" />
-              </Link>
+              <a href="#live-radar" className="flex items-center gap-2">
+                Live Feed <ArrowUpRight className="h-4 w-4" />
+              </a>
             </Button>
           </div>
 
           {/* Quick Wallet Search Bar */}
           <div className="rise mt-16" style={{ animationDelay: "320ms" }}>
+            <p className="mb-3 px-1 text-center text-[11px] font-sans text-zinc-400 md:text-left">
+              Paste any Solana wallet to check real PnL, win rate &amp; funding source. No wallet
+              connect needed.
+            </p>
             <HeroWalletSearch onStartTracking={() => setWalletModalOpen(true)} />
           </div>
 
-          <div className="rise mt-14" style={{ animationDelay: "360ms" }}>
+          <div
+            id="live-radar"
+            className="rise mt-14 scroll-mt-24"
+            style={{ animationDelay: "360ms" }}
+          >
             <WhaleRadar />
           </div>
         </div>
@@ -234,8 +247,8 @@ function Home() {
           <Reveal>
             <div className="editorial-eyebrow mb-6">CAPABILITIES // 01</div>
             <h2 className="max-w-4xl text-4xl md:text-6xl font-normal tracking-tight text-white leading-tight">
-              Everything you need to follow high-conviction capital.{" "}
-              <span className="editorial-serif italic text-zinc-400">Nothing you don't.</span>
+              Built for speed.{" "}
+              <span className="editorial-serif italic text-zinc-400">Filtered for signal.</span>
             </h2>
           </Reveal>
 
@@ -269,13 +282,12 @@ function Home() {
       <section className="border-b border-white/[0.08] bg-black/80 backdrop-blur-xl relative z-10">
         <div className="mx-auto max-w-7xl px-8 py-32 md:px-12 md:py-44">
           <Reveal>
-            <div className="editorial-eyebrow mb-6">ARCHITECTURE // 02</div>
+            <div className="editorial-eyebrow mb-6">HOW IT WORKS // 02</div>
             <h2 className="text-4xl md:text-6xl font-normal tracking-tight text-white">
-              The Forensic Pipeline
+              How we clean the Solana firehose.
             </h2>
             <p className="mt-6 max-w-2xl text-lg font-light text-zinc-400">
-              Four sequential isolation gates ensure that every notification represents a genuine
-              forward action.
+              Four gates between the chain and your phone.
             </p>
           </Reveal>
 
@@ -304,10 +316,13 @@ function Home() {
           <Reveal className="text-center">
             <div className="editorial-eyebrow mb-6">MEMBERSHIP // 03</div>
             <h2 className="text-4xl md:text-6xl font-normal tracking-tight text-white">
-              Simple, transparent access
+              Simple pricing.{" "}
+              <span className="editorial-serif italic text-zinc-400">
+                Pay for speed, not bloat.
+              </span>
             </h2>
             <p className="mt-6 text-lg font-light text-zinc-400">
-              Start free. Upgrade as your high-conviction portfolio expands.
+              Start free. Upgrade when your watchlist grows.
             </p>
           </Reveal>
           <div className="mt-20">
@@ -349,12 +364,11 @@ function Home() {
         <Reveal>
           <div className="editorial-eyebrow mb-6 text-zinc-300">GET STARTED</div>
           <h2 className="display tracking-[-0.055em] font-normal">
-            <span className="text-white font-bold">See Wallets</span>{" "}
-            <span className="editorial-serif italic font-light text-zinc-100">Moving</span>{" "}
-            <span className="text-white font-bold">Solana.</span>
+            <span className="text-white font-bold">Stop being</span>{" "}
+            <span className="editorial-serif italic font-light text-zinc-100">exit liquidity.</span>
           </h2>
           <p className="mx-auto mt-8 max-w-xl text-lg font-normal text-zinc-100">
-            Connect your wallet to observe and track influential Solana capital rotations today.
+            Track the wallets moving money on Solana before the news reaches the crowd.
           </p>
           <div className="mt-12 flex justify-center">
             {session ? (
@@ -371,7 +385,7 @@ function Home() {
                 className="h-14 px-12 rounded-full bg-white text-black hover:bg-zinc-200 text-sm font-semibold tracking-wide transition-all cursor-pointer shadow-[0_10px_35px_-10px_rgba(255,255,255,0.4)]"
                 onClick={() => setWalletModalOpen(true)}
               >
-                Start Tracking
+                Start Tracking Now
               </Button>
             )}
           </div>

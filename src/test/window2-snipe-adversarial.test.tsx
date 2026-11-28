@@ -301,7 +301,7 @@ describe("Window 2 — wallet address search fuzz", () => {
   it("hero search degrades gracefully for every hostile address", () => {
     const onStartTracking = vi.fn();
     const { container } = render(<HeroWalletSearch onStartTracking={onStartTracking} />);
-    const input = screen.getByPlaceholderText(/Paste public address/i);
+    const input = screen.getByPlaceholderText(/Paste any Solana wallet/i);
     const inspect = screen.getByRole("button", { name: /^Inspect$/i });
 
     for (const value of HOSTILE_WALLET_INPUTS) {
@@ -378,7 +378,7 @@ describe("Window 2 — wallet address search fuzz", () => {
   it("hero search opens the forensics drawer for a valid address without any snipe control", async () => {
     const onStartTracking = vi.fn();
     const { container } = render(<HeroWalletSearch onStartTracking={onStartTracking} />);
-    fireEvent.change(screen.getByPlaceholderText(/Paste public address/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Paste any Solana wallet/i), {
       target: { value: "11111111111111111111111111111111" },
     });
     fireEvent.click(screen.getByRole("button", { name: /^Inspect$/i }));

@@ -38,7 +38,7 @@ function createSampleIntelligence(solDelta: string, feeLamports: number): Activi
 export const SAMPLE_WALLETS: SampleWallet[] = [
   {
     label: "Pump.fun Insider",
-    tag: "🔥 Insider Accumulation",
+    tag: "Insider Accumulation",
     address: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
     sampleActivity: {
       id: "preview-row-1",
@@ -70,7 +70,7 @@ export const SAMPLE_WALLETS: SampleWallet[] = [
   },
   {
     label: "Raydium Market Maker",
-    tag: "⚡ Zero-Noise Signal",
+    tag: "Zero-Noise Signal",
     address: "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8",
     sampleActivity: {
       id: "preview-row-2",
@@ -257,7 +257,7 @@ export function HeroWalletSearch({
               setAddressInput(e.target.value);
               if (error) setError(null);
             }}
-            placeholder="Paste public address (e.g. 7xKXtg2CW8...)"
+            placeholder="Paste any Solana wallet (e.g. 7xKXtg2CW8...)"
             className="border-0 bg-transparent text-sm text-white placeholder:text-zinc-600 focus-visible:ring-0 focus-visible:ring-offset-0 px-2 h-11 font-sans selection:bg-white selection:text-black"
           />
           <Button

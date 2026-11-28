@@ -176,7 +176,7 @@ export function ProductPreview() {
                   <span>Bot Dispatch #1904</span>
                   <span className="text-white font-medium">Live</span>
                 </div>
-                <div className="text-white font-semibold">⚡ Whale Buy Detected</div>
+                <div className="text-white font-semibold">Whale Buy Detected</div>
                 <div className="text-zinc-300 text-xs leading-relaxed">
                   Wallet <span className="text-white font-medium">7xKX…gAsU</span> bought{" "}
                   <span className="text-white font-medium">184,200 JUP</span> for{" "}
@@ -193,7 +193,7 @@ export function ProductPreview() {
                   <span>Bot Dispatch #1903</span>
                   <span>1m ago</span>
                 </div>
-                <div className="text-white font-semibold">⚡ Insider Accumulation Detected</div>
+                <div className="text-white font-semibold">Insider Accumulation Detected</div>
                 <div className="text-zinc-300 text-xs leading-relaxed">
                   Wallet <span className="text-white font-medium">3mNp…Lw2d</span> minted{" "}
                   <span className="text-white font-medium">14.5M DEZ</span> before public pool

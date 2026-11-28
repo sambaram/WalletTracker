@@ -74,13 +74,13 @@ export const WHALE_RADAR_ITEMS: WhaleRadarItem[] = [
   {
     id: "pnut-accumulator",
     rank: "WHALE 01",
-    title: "$PNUT Accumulator",
-    eyebrow: "PNUT · HIGH-CONVICTION",
+    title: "$PNUT Early Buyer",
+    eyebrow: "PNUT · EARLY BUYER",
     address: "7n84gquK7kMcvAJdSmo4M3PqTFu8nJnvrP7AwFwAeu86",
     stat: "+$420k",
-    statLabel: "PROFIT",
-    detail: "Caught the first accumulation leg before the crowd.",
-    accessibleLabel: "Whale 1: PNUT Accumulator (Profit +$420k)",
+    statLabel: "PNL",
+    detail: "Caught the first Pump.fun bonding curve leg before CT noticed.",
+    accessibleLabel: "Whale 1: PNUT Early Buyer (PnL +$420k)",
     accent: "emerald",
     activity: sampleActivity({
       id: "radar-pnut-latest",
@@ -100,11 +100,11 @@ export const WHALE_RADAR_ITEMS: WhaleRadarItem[] = [
     id: "sol-accumulator",
     rank: "WHALE 02",
     title: "$SOL Accumulator",
-    eyebrow: "NATIVE SOL · TREASURY FLOW",
+    eyebrow: "NATIVE SOL · SPOT ACCUMULATION",
     address: "76yGJGQKY69K4ZaV5zVytn5wtCGYQje6x7baWxJm28QA",
     stat: "14,000 SOL",
     statLabel: "ACCUMULATED",
-    detail: "Persistent spot accumulation with no visible exchange dump.",
+    detail: "Steady spot buys on Jupiter/Raydium. Zero CEX dumps.",
     accessibleLabel: "Whale 2: SOL Accumulator (Balance 14,000 SOL)",
     accent: "sky",
     activity: sampleActivity({
@@ -124,13 +124,13 @@ export const WHALE_RADAR_ITEMS: WhaleRadarItem[] = [
   {
     id: "smart-money",
     rank: "WHALE 03",
-    title: "Smart Money",
-    eyebrow: "MULTI-PROTOCOL · CONSISTENT",
+    title: "Consistent Trader",
+    eyebrow: "MULTI-PROTOCOL · DISCIPLINED",
     address: "ASxBrscA8wwRGayKU5WKvQfFBndkNThqhHoJcmpQLaqr",
     stat: "85%",
     statLabel: "WIN RATE",
-    detail: "Clean swap cadence with disciplined risk and invalidation.",
-    accessibleLabel: "Whale 3: Smart Money (Win Rate 85%)",
+    detail: "Tight entries, fast exits, clean DCA sizing.",
+    accessibleLabel: "Whale 3: Consistent Trader (Win Rate 85%)",
     accent: "amber",
     activity: sampleActivity({
       id: "radar-smart-money-latest",
@@ -199,14 +199,13 @@ export function WhaleRadar({ variant = "landing", isPro = false }: WhaleRadarPro
             Follow conviction before it becomes consensus.
           </h2>
           <p className="mt-2 max-w-2xl text-xs leading-relaxed text-zinc-400 sm:text-sm">
-            Open any wallet&apos;s latest transaction in one click. No address lookup, no pasting —
-            zero-noise MEV filtering, scammer &amp; address-poisoning detection, and 1-hop AML
-            source-of-funds audits are built into every dossier.
+            See what top wallets are aping right now. Click any wallet to inspect real-time swaps,
+            true token math, and 1-hop funding sources.
           </p>
         </div>
         <div className="inline-flex shrink-0 items-center gap-2 text-[10px] font-medium uppercase tracking-[0.16em] text-zinc-500">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_9px_rgba(110,231,183,0.8)]" />
-          Curated mainnet dossiers
+          Sample dossiers · live numbers in terminal
         </div>
       </div>
 
