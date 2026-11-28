@@ -24,7 +24,7 @@ describe("Pricing table consistency & business rules", () => {
     expect(trial?.price).toBe("$5");
     expect(trial?.period).toBe("one-time / 7 days");
     expect(trial?.features).toContain("Full Pro access for 7 days");
-    expect(trial?.features).toContain("🔥 Multi-wallet confluence alerts");
+    expect(trial?.features).toContain("Multi-wallet confluence alerts");
     expect(trial?.features).toContain(`Up to ${PLAN_WALLET_LIMITS.pro} tracked wallets`);
     expect(trial?.ctaLink).toBe("/dashboard");
   });
@@ -35,7 +35,7 @@ describe("Pricing table consistency & business rules", () => {
     expect(starter?.features).toContain(`Up to ${PLAN_WALLET_LIMITS.starter} tracked wallets`);
     expect(starter?.features.join(" ")).toMatch(/Wallet Intel/);
     expect(starter?.features.join(" ")).toMatch(/confluence: Pro only/i);
-    expect(starter?.features.join(" ")).not.toMatch(/🔥/);
+    expect(starter?.features.join(" ")).not.toMatch(/confluence alerts/i);
   });
 
   it("Pro is the $49 anchor tier with 100 wallets and every paid line", () => {
@@ -43,9 +43,18 @@ describe("Pricing table consistency & business rules", () => {
     expect(pro?.price).toBe("$49");
     expect(pro?.badge).toBe("Best value");
     expect(pro?.features).toContain(`Up to ${PLAN_WALLET_LIMITS.pro} tracked wallets`);
-    expect(pro?.features).toContain("🔥 Multi-Wallet Confluence alerts");
+    expect(pro?.features).toContain("Multi-Wallet Confluence alerts");
     expect(pro?.features.join(" ")).toMatch(/First buy in 30D/);
     expect(pro?.ctaLink).toBe("/dashboard");
+  });
+
+  it("keeps the pricing copy free of emoji", () => {
+    const emojiPattern = /\p{Extended_Pictographic}/u;
+    for (const entry of PRICING_PLANS) {
+      expect(entry.features.join(" ")).not.toMatch(emojiPattern);
+      expect(entry.name).not.toMatch(emojiPattern);
+      expect(entry.cta).not.toMatch(emojiPattern);
+    }
   });
 
   it("keeps displayed prices in lockstep with the billing catalogue", () => {

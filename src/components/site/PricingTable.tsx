@@ -59,7 +59,7 @@ export const PRICING_PLANS: PlanItem[] = [
       "Up to 100 tracked wallets",
       "Wallet Intel: 7D PnL + win rate",
       "Fresh wallet funding detection",
-      "🔥 Multi-wallet confluence alerts",
+      "Multi-wallet confluence alerts",
       "First buy in 30D conviction tag",
       "One-time payment, expires automatically",
     ],
@@ -75,7 +75,7 @@ export const PRICING_PLANS: PlanItem[] = [
     features: [
       "Up to 25 tracked wallets",
       "Wallet Intel: 7D PnL + win rate",
-      "🆕 Fresh wallet funding alerts",
+      "Fresh wallet funding alerts",
       "Instant Telegram dispatch",
       "Multi-wallet confluence: Pro only",
       "30-day alert history",
@@ -93,7 +93,7 @@ export const PRICING_PLANS: PlanItem[] = [
     features: [
       "Up to 100 tracked wallets",
       "Wallet Intel + Fresh wallet",
-      "🔥 Multi-Wallet Confluence alerts",
+      "Multi-Wallet Confluence alerts",
       "First buy in 30D + avg-size conviction",
       "Unlimited custom tags & forensic notes",
       "90-day alert history",
@@ -224,12 +224,12 @@ export function PricingTable() {
               )}
             >
               <div>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xl font-medium tracking-tight text-white">{plan.name}</h3>
                   {badge && (
                     <span
                       className={cn(
-                        "rounded-full px-3 py-1 text-[11px] font-sans tracking-wider uppercase",
+                        "shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-sans tracking-wider uppercase",
                         isFeatured || isCurrent
                           ? "bg-white text-black font-semibold"
                           : "border border-white/10 text-zinc-400 bg-white/[0.02]",
