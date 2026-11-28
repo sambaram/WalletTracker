@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { usePostHog } from "@posthog/react";
 import {
   Dialog,
   DialogContent,
@@ -70,6 +71,7 @@ export function WalletConnectModal({
 }: WalletConnectModalProps) {
   const [wallets, setWallets] = useState<DiscoveredWallet[]>([]);
   const [busyWallet, setBusyWallet] = useState<string | null>(null);
+  const posthog = usePostHog();
   const [stepMessage, setStepMessage] = useState<string>("");
 
   useEffect(() => {
@@ -194,6 +196,10 @@ export function WalletConnectModal({
         }
       }
 
+      posthog.capture("wallet_connected", {
+        wallet_provider: wallet.name,
+        authentication_requested: isSignInFlow,
+      });
       onSuccess?.(account.address);
       onOpenChange(false);
 

@@ -8,12 +8,17 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { PostHogProvider, usePostHog } from "@posthog/react";
 
 import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
 import { SmoothScrollProvider } from "@/components/site/SmoothScrollProvider";
 import { CookieConsentBanner } from "@/components/site/CookieConsentBanner";
+import { supabase } from "@/integrations/supabase/client";
+
+const posthogToken = import.meta.env["VITE_PUBLIC_POSTHOG_PROJECT_TOKEN"];
+const posthogHost = import.meta.env["VITE_PUBLIC_POSTHOG_HOST"];
 
 function NotFoundComponent() {
   return (
@@ -72,6 +77,76 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
+function CapturingErrorComponent(props: ErrorComponentProps) {
+  const posthog = usePostHog();
+
+  useEffect(() => {
+    posthog.captureException(props.error);
+  }, [posthog, props.error]);
+
+  return <ErrorComponent {...props} />;
+}
+
+function PostHogIdentity() {
+  const posthog = usePostHog();
+  const distinctIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    const syncIdentity = async () => {
+      const { data } = await supabase.auth.getSession();
+      if (!active) return;
+
+      const walletAddress =
+        typeof data.session?.user.user_metadata?.["wallet_address"] === "string"
+          ? data.session.user.user_metadata["wallet_address"]
+          : window.localStorage.getItem("cadelyt_wallet_address");
+      const distinctId = data.session?.user.id ?? (walletAddress ? `wallet:${walletAddress}` : null);
+
+      if (!distinctId) {
+        if (distinctIdRef.current) {
+          posthog.reset();
+          distinctIdRef.current = null;
+        }
+        return;
+      }
+
+      if (distinctIdRef.current === distinctId) return;
+
+      if (distinctIdRef.current) {
+        posthog.reset();
+      }
+
+      const personProperties: Record<string, string> = {};
+      if (walletAddress) personProperties["wallet_address"] = walletAddress;
+      if (data.session?.user.email) personProperties["email"] = data.session.user.email;
+
+      posthog.identify(distinctId, personProperties);
+      distinctIdRef.current = distinctId;
+    };
+
+    void syncIdentity();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(() => {
+      void syncIdentity();
+    });
+
+    window.addEventListener("storage", syncIdentity);
+    window.addEventListener("cadelyt:wallet-connected", syncIdentity);
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+      window.removeEventListener("storage", syncIdentity);
+      window.removeEventListener("cadelyt:wallet-connected", syncIdentity);
+    };
+  }, [posthog]);
+
+  return null;
+}
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
     meta: [
@@ -105,10 +180,26 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   shellComponent: RootShell,
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
-  errorComponent: ErrorComponent,
+  errorComponent:
+    posthogToken && posthogHost ? CapturingErrorComponent : ErrorComponent,
 });
 
 function RootShell({ children }: { children: ReactNode }) {
+  if (!posthogToken || !posthogHost) {
+    const missingVariable = posthogToken
+      ? "VITE_PUBLIC_POSTHOG_HOST"
+      : "VITE_PUBLIC_POSTHOG_PROJECT_TOKEN";
+    const message = `${missingVariable} variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once ${missingVariable} is configured`;
+
+    if (import.meta.env.DEV) {
+      if (typeof window === "undefined") {
+        console.warn(message);
+      } else {
+        throw new Error(message);
+      }
+    }
+  }
+
   return (
     <html lang="en" className="dark">
       <head>
@@ -119,7 +210,23 @@ function RootShell({ children }: { children: ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        {children}
+        {posthogToken && posthogHost ? (
+          <PostHogProvider
+            apiKey={posthogToken}
+            options={{
+              api_host: posthogHost,
+              capture_exceptions: true,
+              debug: import.meta.env.DEV,
+              tracing_headers:
+                typeof window !== "undefined" ? [window.location.hostname] : [],
+            }}
+          >
+            <PostHogIdentity />
+            {children}
+          </PostHogProvider>
+        ) : (
+          children
+        )}
         <Scripts />
       </body>
     </html>
