@@ -49,10 +49,17 @@ describe("formatTelegramAlert", () => {
     expect(out1).toBe(out2);
     expect(out1).toContain("🔔 CADELYT Alert");
     expect(out1).toContain("Swap");
-    // Compact: header + headline + explorer link, never the long label layout.
-    expect(out1!.split("\n").length).toBeLessThanOrEqual(3);
+    // Compact: header + headline only. The explorer URL lives on the inline
+    // keyboard, never in the body.
+    expect(out1!.split("\n").length).toBeLessThanOrEqual(2);
     expect(out1).not.toContain("Classification:");
-    expect(out1).toContain(`https://solscan.io/tx/${VALID_SIG}`);
+    expect(out1).not.toContain("https://solscan.io/tx/");
+    // The link must still be one tap away.
+    const markup = buildTelegramAlertKeyboard({ signature: VALID_SIG });
+    expect(markup?.inline_keyboard[0]?.[0]).toEqual({
+      text: "Solscan Tx",
+      url: `https://solscan.io/tx/${VALID_SIG}`,
+    });
   });
 
   it("handles absent optional fields gracefully without errors", () => {
@@ -129,9 +136,11 @@ describe("formatTelegramAlert", () => {
       wallet_label: longString,
     };
 
-    const out = formatTelegramAlert(activity, { maxMessageLength: 200 });
+    // The explorer URL no longer pads the body, so the bound is exercised with a
+    // tighter limit: header + headline + a 160-char wallet line still overflows.
+    const out = formatTelegramAlert(activity, { maxMessageLength: 120 });
     expect(out).not.toBeNull();
-    expect(out!.length).toBeLessThanOrEqual(200);
+    expect(out!.length).toBeLessThanOrEqual(120);
     expect(out!.endsWith("…")).toBe(true);
   });
 
@@ -189,7 +198,7 @@ describe("formatTelegramAlert", () => {
     expect(out).toContain("👁 Observed");
     expect(out).toContain("⛽ Fee 0.000005923 SOL");
     expect(out).not.toContain("Wallet fee");
-    expect(out).toContain(`https://solscan.io/tx/${VALID_SIG}`);
+    expect(out).not.toContain("https://solscan.io/tx/");
   });
 
   it("formats rich alert with PARTICIPATING signer, committed MEV tip, and short address option", () => {

@@ -13,7 +13,7 @@
  *  - Safely format or escape content.
  */
 
-import { explorerTxUrl, shortAddress } from "./solana";
+import { shortAddress } from "./solana";
 import { formatCompactUsd } from "./solana-format";
 import {
   computeBuyConviction,
@@ -712,12 +712,12 @@ export function formatTelegramAlert(
     lines.push(`⛽ ${telemetryParts.join(" · ")}`);
   }
 
-  // The inline keyboard already exposes "Solscan Tx"; a bare URL is enough here
-  // and it keeps the whole signature off the alert body.
-  if (validSig) {
-    lines.push(explorerTxUrl(rawSig));
-  } else {
-    lines.push(`Signature: [Invalid or unverified signature]`);
+  // The inline keyboard already carries "Solscan Tx" (and DexScreener), so the
+  // body must not repeat a raw explorer URL: it wraps over 2-3 lines on a phone
+  // and pushes the next alert out of view. An unverifiable signature still gets
+  // an explicit notice, because in that case no button can be built either.
+  if (!validSig) {
+    lines.push("Signature: [Invalid or unverified signature]");
   }
 
   const message = lines.join("\n");

@@ -32,7 +32,8 @@ describe("CADELYT Master Mission — Core User Journey Contracts", () => {
       },
     };
 
-    const signature = "3i6MxFXgggRhQe6sMhUhAjiSs9jcLYhmBvZZQDbAXr2HXPc6NsBWQ87LUD8VqnTRrdoH4MGtcAomy6oShRvrwBgg";
+    const signature =
+      "3i6MxFXgggRhQe6sMhUhAjiSs9jcLYhmBvZZQDbAXr2HXPc6NsBWQ87LUD8VqnTRrdoH4MGtcAomy6oShRvrwBgg";
     const normalized = normalizeActivity(
       { signature, slot: rawTx.slot, blockTime: rawTx.blockTime },
       rawTx,
@@ -79,7 +80,8 @@ describe("CADELYT Master Mission — Core User Journey Contracts", () => {
     const alert = formatTelegramAlert({
       wallet_address: "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1",
       wallet_label: "Raydium Vault",
-      signature: "3i6MxFXgggRhQe6sMhUhAjiSs9jcLYhmBvZZQDbAXr2HXPc6NsBWQ87LUD8VqnTRrdoH4MGtcAomy6oShRvrwBgg",
+      signature:
+        "3i6MxFXgggRhQe6sMhUhAjiSs9jcLYhmBvZZQDbAXr2HXPc6NsBWQ87LUD8VqnTRrdoH4MGtcAomy6oShRvrwBgg",
       status: "success",
       classification: "swap",
       slot: 465680996,
@@ -89,7 +91,8 @@ describe("CADELYT Master Mission — Core User Journey Contracts", () => {
     expect(alert).toContain("Raydium Vault");
     expect(alert).toContain("5Q544f");
     expect(alert).toContain("Swap");
-    expect(alert).toContain("https://solscan.io/tx/");
+    // The transaction link is delivered as an inline button, not as body text.
+    expect(alert).not.toContain("https://solscan.io/tx/");
     expect(alert).not.toContain("bot_token");
     expect(alert).not.toContain("secret");
   });
