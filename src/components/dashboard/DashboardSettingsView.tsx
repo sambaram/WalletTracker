@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { usePostHog } from "@posthog/react";
 import {
   Check,
   Copy,
@@ -107,6 +108,7 @@ export function DashboardSettingsView({
   userEmail,
   onSignOut,
 }: DashboardSettingsViewProps) {
+  const posthog = usePostHog();
   const [copied, setCopied] = useState(false);
   const [generatedLink, setGeneratedLink] = useState<GeneratedTelegramLink | null>(null);
   const [telegramCopied, setTelegramCopied] = useState(false);
@@ -242,6 +244,7 @@ export function DashboardSettingsView({
     try {
       const result = await generateLink();
       setGeneratedLink({ linkUrl: result.linkUrl, expiresAt: result.expiresAt });
+      posthog.capture("telegram_connection_link_generated");
       setClock(Date.now());
       setTelegramCopied(false);
 
@@ -290,6 +293,7 @@ export function DashboardSettingsView({
     setIsSendingTest(true);
     try {
       await sendTestAlert();
+      posthog.capture("telegram_test_alert_sent");
       toast.success("Test alert sent to Telegram");
       await statusQuery.refetch();
     } catch (error) {
@@ -303,6 +307,7 @@ export function DashboardSettingsView({
     setIsDisconnecting(true);
     try {
       await disconnectTelegram();
+      posthog.capture("telegram_disconnected");
       setGeneratedLink(null);
       setTelegramCopied(false);
       await statusQuery.refetch();

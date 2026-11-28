@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { usePostHog } from "@posthog/react";
 import { useState, useEffect } from "react";
 import {
   AlertTriangle,
@@ -54,6 +55,7 @@ type EntitlementQueryData =
 
 export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const qc = useQueryClient();
+  const posthog = usePostHog();
   const getEntitlement = useServerFn(getUserEntitlement);
   const createInvoice = useServerFn(createBillingInvoice);
   const submitPayment = useServerFn(submitPaymentSignature);
@@ -94,6 +96,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
         toast.error(res.message);
         return;
       }
+      posthog.capture("founding_pass_claimed", {
+        available_slots_before_claim: foundingStatus?.remainingSlots,
+      });
       toast.success(
         `Welcome to Founding Trader #${res.slotNumber}! 30 days of Pro Pilot unlocked.`,
       );
@@ -257,6 +262,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
           : "Payment confirmed on-chain. Pro Pilot unlocked!",
       );
 
+      posthog.capture("pro_subscription_activated", {
+        activation_type: res.status === "already_settled" ? "extension" : "new",
+      });
       setSignature("");
       setActiveInvoice(null);
       setWalletCheckoutMessage("");
@@ -323,6 +331,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
       }
 
       setActiveInvoice(res.invoice);
+      posthog.capture("pro_invoice_created", {
+        checkout_method: walletCheckout ? "connected_wallet" : "external_wallet",
+      });
       if (walletCheckout) {
         await runWalletCheckout(res.invoice);
       } else {

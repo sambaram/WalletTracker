@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { usePostHog } from "@posthog/react";
 import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -40,6 +41,7 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 function Dashboard() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const posthog = usePostHog();
 
   const add = useServerFn(addWallet);
   const listWalletsFn = useServerFn(listWallets);
@@ -354,6 +356,10 @@ function Dashboard() {
         const updated = upsertLocalWallet(existing, newItem);
         localStorage.setItem("cadelyt_local_tracked_wallets", JSON.stringify(updated));
       }
+      posthog.capture("wallet_tracking_added", {
+        source: data.tags?.includes("smart-money") ? "leaderboard" : "watchlist",
+        replaced: Boolean(res.replaced),
+      });
       setSelectedWalletId(res.id);
       await invalidateWatchlistDependents();
     }
@@ -405,6 +411,9 @@ function Dashboard() {
           }
         }
       }
+      posthog.capture("wallet_monitoring_toggled", {
+        monitoring_state: currentPaused ? "resumed" : "paused",
+      });
       toast.success(currentPaused ? "Monitoring resumed" : "Monitoring paused");
       await invalidateWatchlistDependents();
     } catch {
@@ -452,6 +461,9 @@ function Dashboard() {
         qc.removeQueries({ queryKey: ["portfolio-snapshot", targetWallet.address] });
       }
 
+      posthog.capture("wallet_removed", {
+        storage: isUuid ? "server" : "local",
+      });
       toast.success("Wallet removed from watchlist");
       await invalidateWatchlistDependents();
     } catch {

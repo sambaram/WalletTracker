@@ -1,4 +1,5 @@
 import * as React from "react";
+import { usePostHog } from "@posthog/react";
 import { Search, ArrowRight, AlertCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -153,8 +154,13 @@ export function HeroWalletSearch({
   );
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const hasAutoOpened = React.useRef(false);
+  const posthog = usePostHog();
 
-  const handleInspectAddress = React.useCallback((addr: string, customRow?: ActivityRow) => {
+  const handleInspectAddress = React.useCallback((
+    addr: string,
+    customRow?: ActivityRow,
+    source: "manual" | "sample" | "auto" = "manual",
+  ) => {
     const trimmed = addr.trim();
     if (!trimmed) {
       setError("Please paste or type a Solana wallet address.");
@@ -168,6 +174,10 @@ export function HeroWalletSearch({
 
     setError(null);
     setSelectedAddress(trimmed);
+
+    if (source !== "auto") {
+      posthog.capture("wallet_inspection_requested", { source });
+    }
 
     // If custom sample row provided, use it
     if (customRow) {
@@ -215,7 +225,7 @@ export function HeroWalletSearch({
 
     setSelectedActivity(generatedRow);
     setDrawerOpen(true);
-  }, []);
+  }, [posthog]);
 
   React.useEffect(() => {
     if (initialAddress) {
@@ -223,7 +233,7 @@ export function HeroWalletSearch({
       setSelectedAddress(initialAddress);
       if (autoOpen && !hasAutoOpened.current && isValidSolanaAddress(initialAddress.trim())) {
         hasAutoOpened.current = true;
-        handleInspectAddress(initialAddress);
+        handleInspectAddress(initialAddress, undefined, "auto");
       }
     }
   }, [initialAddress, autoOpen, handleInspectAddress]);
@@ -290,7 +300,7 @@ export function HeroWalletSearch({
             type="button"
             onClick={() => {
               setAddressInput(sample.address);
-              handleInspectAddress(sample.address, sample.sampleActivity);
+              handleInspectAddress(sample.address, sample.sampleActivity, "sample");
             }}
             className="group flex items-center gap-2 text-xs font-sans bg-white/[0.02] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/30 text-zinc-300 hover:text-white px-3.5 py-1.5 rounded-full transition-all duration-300 cursor-pointer active:scale-95"
           >
