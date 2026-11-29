@@ -291,11 +291,28 @@ export async function addTelegramTrackedWallet(input: {
       return { ok: true, walletId: existing.data.id, already: true, label };
     }
 
+    // Baseline the checkpoint at add time: only trades that happen AFTER the
+    // wallet is added may alert. Without this, the first sync treats the whole
+    // signature history as new and floods the chat with old trades.
+    let checkpointSignature: string | null = null;
+    try {
+      const { readRpcConfig, getSignaturesForAddress } = await import("./solana-rpc.server");
+      const rpcConfig = readRpcConfig();
+      if (rpcConfig) {
+        const page = await getSignaturesForAddress(rpcConfig, address, 1);
+        const latest = Array.isArray(page) ? page[0]?.signature : null;
+        if (typeof latest === "string" && latest.length > 0) checkpointSignature = latest;
+      }
+    } catch {
+      // RPC unavailable right now: keep going, the first sync re-baselines.
+    }
+
     const { error } = await db.from("tracked_wallets").insert({
       user_id: input.userId,
       address,
       label,
       tags: ["telegram"],
+      ...(checkpointSignature ? { checkpoint_signature: checkpointSignature } : {}),
     });
     if (error) {
       if (/WALLET_LIMIT_REACHED/i.test(error.message ?? "")) {
