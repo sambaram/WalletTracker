@@ -657,11 +657,15 @@ export function formatTelegramAlert(
   // Contract address line (kept for BUY/SELL/SWAP alike) + market cap. The
   // one-tap copy button lives in the inline keyboard (`copy_text`), so users
   // never have to select text with their finger.
+  //
+  // When the token has a mint but no market pair yet (fresh launch), the cap is
+  // printed as `n/a` instead of vanishing: a missing line reads like a bug, and
+  // inventing a number would be worse than admitting we do not have one.
   const marketCapText = formatCompactUsd(activity.token_market_cap_usd);
-  if (mint || marketCapText) {
-    const contractPart = mint ? `CA: ${mint}` : "";
-    const capPart = marketCapText ? `MC ${marketCapText}` : "";
-    lines.push([contractPart, capPart].filter(Boolean).join(" · "));
+  if (mint) {
+    lines.push(`CA: ${mint} · MC ${marketCapText ?? "n/a"}`);
+  } else if (marketCapText) {
+    lines.push(`MC ${marketCapText}`);
   }
 
   const safetyLine = formatTokenSafetyLine(activity.token_safety ?? null);

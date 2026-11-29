@@ -711,6 +711,16 @@ describe("alert settings hub (mutes + per-wallet minimums)", () => {
     expect(text).toContain("Per-wallet minimums:</b> none");
   });
 
+  it("appends the deep-filter summary so presets are discoverable", () => {
+    const text = formatTelegramSettingsMessage(emptyTelegramAlertControls(), {
+      filterSummary: "⚙️ <b>Alert filters</b>\n<b>Minimum trade:</b> $500 (fallback 0.5 SOL)",
+    });
+
+    expect(text).toContain("Alert filters");
+    expect(text).toContain("Minimum trade:");
+    expect(text).toContain("$500");
+  });
+
   it("builds undo buttons inside Telegram's 64-byte callback limit", () => {
     const keyboard = buildTelegramSettingsKeyboard({
       mutes: [{ tokenMint: TOKEN, mutedUntil: "2026-11-30T12:00:00.000Z" }],

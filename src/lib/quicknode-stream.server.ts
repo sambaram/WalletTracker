@@ -26,6 +26,7 @@ import { normalizeActivity } from "./solana-activity";
 import { observationFromNormalized } from "./observation-facts";
 import { createObservationMeshServices } from "./observation-mesh.server";
 import { shortAddress } from "./solana";
+import { formatCompactUsd } from "./solana-format";
 import type { RawTransaction, SignatureInfo } from "./solana-rpc.server";
 import { createSupabaseOutboxDb, readBotTokenFromEnv } from "./telegram-outbox.server";
 import { editTelegramMessageText, sendTelegramMessage } from "./telegram.server";
@@ -735,6 +736,8 @@ export type PureSwapAlertExtras = {
   walletIntel?: AlertWalletIntel | null;
   /** USD value of the quote leg; >= $1,000 escalates to the whale headline. */
   valueUsd?: number | null;
+  /** Reported market cap / FDV in USD; `n/a` is printed when unknown. */
+  tokenMarketCapUsd?: number | null;
   /** Bot @username for the viral watermark; defaults to the production bot. */
   botUsername?: string | null;
   /** Verified on-chain mint safety for the 🛡 line. */
@@ -784,6 +787,8 @@ export function formatPureSwapTelegramAlert(
         )
       : null;
 
+  const marketCapText = formatCompactUsd(extras.tokenMarketCapUsd ?? null);
+
   return [
     ...(confluenceHeadline ? [confluenceHeadline] : []),
     `${badge}${groupTag}`,
@@ -791,6 +796,7 @@ export function formatPureSwapTelegramAlert(
     "",
     `<b>Wallet:</b> ${walletTitle}`,
     `<b>Token:</b> <code>${grouped.tokenMint}</code>`,
+    `<b>MC:</b> <code>${marketCapText ?? "n/a"}</code>`,
     `<b>${grouped.quoteAsset} Delta:</b> <code>${quoteSign}${grouped.totalQuoteDelta.toFixed(quoteDecimals)} ${grouped.quoteAsset}</code>`,
     `<b>Token Delta:</b> <code>${tokenSign}${grouped.totalTokenDelta >= 0 ? formattedTokenAmount : `-${formattedTokenAmount}`}</code>`,
     ...(safetyLine ? [safetyLine] : []),
@@ -799,8 +805,9 @@ export function formatPureSwapTelegramAlert(
     ...(intelLine ? [intelLine] : []),
     ...(convictionLine ? [convictionLine] : []),
     "",
-    `<a href="https://solscan.io/tx/${grouped.latestSignature}">Solscan Tx</a> · <a href="https://dexscreener.com/solana/${grouped.tokenMint}">DexScreener</a>`,
-    "",
+    // No raw explorer URLs in the body: the inline keyboard already carries
+    // "Solscan Tx" and "DexScreener", and a pasted link wraps on a phone and
+    // pushes the next alert off screen.
     formatTelegramWatermark(extras.botUsername ?? null),
   ].join("\n");
 }
@@ -892,14 +899,14 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
     ? await loadTelegramAlertFilterState(supabaseAdmin, grouped.userId, grouped.walletAddress)
     : EMPTY_ALERT_FILTER_STATE;
 
-  // Market data powers the USD minimum, the market-cap band and the whale
-  // headline. Confluence and wallet intel are independent lookups; run all
-  // three concurrently so a real-time alert is not delayed by serial I/O.
+  // Market data powers the USD value, the market-cap line, the market-cap band
+  // and the whale headline. It is fetched for every delivery, not only when
+  // deep filters are configured: the card must always show MC (or `n/a`), and a
+  // missing USD value would silently downgrade the whale headline.
   const marketPromise = (async (): Promise<{
     tokenMarket: { marketCapUsd?: number | null } | undefined;
     solPriceUsd: number | null;
   }> => {
-    if (!effectiveFilters) return { tokenMarket: undefined, solPriceUsd: null };
     try {
       const { resolveTokenMarketSnapshots } = await import("./token-intelligence.server");
       const snapshots = await resolveTokenMarketSnapshots([grouped.tokenMint, WSOL_MINT]);
@@ -1004,6 +1011,7 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
     confluence,
     walletIntel,
     valueUsd,
+    tokenMarketCapUsd: marketResult.tokenMarket?.marketCapUsd ?? null,
     tokenSafety,
     botUsername: process.env["TELEGRAM_BOT_USERNAME"]?.trim() || null,
   });

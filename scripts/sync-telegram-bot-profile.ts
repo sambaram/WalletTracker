@@ -61,6 +61,7 @@ const REAL_COMMANDS = [
   { command: "start", description: "Open bot guide and check connection" },
   { command: "wallets", description: "List your monitored wallets" },
   { command: "link", description: "Directly link wallet (<wallet_address>)" },
+  { command: "settings", description: "Mutes, per-wallet minimums and filters" },
   { command: "status", description: "Check tracking & AML shield status" },
   { command: "stats", description: "View your monitored activity statistics" },
   { command: "referral", description: "Get your referral link" },

@@ -87,6 +87,45 @@ describe("formatTelegramAlert - KOL buyer consensus", () => {
   });
 });
 
+describe("formatPureSwapTelegramAlert - market cap and links", () => {
+  it("prints the market cap on the card", () => {
+    const out = formatPureSwapTelegramAlert(groupedSwap(), null, { tokenMarketCapUsd: 1_240_000 });
+
+    expect(out).toContain("<b>MC:</b>");
+    expect(out).toContain("$1.24M");
+  });
+
+  it("prints n/a instead of silently dropping the line for a fresh token", () => {
+    const out = formatPureSwapTelegramAlert(groupedSwap(), null, { tokenMarketCapUsd: null });
+
+    expect(out).toContain("<b>MC:</b> <code>n/a</code>");
+  });
+
+  it("keeps explorer URLs out of the body because the keyboard carries them", () => {
+    const out = formatPureSwapTelegramAlert(groupedSwap(), null, { tokenMarketCapUsd: 5_000_000 });
+
+    expect(out).not.toContain("solscan.io");
+    expect(out).not.toContain("dexscreener.com");
+    // The viral watermark still closes the message.
+    expect(out).toContain("Powered by @");
+  });
+});
+
+describe("formatTelegramAlert - contract line with market cap", () => {
+  it("prints MC n/a when the mint is known but no market pair exists", () => {
+    const out = formatTelegramAlert(activity({ token_market_cap_usd: null }));
+
+    expect(out).toContain(`CA: ${MINT} · MC n/a`);
+  });
+
+  it("never embeds a raw explorer URL in the body", () => {
+    const out = formatTelegramAlert(activity({ token_market_cap_usd: 2_500_000 }));
+
+    expect(out).not.toContain("https://solscan.io");
+    expect(out).not.toContain("https://dexscreener.com");
+  });
+});
+
 describe("formatPureSwapTelegramAlert - KOL buyer consensus", () => {
   const consensus = { kolBuyers: 5, walletBuyers: 11, windowHours: 24 };
 

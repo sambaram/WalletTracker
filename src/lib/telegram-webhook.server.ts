@@ -409,7 +409,10 @@ export async function executeTelegramClearWalletMin(input: {
 }
 
 /** `/settings` and the `menu:settings` callback render this hub. */
-export function formatTelegramSettingsMessage(controls: TelegramAlertControls): string {
+export function formatTelegramSettingsMessage(
+  controls: TelegramAlertControls,
+  options: { filterSummary?: string | null } = {},
+): string {
   const lines = ["🛠 <b>Alert settings</b>", ""];
 
   if (controls.mutes.length === 0) {
@@ -437,6 +440,14 @@ export function formatTelegramSettingsMessage(controls: TelegramAlertControls): 
   }
 
   lines.push("", "Tap a button to undo. Account presets: /filters · Menu: /menu.");
+
+  // Deep filters (min trade, direction, market-cap band, confluence-only, DCA
+  // and conviction gates) live in the same message so a user never has to guess
+  // that they exist on the web dashboard.
+  const filterSummary = typeof options.filterSummary === "string" ? options.filterSummary.trim() : "";
+  if (filterSummary) {
+    lines.push("", filterSummary);
+  }
   return lines.join("\n");
 }
 
@@ -1011,9 +1022,14 @@ export async function handleTrustedTelegramUpdate(
                   client: supabaseAdmin,
                 });
           await answer(result.message, !result.ok);
-          const controls = await loadTelegramAlertControls(supabaseAdmin, linkRow.user_id);
+          const [controls, view] = await Promise.all([
+            loadTelegramAlertControls(supabaseAdmin, linkRow.user_id),
+            loadTelegramFilterView(linkRow.user_id),
+          ]);
           await sendReply(
-            formatTelegramSettingsMessage(controls),
+            formatTelegramSettingsMessage(controls, {
+              filterSummary: formatTelegramFilterSummary(view),
+            }),
             buildTelegramSettingsKeyboard(controls),
           );
         }
@@ -1083,9 +1099,14 @@ export async function handleTrustedTelegramUpdate(
           await sendReply(formatTelegramFilterSummary(view), buildTelegramFilterKeyboard());
         } else if (parsed.action === "settings") {
           await answer("Opening settings");
-          const controls = await loadTelegramAlertControls(supabaseAdmin, linkRow.user_id);
+          const [controls, view] = await Promise.all([
+            loadTelegramAlertControls(supabaseAdmin, linkRow.user_id),
+            loadTelegramFilterView(linkRow.user_id),
+          ]);
           await sendReply(
-            formatTelegramSettingsMessage(controls),
+            formatTelegramSettingsMessage(controls, {
+              filterSummary: formatTelegramFilterSummary(view),
+            }),
             buildTelegramSettingsKeyboard(controls),
           );
         } else if (parsed.action === "home") {
@@ -1608,8 +1629,13 @@ export async function handleTrustedTelegramUpdate(
         if (!userId) {
           text = "Send /start in a private chat to create your free account.";
         } else {
-          const controls = await loadTelegramAlertControls(supabaseAdmin, userId);
-          text = formatTelegramSettingsMessage(controls);
+          const [controls, view] = await Promise.all([
+            loadTelegramAlertControls(supabaseAdmin, userId),
+            loadTelegramFilterView(userId),
+          ]);
+          text = formatTelegramSettingsMessage(controls, {
+            filterSummary: formatTelegramFilterSummary(view),
+          });
           replyMarkup = buildTelegramSettingsKeyboard(controls);
         }
       } else if (parsed.command === "/help") {
