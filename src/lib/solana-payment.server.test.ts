@@ -44,10 +44,7 @@ const validSig =
  * Every other method returns `responseObj`, so each test still controls the
  * `getTransaction` payload exactly as before.
  */
-function buildMockRpcFetch(
-  responseObj: unknown,
-  options: { genesis?: string } = {},
-): typeof fetch {
+function buildMockRpcFetch(responseObj: unknown, options: { genesis?: string } = {}): typeof fetch {
   const genesis = options.genesis ?? MAINNET_BETA_GENESIS_HASH;
   return vi.fn(async (_input: unknown, init?: { body?: string }) => {
     let method = "";
@@ -100,8 +97,10 @@ function getTransactionCalls(fetchImpl: typeof fetch): number {
   const calls = (fetchImpl as unknown as { mock?: { calls: unknown[][] } }).mock?.calls ?? [];
   return calls.filter((call) => {
     try {
-      return JSON.parse(String((call[1] as { body?: string } | undefined)?.body ?? "{}")).method ===
-        "getTransaction";
+      return (
+        JSON.parse(String((call[1] as { body?: string } | undefined)?.body ?? "{}")).method ===
+        "getTransaction"
+      );
     } catch {
       return false;
     }
@@ -842,8 +841,10 @@ describe("solana-payment.server", () => {
       // The cluster check is also a call, so locate the getTransaction request.
       const txCall = (fetchSpy.mock.calls as unknown[][]).find((c) => {
         try {
-          return JSON.parse(String((c[1] as { body?: string } | undefined)?.body)).method ===
-            "getTransaction";
+          return (
+            JSON.parse(String((c[1] as { body?: string } | undefined)?.body)).method ===
+            "getTransaction"
+          );
         } catch {
           return false;
         }
@@ -886,5 +887,175 @@ describe("solana-payment.server", () => {
       );
       expect(finding.kind).toBe("none");
     });
+  });
+});
+
+describe("USDC settlement verification", () => {
+  const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+  const USDC_RECIPIENT = "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw";
+  const SOURCE_ATA = ATTACKER;
+
+  const usdcInvoice: InvoiceDetails = {
+    id: "inv-usdc",
+    userId: "user-456",
+    planId: "lifetime",
+    amountLamports: 49_000_000n, // 49 USDC (6 decimals)
+    recipientAddress: USDC_RECIPIENT,
+    treasuryAddress: CADELYT_BILLING_ADDRESS,
+    asset: "usdc",
+    expiresAt: new Date(1700003600 * 1000),
+    network: "mainnet-beta",
+    status: "pending",
+    createdAt: new Date(1700000000 * 1000),
+  };
+
+  function transferInstruction(
+    overrides: {
+      type?: string;
+      mint?: string;
+      destination?: string;
+      amount?: string;
+    } = {},
+  ) {
+    return {
+      program: "spl-token",
+      programId: TOKEN_PROGRAM,
+      parsed: {
+        type: overrides.type ?? "transferChecked",
+        info: {
+          source: SOURCE_ATA,
+          mint: overrides.mint ?? "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          destination: overrides.destination ?? USDC_RECIPIENT,
+          authority: SENDER,
+          tokenAmount: {
+            amount: overrides.amount ?? "49000000",
+            decimals: 6,
+            uiAmount: 49,
+            uiAmountString: "49",
+          },
+        },
+      },
+      stackHeight: null,
+    };
+  }
+
+  function buildUsdcTx(
+    options: {
+      instruction?: ReturnType<typeof transferInstruction>;
+      owner?: string;
+      preAmount?: string;
+      postAmount?: string;
+    } = {},
+  ) {
+    return {
+      slot: 100_000,
+      blockTime: 1_700_001_000,
+      version: "legacy",
+      transaction: {
+        message: {
+          accountKeys: [
+            SENDER,
+            SOURCE_ATA,
+            USDC_RECIPIENT,
+            "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            TOKEN_PROGRAM,
+            CADELYT_BILLING_ADDRESS,
+          ],
+          instructions: [options.instruction ?? transferInstruction()],
+          recentBlockhash: "mockhash",
+        },
+        signatures: [validSig],
+      },
+      meta: {
+        err: null,
+        fee: 5000,
+        preBalances: [1_000_000_000, 0, 0, 0, 0, 0],
+        postBalances: [999_995_000, 0, 0, 0, 0, 0],
+        preTokenBalances: [
+          {
+            accountIndex: 2,
+            mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            owner: options.owner ?? CADELYT_BILLING_ADDRESS,
+            uiTokenAmount: {
+              amount: options.preAmount ?? "0",
+              decimals: 6,
+              uiAmount: 0,
+              uiAmountString: "0",
+            },
+          },
+        ],
+        postTokenBalances: [
+          {
+            accountIndex: 2,
+            mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            owner: options.owner ?? CADELYT_BILLING_ADDRESS,
+            uiTokenAmount: {
+              amount: options.postAmount ?? "49000000",
+              decimals: 6,
+              uiAmount: 49,
+              uiAmountString: "49",
+            },
+          },
+        ],
+        innerInstructions: [],
+      },
+    };
+  }
+
+  it("verifies a USDC transferChecked to the treasury token account", async () => {
+    const fetchImpl = buildMockRpcFetch(buildUsdcTx());
+    const res = await verifySolanaPayment(mockRpcConfig, usdcInvoice, validSig, fetchImpl);
+    expect(res.status).toBe("verified");
+    expect(res.asset).toBe("usdc");
+    expect(res.amountPaidLamports).toBe(49_000_000n);
+    expect(res.recipientAddress).toBe(USDC_RECIPIENT);
+  });
+
+  it("rejects a token account not owned by the treasury", async () => {
+    const fetchImpl = buildMockRpcFetch(buildUsdcTx({ owner: ATTACKER }));
+    const res = await verifySolanaPayment(mockRpcConfig, usdcInvoice, validSig, fetchImpl);
+    expect(res.status).toBe("wrong_recipient");
+  });
+
+  it("rejects a non-USDC mint", async () => {
+    const fetchImpl = buildMockRpcFetch(
+      buildUsdcTx({
+        instruction: transferInstruction({
+          mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+        }),
+      }),
+    );
+    const res = await verifySolanaPayment(mockRpcConfig, usdcInvoice, validSig, fetchImpl);
+    expect(res.status).toBe("wrong_asset");
+  });
+
+  it("rejects a plain transfer without transferChecked evidence", async () => {
+    const fetchImpl = buildMockRpcFetch(
+      buildUsdcTx({ instruction: transferInstruction({ type: "transfer" }) }),
+    );
+    const res = await verifySolanaPayment(mockRpcConfig, usdcInvoice, validSig, fetchImpl);
+    expect(res.status).toBe("wrong_recipient");
+  });
+
+  it("rejects an underpaid USDC transfer", async () => {
+    const fetchImpl = buildMockRpcFetch(
+      buildUsdcTx({
+        instruction: transferInstruction({ amount: "1000000" }),
+        postAmount: "1000000",
+      }),
+    );
+    const res = await verifySolanaPayment(mockRpcConfig, usdcInvoice, validSig, fetchImpl);
+    expect(res.status).toBe("insufficient_amount");
+  });
+
+  it("refuses a USDC invoice without a provable treasury owner", async () => {
+    const fetchImpl = buildMockRpcFetch(buildUsdcTx());
+    const res = await verifySolanaPayment(
+      mockRpcConfig,
+      { ...usdcInvoice, treasuryAddress: null },
+      validSig,
+      fetchImpl,
+    );
+    expect(res.status).toBe("invoice_mismatch");
   });
 });

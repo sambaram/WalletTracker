@@ -45,6 +45,18 @@ vi.mock("@tanstack/react-start", async (importOriginal) => {
   };
 });
 
+// The on-chain mint guard is covered in token-address-guard.test.ts; stub it
+// here so addWallet tests never hit the network.
+const addressGuardMock = vi.hoisted(() => ({
+  assertTrackableWalletAddress: vi.fn(
+    async (_address: string): Promise<{ ok: true } | { ok: false; error: string }> => ({
+      ok: true,
+    }),
+  ),
+}));
+
+vi.mock("./token-address-guard.server", () => addressGuardMock);
+
 // Import the server functions under test (production code remains 100% untouched)
 import {
   addWallet,
@@ -147,6 +159,28 @@ describe("wallets.functions unit tests", () => {
         }),
       ).rejects.toThrow(/Not a valid Solana public address/);
 
+      expect(mockSupabase.from).not.toHaveBeenCalled();
+    });
+
+    it("rejects an SPL token mint before any database write", async () => {
+      addressGuardMock.assertTrackableWalletAddress.mockResolvedValueOnce({
+        ok: false,
+        error: "This address is an SPL token mint, not a wallet.",
+      });
+      const mockSupabase = createMockSupabase({});
+
+      const res = await (addWallet as any)({
+        data: { address: VALID_SOLANA_ADDRESS },
+        context: { userId: USER_ID, supabase: mockSupabase },
+      });
+
+      expect(res).toEqual({
+        ok: false,
+        error: "This address is an SPL token mint, not a wallet.",
+      });
+      expect(addressGuardMock.assertTrackableWalletAddress).toHaveBeenLastCalledWith(
+        VALID_SOLANA_ADDRESS,
+      );
       expect(mockSupabase.from).not.toHaveBeenCalled();
     });
 

@@ -9,11 +9,15 @@
  */
 
 import { base58Decode, isValidSolanaAddress } from "../solana";
+import { USDC_DECIMALS, USDC_MINT } from "../plans";
 import { getAvailableWallets } from "./standard";
 import type { WalletProvider } from "./types";
 
 /** Solana System Program ID in base58: 11111111111111111111111111111111 (32 zero bytes) */
 export const SYSTEM_PROGRAM_ID_BASE58 = "11111111111111111111111111111111";
+
+/** SPL Token program ID in base58. */
+export const SPL_TOKEN_PROGRAM_ID_BASE58 = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 
 /** Public mainnet endpoint used only to obtain a recent blockhash before wallet approval. */
 export const SOLANA_MAINNET_RPC_URL = "https://api.mainnet-beta.solana.com";
@@ -22,9 +26,12 @@ const RPC_TIMEOUT_MS = 10_000;
 
 export interface PaymentInvoice {
   id: string;
+  /** Base units of `asset`: lamports for SOL, micro-USDC (6 decimals) for USDC. */
   amount_lamports: string;
   recipient_address: string;
   network: string;
+  /** Server-issued settlement asset. Only SOL and USDC are accepted. */
+  asset?: "sol" | "usdc";
 }
 
 export interface PayInvoiceWithWalletInput {
@@ -211,6 +218,172 @@ export function buildNativeSolTransferTransaction(
   return txBytes;
 }
 
+export interface SplTransferCheckedTransactionParams {
+  fromOwner: string;
+  sourceTokenAccount: string;
+  mint: string;
+  destinationTokenAccount: string;
+  amountBaseUnits: bigint;
+  decimals: number;
+  recentBlockhash: string;
+}
+
+/**
+ * Builds a raw Solana wire transaction for SPL Token `transferChecked`
+ * (instruction 12). Account order follows the runtime message rules:
+ *   [owner (signer, writable), source (writable), destination (writable),
+ *    mint (readonly), token program (readonly)]
+ * Header: 1 required signature, 0 readonly signed, 2 readonly unsigned.
+ */
+export function buildSplTransferCheckedTransaction(
+  params: SplTransferCheckedTransactionParams,
+): Uint8Array {
+  const {
+    fromOwner,
+    sourceTokenAccount,
+    mint,
+    destinationTokenAccount,
+    amountBaseUnits,
+    decimals,
+    recentBlockhash,
+  } = params;
+
+  const addresses: ReadonlyArray<readonly [string, string]> = [
+    ["owner", fromOwner],
+    ["source token account", sourceTokenAccount],
+    ["mint", mint],
+    ["destination token account", destinationTokenAccount],
+  ];
+  for (const [label, value] of addresses) {
+    if (!isValidSolanaAddress(value)) {
+      throw new Error(`Invalid ${label} address: ${value}`);
+    }
+  }
+  if (!isValidSolanaAddress(recentBlockhash)) {
+    throw new Error("Invalid recentBlockhash");
+  }
+  if (amountBaseUnits <= 0n) {
+    throw new Error(`Invalid token amount: ${amountBaseUnits}. Must be positive.`);
+  }
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) {
+    throw new Error(`Invalid token decimals: ${decimals}`);
+  }
+
+  const ownerBytes = base58Decode(fromOwner);
+  const sourceBytes = base58Decode(sourceTokenAccount);
+  const destinationBytes = base58Decode(destinationTokenAccount);
+  const mintBytes = base58Decode(mint);
+  const tokenProgramBytes = base58Decode(SPL_TOKEN_PROGRAM_ID_BASE58);
+  const blockhashBytes = base58Decode(recentBlockhash);
+  if (
+    !ownerBytes ||
+    ownerBytes.length !== 32 ||
+    !sourceBytes ||
+    sourceBytes.length !== 32 ||
+    !destinationBytes ||
+    destinationBytes.length !== 32 ||
+    !mintBytes ||
+    mintBytes.length !== 32 ||
+    !tokenProgramBytes ||
+    tokenProgramBytes.length !== 32 ||
+    !blockhashBytes ||
+    blockhashBytes.length !== 32
+  ) {
+    throw new Error("Invalid Solana public key bytes");
+  }
+
+  // Instruction data: u8 12 (TransferChecked) + u64 amount + u8 decimals.
+  const instructionData = new Uint8Array(10);
+  instructionData[0] = 12;
+  instructionData.set(u64ToLeBytes(amountBaseUnits), 1);
+  instructionData[9] = decimals;
+
+  // Instruction accounts: source, mint, destination, owner.
+  const accountIndices = new Uint8Array([1, 3, 2, 0]);
+  const accountIndicesLength = encodeCompactU16(accountIndices.length);
+  const instructionDataLength = encodeCompactU16(instructionData.length);
+
+  const compiledInstruction = new Uint8Array(
+    1 +
+      accountIndicesLength.length +
+      accountIndices.length +
+      instructionDataLength.length +
+      instructionData.length,
+  );
+  let offset = 0;
+  compiledInstruction[offset++] = 4; // token program index
+  compiledInstruction.set(accountIndicesLength, offset);
+  offset += accountIndicesLength.length;
+  compiledInstruction.set(accountIndices, offset);
+  offset += accountIndices.length;
+  compiledInstruction.set(instructionDataLength, offset);
+  offset += instructionDataLength.length;
+  compiledInstruction.set(instructionData, offset);
+
+  // Header: [signatures = 1, readonly signed = 0, readonly unsigned = 2]
+  const header = new Uint8Array([1, 0, 2]);
+
+  const numAccounts = encodeCompactU16(5);
+  const accountsTable = new Uint8Array(160);
+  accountsTable.set(ownerBytes, 0);
+  accountsTable.set(sourceBytes, 32);
+  accountsTable.set(destinationBytes, 64);
+  accountsTable.set(mintBytes, 96);
+  accountsTable.set(tokenProgramBytes, 128);
+
+  const numInstructions = encodeCompactU16(1);
+  const messageLength =
+    header.length +
+    numAccounts.length +
+    accountsTable.length +
+    blockhashBytes.length +
+    numInstructions.length +
+    compiledInstruction.length;
+
+  const message = new Uint8Array(messageLength);
+  let mOffset = 0;
+  message.set(header, mOffset);
+  mOffset += header.length;
+  message.set(numAccounts, mOffset);
+  mOffset += numAccounts.length;
+  message.set(accountsTable, mOffset);
+  mOffset += accountsTable.length;
+  message.set(blockhashBytes, mOffset);
+  mOffset += blockhashBytes.length;
+  message.set(numInstructions, mOffset);
+  mOffset += numInstructions.length;
+  message.set(compiledInstruction, mOffset);
+
+  const numSignatures = encodeCompactU16(1);
+  const placeholderSignature = new Uint8Array(64);
+  const txBytes = new Uint8Array(
+    numSignatures.length + placeholderSignature.length + message.length,
+  );
+  let txOffset = 0;
+  txBytes.set(numSignatures, txOffset);
+  txOffset += numSignatures.length;
+  txBytes.set(placeholderSignature, txOffset);
+  txOffset += placeholderSignature.length;
+  txBytes.set(message, txOffset);
+
+  // Same duck-type surface as the native-SOL builder so Phantom/Solflare treat
+  // the payload as a transaction with a fee payer.
+  const feePayerObj = {
+    toBase58: () => fromOwner,
+    toBytes: () => ownerBytes,
+  };
+  Object.assign(txBytes, {
+    serialize: (_config?: unknown) => txBytes,
+    serializeMessage: () => message,
+    signatures: [{ publicKey: feePayerObj, signature: null }],
+    feePayer: feePayerObj,
+    instructions: [],
+    recentBlockhash,
+  });
+
+  return txBytes;
+}
+
 export interface ExecuteCheckoutInput {
   wallet: WalletProvider;
   invoiceId: string;
@@ -239,6 +412,138 @@ export async function signAndSubmitSolPayment(input: ExecuteCheckoutInput): Prom
     fromPubkey: account.address,
     toPubkey: recipientAddress,
     lamports,
+    recentBlockhash,
+  });
+
+  if (typeof wallet.signAndSendTransaction === "function") {
+    const res = await wallet.signAndSendTransaction(rawTx);
+    if (!res.signature?.trim()) {
+      throw new Error("Wallet did not return a transaction signature.");
+    }
+    return res.signature;
+  }
+
+  throw new Error("Connected wallet does not support signAndSendTransaction.");
+}
+
+export interface UsdcTokenAccount {
+  address: string;
+  amountBaseUnits: bigint;
+}
+
+type TokenAccountsByOwnerPayload = {
+  error?: { message?: unknown };
+  result?: {
+    value?: Array<{
+      pubkey?: unknown;
+      account?: {
+        data?: {
+          parsed?: {
+            info?: {
+              mint?: unknown;
+              owner?: unknown;
+              tokenAmount?: { amount?: unknown; decimals?: unknown };
+            };
+          };
+        };
+      };
+    }>;
+  };
+};
+
+/**
+ * Finds the connected wallet's USDC token account (largest balance) and proves
+ * it is owned by that wallet. The server verifier independently proves the
+ * destination and the mint; this lookup only builds the correct instruction.
+ */
+export async function findUsdcTokenAccount(
+  ownerAddress: string,
+  options: {
+    rpcUrl?: string | undefined;
+    fetchImpl?: typeof fetch | undefined;
+    minAmountBaseUnits?: bigint | undefined;
+  } = {},
+): Promise<UsdcTokenAccount> {
+  if (!isValidSolanaAddress(ownerAddress)) {
+    throw new Error("Invalid wallet address.");
+  }
+
+  const targetRpc = options.rpcUrl || getConfiguredRpcUrl();
+  const payload = await requestSolanaRpc<TokenAccountsByOwnerPayload>(
+    "getTokenAccountsByOwner",
+    [ownerAddress, { mint: USDC_MINT }, { encoding: "jsonParsed" }],
+    targetRpc,
+    options.fetchImpl,
+  );
+  if (payload.error?.message) {
+    throw new Error("Could not read your USDC token account.");
+  }
+
+  const accounts = Array.isArray(payload.result?.value) ? payload.result.value : [];
+  let best: UsdcTokenAccount | null = null;
+  for (const entry of accounts) {
+    const info = entry?.account?.data?.parsed?.info;
+    if (info?.mint !== USDC_MINT || info?.owner !== ownerAddress) continue;
+    const rawAmount = info?.tokenAmount?.amount;
+    if (typeof rawAmount !== "string" || !/^\d+$/.test(rawAmount)) continue;
+    if (typeof entry.pubkey !== "string" || !isValidSolanaAddress(entry.pubkey)) continue;
+    const amountBaseUnits = BigInt(rawAmount);
+    if (!best || amountBaseUnits > best.amountBaseUnits) {
+      best = { address: entry.pubkey, amountBaseUnits };
+    }
+  }
+
+  if (!best) {
+    throw new Error("This wallet has no USDC token account. Add USDC to the wallet before paying.");
+  }
+  if (
+    typeof options.minAmountBaseUnits === "bigint" &&
+    best.amountBaseUnits < options.minAmountBaseUnits
+  ) {
+    throw new Error("Not enough USDC in this wallet for the invoice.");
+  }
+  return best;
+}
+
+export interface ExecuteUsdcCheckoutInput {
+  wallet: WalletProvider;
+  destinationTokenAccount: string;
+  amountBaseUnits: bigint;
+  recentBlockhash: string;
+  rpcUrl?: string | undefined;
+  fetchImpl?: typeof fetch | undefined;
+}
+
+/** Coordinates wallet approval for an SPL USDC `transferChecked` payment. */
+export async function signAndSubmitUsdcPayment(input: ExecuteUsdcCheckoutInput): Promise<string> {
+  const { wallet, destinationTokenAccount, amountBaseUnits, recentBlockhash } = input;
+  const account = wallet.account;
+  if (!account) {
+    throw new Error("Wallet is not connected.");
+  }
+  if (!wallet.isConnected()) {
+    throw new Error("Wallet is not connected.");
+  }
+  if (!isValidSolanaAddress(destinationTokenAccount)) {
+    throw new Error("The server issued an invalid USDC recipient.");
+  }
+  if (amountBaseUnits <= 0n) {
+    throw new Error("The server issued an invalid invoice amount.");
+  }
+
+  const usdcAccount = await findUsdcTokenAccount(account.address, {
+    rpcUrl: input.rpcUrl,
+    fetchImpl: input.fetchImpl,
+    minAmountBaseUnits: amountBaseUnits,
+  });
+
+  const rawTx = buildSplTransferCheckedTransaction({
+    fromOwner: account.address,
+    sourceTokenAccount: usdcAccount.address,
+    mint: USDC_MINT,
+    destinationTokenAccount,
+    amountBaseUnits,
+    decimals: USDC_DECIMALS,
     recentBlockhash,
   });
 
@@ -355,7 +660,9 @@ export async function fetchRecentBlockhash(
     console.warn("Direct RPC blockhash fetch failed:", err);
   }
 
-  throw new Error("Unable to obtain a recent Solana blockhash. Please try again or use the external payment flow.");
+  throw new Error(
+    "Unable to obtain a recent Solana blockhash. Please try again or use the external payment flow.",
+  );
 }
 
 /** Waits for on-chain confirmation before the server-side verifier is invoked. */
@@ -393,7 +700,10 @@ export async function waitForTransactionConfirmation(
         if (status?.err) {
           throw new Error("The transaction failed on-chain.");
         }
-        if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") {
+        if (
+          status?.confirmationStatus === "confirmed" ||
+          status?.confirmationStatus === "finalized"
+        ) {
           return;
         }
       }
@@ -478,31 +788,49 @@ export async function payInvoiceWithWallet(input: PayInvoiceWithWalletInput): Pr
     throw new Error("The server issued an invalid invoice recipient.");
   }
 
-  let lamports: bigint;
+  const asset = invoice.asset ?? "sol";
+  if (asset !== "sol" && asset !== "usdc") {
+    throw new Error("Unsupported payment asset. Pay with SOL or USDC.");
+  }
+
+  let amountBaseUnits: bigint;
   try {
-    lamports = BigInt(invoice.amount_lamports);
+    amountBaseUnits = BigInt(invoice.amount_lamports);
   } catch {
     throw new Error("The server issued an invalid invoice amount.");
   }
-  if (lamports <= 0n) {
+  if (amountBaseUnits <= 0n) {
     throw new Error("The server issued an invalid invoice amount.");
   }
 
   const recentBlockhash = await fetchRecentBlockhash(rpcUrl, fetchImpl, getBlockhash);
-  const signature = await signAndSubmitSolPayment({
-    wallet,
-    invoiceId: invoice.id,
-    recipientAddress: invoice.recipient_address,
-    amountLamports: lamports,
-    recentBlockhash,
-  });
+  const signature =
+    asset === "usdc"
+      ? await signAndSubmitUsdcPayment({
+          wallet,
+          destinationTokenAccount: invoice.recipient_address,
+          amountBaseUnits,
+          recentBlockhash,
+          rpcUrl,
+          fetchImpl,
+        })
+      : await signAndSubmitSolPayment({
+          wallet,
+          invoiceId: invoice.id,
+          recipientAddress: invoice.recipient_address,
+          amountLamports: amountBaseUnits,
+          recentBlockhash,
+        });
   onSubmitted?.(signature);
 
   // Attempt client confirmation check; if browser RPC is restricted, pass signature to server settlement
   try {
     await waitForTransactionConfirmation(signature, rpcUrl, fetchImpl, 15_000);
   } catch (confError) {
-    console.warn("Client-side confirmation notice (submitting signature directly to server):", confError);
+    console.warn(
+      "Client-side confirmation notice (submitting signature directly to server):",
+      confError,
+    );
   }
 
   return signature;

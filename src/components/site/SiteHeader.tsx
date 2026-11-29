@@ -104,6 +104,12 @@ export function SiteHeader() {
             <Link to="/smart-money" className="transition-colors hover:text-white drop-shadow-sm">
               Smart Money
             </Link>
+            <Link
+              to="/program-verification"
+              className="transition-colors hover:text-white drop-shadow-sm"
+            >
+              Verification
+            </Link>
             <Link to="/pricing" className="transition-colors hover:text-white drop-shadow-sm">
               Pricing
             </Link>
@@ -150,6 +156,9 @@ export function SiteHeader() {
         <nav className="flex flex-col gap-1 px-6 py-4 text-sm" onClick={() => setOpen(false)}>
           <Link to="/smart-money" className="py-2">
             Smart Money
+          </Link>
+          <Link to="/program-verification" className="py-2">
+            Verification
           </Link>
           <Link to="/pricing" className="py-2">
             Pricing

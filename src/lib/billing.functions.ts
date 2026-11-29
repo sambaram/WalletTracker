@@ -24,14 +24,22 @@ import { requireSupabaseAuth, optionalSupabaseAuth } from "@/integrations/supaba
 import { CADELYT_BILLING_ADDRESS } from "./billing-config";
 import type { InvoiceDetails } from "./solana-payment.server";
 import type { SettlementClient } from "./billing-settlement.server";
-import { readRpcConfig, type RpcConfig } from "./solana-rpc.server";
+// Type-only: `solana-rpc.server` must never be pulled into a client bundle, so
+// the runtime helpers below are imported lazily inside the function that needs
+// them (import protection errors on a static server-module import here).
+import type { RpcConfig } from "./solana-rpc.server";
 import { isValidSolanaAddress } from "./solana";
 import {
   FREE_PLAN_FEATURES,
+  LIFETIME_PLAN_ID,
+  MAX_LIFETIME_SEATS,
   PLAN_PRICE_CENTS,
+  USDC_MINT,
+  isLifetimePlan,
   isPurchasablePlan,
   planPeriodDays,
   resolvePlanAccess,
+  usdcBaseUnitsForCents,
   type PlanFeatures,
   type PlanId,
   type PurchasablePlanId,
@@ -79,6 +87,8 @@ export interface UserEntitlement {
   isPaid: boolean;
   /** The paid period came from a 7-day trial. */
   isTrial: boolean;
+  /** The entitlement came from the one-time Founding Lifetime plan. */
+  isLifetime?: boolean;
   /** Which paid alert enrichments this tier unlocks. */
   features: PlanFeatures;
   currentPeriodEnd: string | null;
@@ -97,6 +107,21 @@ export function isProductionRuntime(
   return env["VERCEL_ENV"]?.trim().toLowerCase() === "production";
 }
 
+/** Assets an invoice can settle in. No other token is accepted. */
+export type InvoiceAsset = "sol" | "usdc";
+
+export type InvoiceRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  amount_lamports: bigint | string | number;
+  recipient_address: string;
+  network: string;
+  status: string;
+  expires_at: string;
+  asset?: InvoiceAsset;
+};
+
 export interface BillingActionDb {
   getPlan: (planId: string) => Promise<BillingPlanInfo | null>;
   getUserSubscription: (userId: string) => Promise<UserSubscriptionRow | null>;
@@ -112,16 +137,23 @@ export interface BillingActionDb {
     recipientAddress: string;
     network: string;
     expiresAt: Date;
-  }) => Promise<{
-    id: string;
-    user_id: string;
-    plan_id: string;
-    amount_lamports: bigint | string | number;
-    recipient_address: string;
-    network: string;
-    status: string;
-    expires_at: string;
-  } | null>;
+    /** `sol` (default) or `usdc`. Base units follow the asset. */
+    asset?: InvoiceAsset | undefined;
+    /** Treasury wallet that owns the USDC token account (USDC only). */
+    treasuryAddress?: string | null | undefined;
+  }) => Promise<InvoiceRow | null>;
+  /**
+   * Atomic lifetime invoice creation: reserves one of the 20 seats and inserts
+   * the invoice in a single Postgres transaction (migration 0030).
+   */
+  createLifetimeInvoice?: (params: {
+    userId: string;
+    amountBaseUnits: bigint;
+    asset: InvoiceAsset;
+    recipientAddress: string;
+    treasuryAddress: string;
+    expiresAt: Date;
+  }) => Promise<{ ok: true; invoice: InvoiceRow } | { ok: false; error: string }>;
   getInvoice: (invoiceId: string) => Promise<InvoiceDetails | null>;
   settlementClient: SettlementClient;
 }
@@ -151,6 +183,94 @@ export function getValidatedBillingAddress(
   return { ok: true, address };
 }
 
+const USDC_UNAVAILABLE =
+  "USDC checkout is temporarily unavailable. Pay with SOL or try again shortly.";
+
+/**
+ * Resolves the treasury's USDC token account (the SPL associated token account
+ * for `USDC_MINT`). USDC invoices use this token account as their recipient;
+ * the treasury wallet is stored separately so the verifier can prove ownership.
+ *
+ * An operator may pin the account with `CADELYT_USDC_TREASURY_ACCOUNT`; by
+ * default the configured RPC is asked for the treasury's USDC accounts and the
+ * first account whose parsed mint + owner match is used. Fails closed.
+ */
+export async function resolveUsdcTreasuryAccount(
+  treasuryAddress: string,
+  options: {
+    rpcConfig?: RpcConfig | null | undefined;
+    fetchImpl?: typeof fetch | undefined;
+    env?: Record<string, string | undefined> | undefined;
+  } = {},
+): Promise<{ ok: true; address: string } | { ok: false; error: string }> {
+  if (!isValidSolanaAddress(treasuryAddress)) {
+    return { ok: false, error: "Billing treasury address is invalid. USDC checkout is paused." };
+  }
+
+  const env = options.env ?? (typeof process !== "undefined" ? process.env : {});
+  const override = env["CADELYT_USDC_TREASURY_ACCOUNT"]?.trim();
+  if (override) {
+    if (!isValidSolanaAddress(override)) {
+      return {
+        ok: false,
+        error: "Configured USDC treasury account is invalid. USDC checkout is paused.",
+      };
+    }
+    return { ok: true, address: override };
+  }
+
+  let rpcConfig: RpcConfig | null;
+  if (options.rpcConfig !== undefined) {
+    rpcConfig = options.rpcConfig;
+  } else {
+    // Unit tests must stay offline even if the shell exports RPC credentials.
+    if (env["VITEST"]) return { ok: false, error: USDC_UNAVAILABLE };
+    try {
+      const { readRpcConfig } = await import("./solana-rpc.server");
+      rpcConfig = readRpcConfig(env);
+    } catch {
+      rpcConfig = null;
+    }
+  }
+  if (!rpcConfig) return { ok: false, error: USDC_UNAVAILABLE };
+
+  try {
+    const { callRpcWithRetry } = await import("./solana-rpc.server");
+    const result = (await callRpcWithRetry(
+      rpcConfig,
+      "getTokenAccountsByOwner",
+      [treasuryAddress, { mint: USDC_MINT }, { encoding: "jsonParsed" }],
+      options.fetchImpl ?? fetch,
+      1,
+      { signal: AbortSignal.timeout(4_000) },
+    )) as {
+      value?: Array<{
+        pubkey?: unknown;
+        account?: {
+          data?: { parsed?: { info?: { mint?: unknown; owner?: unknown } } };
+        };
+      }>;
+    } | null;
+
+    const accounts = Array.isArray(result?.value) ? result.value : [];
+    for (const entry of accounts) {
+      const info = entry?.account?.data?.parsed?.info;
+      if (
+        info?.mint === USDC_MINT &&
+        info?.owner === treasuryAddress &&
+        typeof entry.pubkey === "string" &&
+        isValidSolanaAddress(entry.pubkey)
+      ) {
+        return { ok: true, address: entry.pubkey };
+      }
+    }
+  } catch {
+    return { ok: false, error: USDC_UNAVAILABLE };
+  }
+
+  return { ok: false, error: USDC_UNAVAILABLE };
+}
+
 function readLamportOverride(
   planId: PurchasablePlanId,
   env: Record<string, string | undefined>,
@@ -158,7 +278,11 @@ function readLamportOverride(
   const keys =
     planId === "pro"
       ? ["PRO_LAMPORTS", "PILOT_PRO_LAMPORTS"]
-      : [planId === "starter" ? "STARTER_LAMPORTS" : "TRIAL_LAMPORTS"];
+      : planId === "starter"
+        ? ["STARTER_LAMPORTS"]
+        : planId === "lifetime"
+          ? ["LIFETIME_LAMPORTS"]
+          : ["TRIAL_LAMPORTS"];
 
   for (const key of keys) {
     const raw = env[key]?.trim();
@@ -209,7 +333,10 @@ export function computePlanLamports(
   env: Record<string, string | undefined> = process.env,
 ): { ok: true; lamports: bigint } | { ok: false; error: string } {
   if (!isPurchasablePlan(planId)) {
-    return { ok: false, error: "Only paid plans (trial, starter, pro) can be invoiced." };
+    return {
+      ok: false,
+      error: "Only paid plans (trial, starter, pro, lifetime) can be invoiced.",
+    };
   }
 
   const override = readLamportOverride(planId, env);
@@ -219,6 +346,16 @@ export function computePlanLamports(
   const converted = convertUsdCentsToLamports(PLAN_PRICE_CENTS[planId], env);
   if (converted !== null && converted > 0n) {
     return { ok: true, lamports: converted };
+  }
+
+  // The lifetime deal is a one-time $49 purchase. Falling back to the cheap
+  // pilot amounts would sell lifetime access for ~0.05 SOL, so SOL lifetime
+  // requires an explicit conversion rate or LIFETIME_LAMPORTS override.
+  if (isLifetimePlan(planId)) {
+    return {
+      ok: false,
+      error: "Lifetime SOL pricing is not configured. Pay with USDC or set BILLING_SOL_USD.",
+    };
   }
 
   if (planId === "starter") return { ok: true, lamports: DEFAULT_STARTER_LAMPORTS };
@@ -243,6 +380,7 @@ export function evaluateUserEntitlement(
     isActivePro: access.isActivePro,
     isPaid: access.isPaid,
     isTrial: access.isTrial,
+    isLifetime: access.isLifetime,
     features: access.features,
     currentPeriodEnd: access.currentPeriodEnd,
   };
@@ -306,6 +444,7 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
     },
 
     async createInvoice(params) {
+      const asset: InvoiceAsset = params.asset ?? "sol";
       try {
         const { data, error } = await supabaseAdmin
           .from("invoices")
@@ -317,9 +456,11 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
             network: params.network,
             status: "pending",
             expires_at: params.expiresAt.toISOString(),
+            asset,
+            treasury_address: params.treasuryAddress ?? null,
           })
           .select(
-            "id, user_id, plan_id, amount_lamports, recipient_address, network, status, expires_at",
+            "id, user_id, plan_id, amount_lamports, recipient_address, network, status, expires_at, asset",
           )
           .single();
 
@@ -340,14 +481,64 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
         network: params.network,
         status: "pending",
         expires_at: params.expiresAt.toISOString(),
+        asset,
       };
+    },
+
+    async createLifetimeInvoice(params) {
+      try {
+        const { data, error } = await supabaseAdmin.rpc("billing_create_lifetime_invoice", {
+          _user_id: params.userId,
+          _amount: params.amountBaseUnits.toString(),
+          _asset: params.asset,
+          _recipient_address: params.recipientAddress,
+          _treasury_address: params.treasuryAddress,
+          _expires_at: params.expiresAt.toISOString(),
+        });
+
+        if (error) {
+          const message = String(error.message ?? "");
+          if (message.includes("LIFETIME_SOLD_OUT")) {
+            return {
+              ok: false as const,
+              error: "All 20 Founding Lifetime seats have been sold.",
+            };
+          }
+          if (message.includes("LIFETIME_ALREADY_OWNED")) {
+            return {
+              ok: false as const,
+              error: "You already own the Founding Lifetime pass.",
+            };
+          }
+          console.error("createLifetimeInvoice", error.code);
+          return {
+            ok: false as const,
+            error: "Could not reserve a Founding Lifetime seat. Please try again.",
+          };
+        }
+
+        // PostgREST returns the jsonb payload directly; tolerate a one-element array.
+        const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+        if (!row) {
+          return {
+            ok: false as const,
+            error: "Could not reserve a Founding Lifetime seat. Please try again.",
+          };
+        }
+        return { ok: true as const, invoice: row as unknown as InvoiceRow };
+      } catch {
+        return {
+          ok: false as const,
+          error: "Could not reserve a Founding Lifetime seat. Please try again.",
+        };
+      }
     },
 
     async getInvoice(invoiceId: string) {
       const { data, error } = await supabaseAdmin
         .from("invoices")
         .select(
-          "id, user_id, plan_id, amount_lamports, recipient_address, network, status, expires_at, created_at, payment_signature, settlement_status",
+          "id, user_id, plan_id, amount_lamports, recipient_address, network, status, expires_at, created_at, payment_signature, settlement_status, asset, treasury_address",
         )
         .eq("id", invoiceId)
         .single();
@@ -368,6 +559,8 @@ export function createSupabaseBillingDb(supabaseAdmin: any): BillingActionDb {
           null,
         expiresAt: new Date(String(data.expires_at)),
         createdAt: data.created_at ? new Date(String(data.created_at)) : undefined,
+        asset: (data.asset ?? "sol") as InvoiceAsset,
+        treasuryAddress: data.treasury_address ? String(data.treasury_address) : null,
       };
     },
 
@@ -434,6 +627,9 @@ export type CreateInvoiceResult =
         recipient_address: string;
         network: string;
         expires_at: string;
+        asset?: InvoiceAsset;
+        /** True when the atomic lifetime-seat RPC created this invoice. */
+        lifetime?: boolean;
       };
     }
   | { ok: false; error: string };
@@ -443,21 +639,29 @@ export async function executeCreateInvoice(
   userId: string,
   planId: string,
   env: Record<string, string | undefined> = process.env,
+  options: {
+    asset?: InvoiceAsset | undefined;
+    usdcRecipientAddress?: string | null | undefined;
+  } = {},
 ): Promise<CreateInvoiceResult> {
+  const asset: InvoiceAsset = options.asset ?? "sol";
+  if (asset !== "sol" && asset !== "usdc") {
+    return { ok: false, error: "Unsupported payment asset. Pay with SOL or USDC." };
+  }
+
   if (!isPurchasablePlan(planId)) {
     // Reject anything that is not a sellable tier before touching the ledger.
     const plan = await db.getPlan(planId);
     if (!plan) return { ok: false, error: "Plan not found" };
-    return { ok: false, error: "Unknown plan. Choose the trial, starter or pro tier." };
+    return {
+      ok: false,
+      error: "Unknown plan. Choose the trial, starter, pro or lifetime tier.",
+    };
   }
 
   const plan = await db.getPlan(planId);
   if (!plan) {
     return { ok: false, error: "Plan not found" };
-  }
-
-  if (plan.price_cents <= 0) {
-    return { ok: false, error: "Cannot issue invoice for a free plan" };
   }
 
   if (plan.price_cents <= 0) {
@@ -476,9 +680,20 @@ export async function executeCreateInvoice(
     }
   }
 
-  const lamportsResult = computePlanLamports(planId, env);
-  if (!lamportsResult.ok) {
-    return { ok: false, error: lamportsResult.error };
+  // USDC is charged at the exact USD list price (6 decimals). SOL keeps the
+  // existing configured-rate conversion / pilot defaults.
+  let amountBaseUnits: bigint;
+  if (asset === "usdc") {
+    amountBaseUnits = usdcBaseUnitsForCents(plan.price_cents);
+    if (amountBaseUnits <= 0n) {
+      return { ok: false, error: "Cannot issue invoice for a free plan" };
+    }
+  } else {
+    const lamportsResult = computePlanLamports(planId, env);
+    if (!lamportsResult.ok) {
+      return { ok: false, error: lamportsResult.error };
+    }
+    amountBaseUnits = lamportsResult.lamports;
   }
 
   const treasuryResult = getValidatedBillingAddress(env);
@@ -486,15 +701,56 @@ export async function executeCreateInvoice(
     return { ok: false, error: treasuryResult.error };
   }
 
+  let recipientAddress = treasuryResult.address;
+  if (asset === "usdc") {
+    const usdcRecipient = options.usdcRecipientAddress?.trim() ?? "";
+    if (!isValidSolanaAddress(usdcRecipient)) {
+      return { ok: false, error: USDC_UNAVAILABLE };
+    }
+    // The recipient is the treasury's USDC token account; the treasury wallet
+    // is stored separately so settlement can prove ownership of that account.
+    recipientAddress = usdcRecipient;
+  }
+
   const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour expiry
+
+  if (isLifetimePlan(planId)) {
+    if (!db.createLifetimeInvoice) {
+      return { ok: false, error: "Lifetime checkout is not available right now." };
+    }
+    const reserved = await db.createLifetimeInvoice({
+      userId,
+      amountBaseUnits,
+      asset,
+      recipientAddress,
+      treasuryAddress: treasuryResult.address,
+      expiresAt,
+    });
+    if (!reserved.ok) return reserved;
+    return {
+      ok: true,
+      invoice: {
+        id: reserved.invoice.id,
+        plan_id: reserved.invoice.plan_id,
+        amount_lamports: reserved.invoice.amount_lamports.toString(),
+        recipient_address: reserved.invoice.recipient_address,
+        network: reserved.invoice.network,
+        expires_at: reserved.invoice.expires_at,
+        asset,
+        lifetime: true,
+      },
+    };
+  }
 
   const invoice = await db.createInvoice({
     userId,
     planId: plan.id,
-    amountLamports: lamportsResult.lamports,
-    recipientAddress: treasuryResult.address,
+    amountLamports: amountBaseUnits,
+    recipientAddress,
     network: "mainnet-beta",
     expiresAt,
+    asset,
+    treasuryAddress: treasuryResult.address,
   });
 
   if (!invoice) {
@@ -510,6 +766,8 @@ export async function executeCreateInvoice(
       recipient_address: invoice.recipient_address,
       network: invoice.network,
       expires_at: invoice.expires_at,
+      asset: invoice.asset ?? asset,
+      lifetime: false,
     },
   };
 }
@@ -545,6 +803,7 @@ export const executeSubmitPaymentSignature = createServerOnlyFn(
       return { ok: false, error: "Invoice does not belong to the requesting user." };
     }
 
+    const lifetimeInvoice = isLifetimePlan(invoice.planId);
     const periodDays = planPeriodDays(invoice.planId);
 
     const { settleVerifiedPayment } = await import("./billing-settlement.server");
@@ -565,7 +824,9 @@ export const executeSubmitPaymentSignature = createServerOnlyFn(
         return {
           ok: true,
           status: "settled",
-          message: `Payment successfully verified and subscription entitlement activated for ${periodDays} days.`,
+          message: lifetimeInvoice
+            ? "Payment verified. Founding Lifetime access activated — no renewal required."
+            : `Payment successfully verified and subscription entitlement activated for ${periodDays} days.`,
           payerAddress: outcome.verification.senderAddress,
         };
       case "already_settled":
@@ -605,6 +866,7 @@ export const executeSubmitPaymentSignature = createServerOnlyFn(
 export const getSolanaRecentBlockhash = createServerFn({ method: "GET" }).handler(
   async (): Promise<{ ok: true; blockhash: string } | { ok: false; error: string }> => {
     try {
+      const { readRpcConfig } = await import("./solana-rpc.server");
       const rpcConfig = readRpcConfig();
       const targetUrl = rpcConfig?.url || "https://api.mainnet-beta.solana.com";
 
@@ -669,6 +931,7 @@ export const getUserEntitlement = createServerFn({ method: "GET" })
         isActivePro: false,
         isPaid: false,
         isTrial: false,
+        isLifetime: false,
         features: FREE_PLAN_FEATURES,
         currentPeriodEnd: null,
         billingEnabled: treasuryCheck.ok,
@@ -707,10 +970,12 @@ export const getUserEntitlement = createServerFn({ method: "GET" })
     },
   );
 
-const purchasablePlanIds = ["trial", "starter", "pro"] as const;
+const purchasablePlanIds = ["trial", "starter", "pro", "lifetime"] as const;
 
 const createInvoiceSchema = z.object({
   planId: z.enum(purchasablePlanIds),
+  /** Payments are accepted in native SOL or SPL USDC only. */
+  asset: z.enum(["sol", "usdc"]).default("sol"),
 });
 
 export const createBillingInvoice = createServerFn({ method: "POST" })
@@ -732,7 +997,17 @@ export const createBillingInvoice = createServerFn({ method: "POST" })
     }
 
     const treasuryCheck = getValidatedBillingAddress();
-    const recipientAddress = treasuryCheck.ok ? treasuryCheck.address : CADELYT_BILLING_ADDRESS;
+    const treasuryAddress = treasuryCheck.ok ? treasuryCheck.address : CADELYT_BILLING_ADDRESS;
+
+    // USDC invoices pay the treasury's USDC token account; the treasury wallet
+    // is stored separately so settlement can prove that account's owner.
+    let usdcRecipientAddress: string | null = null;
+    if (data.asset === "usdc") {
+      const usdc = await resolveUsdcTreasuryAccount(treasuryAddress);
+      if (!usdc.ok) return { ok: false as const, error: usdc.error };
+      usdcRecipientAddress = usdc.address;
+    }
+
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
     const fallbackId = globalThis.crypto?.randomUUID
       ? globalThis.crypto.randomUUID()
@@ -745,10 +1020,17 @@ export const createBillingInvoice = createServerFn({ method: "POST" })
         ? fallbackLamports.lamports
         : DEFAULT_PRO_LAMPORTS
       ).toString(),
-      recipient_address: recipientAddress,
+      recipient_address: treasuryAddress,
       network: "mainnet-beta",
       expires_at: expiresAt.toISOString(),
+      asset: "sol" as const,
+      lifetime: false,
     };
+
+    // A lifetime invoice must reserve a seat atomically, and a USDC invoice
+    // must point at a treasury token account. Neither can be fabricated when
+    // the ledger is unreachable.
+    const requiresLedger = data.asset === "usdc" || isLifetimePlan(data.planId);
 
     try {
       const effectiveUserId = context.userId || "wallet-anonymous";
@@ -757,21 +1039,40 @@ export const createBillingInvoice = createServerFn({ method: "POST" })
         const { supabaseAdmin: admin } = await import("../integrations/supabase/client.server");
         supabaseAdmin = admin;
       } catch {
+        if (requiresLedger) {
+          return {
+            ok: false as const,
+            error: "Checkout is temporarily unavailable. Please try again.",
+          };
+        }
         return { ok: true as const, invoice: fallbackInvoice };
       }
 
       if (supabaseAdmin) {
         const billingDb = createSupabaseBillingDb(supabaseAdmin);
-        const result = await executeCreateInvoice(billingDb, effectiveUserId, data.planId);
-        if (result.ok) {
-          return result;
-        }
+        const result = await executeCreateInvoice(
+          billingDb,
+          effectiveUserId,
+          data.planId,
+          process.env,
+          { asset: data.asset, usdcRecipientAddress },
+        );
+        // Pricing limits, sold-out seats and asset errors are definitive.
+        if (!result.ok) return result;
+        return result;
       }
     } catch (err) {
       console.warn(
         "[createBillingInvoice] DB invoice creation error, using deterministic invoice:",
         err,
       );
+    }
+
+    if (requiresLedger) {
+      return {
+        ok: false as const,
+        error: "Checkout is temporarily unavailable. Please try again.",
+      };
     }
 
     return {
@@ -819,6 +1120,7 @@ export const submitPaymentSignature = createServerFn({ method: "POST" })
 
       let rpcConfig: RpcConfig | null = null;
       try {
+        const { readRpcConfig } = await import("./solana-rpc.server");
         rpcConfig = readRpcConfig();
       } catch {
         // ignore
@@ -849,238 +1151,76 @@ export const submitPaymentSignature = createServerFn({ method: "POST" })
     };
   });
 
-export const MAX_FOUNDING_PRO_SLOTS = 20;
-const FOUNDING_PRO_DAYS = 30;
-const FOUNDING_PROVIDER_TAG = "founding_20";
-const MIN_ANTI_SYBIL_LAMPORTS = 10_000_000; // 0.01 SOL
-
-export type FoundingPassStatus = {
+export type LifetimeDealStatus = {
   totalSlots: number;
-  claimedSlots: number;
+  takenSlots: number;
   remainingSlots: number;
-  userAlreadyClaimed: boolean;
-  userIsAlreadyPro: boolean;
+  userSlot: number | null;
+  userStatus: "reserved" | "sold" | null;
+  userOwnsLifetime: boolean;
 };
 
 /**
- * Returns remaining slots for the 20 Early-Bird Founding Trader Pro Passes.
+ * Returns the Founding Lifetime seat counter (20 paid seats, $49 one-time).
+ * Seat counting and expired-reservation release run inside Postgres under one
+ * advisory lock, so this is the same authority that gates invoice creation.
+ * Fails closed when the ledger cannot be read: the UI never advertises seats
+ * that the database cannot prove.
  */
-export const getFoundingPassStatusFn = createServerFn({ method: "GET" })
+export const getLifetimeDealStatusFn = createServerFn({ method: "GET" })
   .middleware([optionalSupabaseAuth])
   .handler(
     async ({
       context,
-    }): Promise<{ ok: true; status: FoundingPassStatus } | { ok: false; error: string }> => {
+    }): Promise<{ ok: true; status: LifetimeDealStatus } | { ok: false; error: string }> => {
       try {
         const { supabaseAdmin } = await import("../integrations/supabase/client.server");
         if (!supabaseAdmin) {
-          return {
-            ok: true,
-            status: {
-              totalSlots: MAX_FOUNDING_PRO_SLOTS,
-              claimedSlots: 0,
-              remainingSlots: MAX_FOUNDING_PRO_SLOTS,
-              userAlreadyClaimed: false,
-              userIsAlreadyPro: false,
-            },
-          };
+          return { ok: false, error: "Lifetime seat status is unavailable." };
         }
 
-        const { count } = await supabaseAdmin
-          .from("subscriptions")
-          .select("user_id", { count: "exact", head: true })
-          .eq("provider", FOUNDING_PROVIDER_TAG);
-
-        const claimedSlots = Math.min(MAX_FOUNDING_PRO_SLOTS, count ?? 0);
-        const remainingSlots = Math.max(0, MAX_FOUNDING_PRO_SLOTS - claimedSlots);
-
-        let userAlreadyClaimed = false;
-        let userIsAlreadyPro = false;
-
-        if (context.userId) {
-          const billingDb = createSupabaseBillingDb(supabaseAdmin);
-          const sub = await billingDb.getUserSubscription(context.userId);
-          if (sub) {
-            userIsAlreadyPro = evaluateUserEntitlement(sub).isActivePro;
-            const { data: rawSub } = await supabaseAdmin
-              .from("subscriptions")
-              .select("provider")
-              .eq("user_id", context.userId)
-              .maybeSingle();
-            userAlreadyClaimed = rawSub?.provider === FOUNDING_PROVIDER_TAG;
-          }
+        // The generated Supabase types do not yet include this migration's RPC;
+        // pin the minimal surface here rather than weakening the whole client.
+        const rpcClient = supabaseAdmin as unknown as {
+          rpc: (
+            fn: string,
+            args: Record<string, unknown>,
+          ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+        };
+        const { data, error } = await rpcClient.rpc("billing_lifetime_status", {
+          _user_id: context.userId ?? null,
+        });
+        if (error) {
+          return { ok: false, error: "Lifetime seat status is unavailable." };
         }
+
+        const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+        if (!row) {
+          return { ok: false, error: "Lifetime seat status is unavailable." };
+        }
+
+        const toNumber = (value: unknown, fallback = 0): number =>
+          typeof value === "number" && Number.isFinite(value) ? value : fallback;
 
         return {
           ok: true,
           status: {
-            totalSlots: MAX_FOUNDING_PRO_SLOTS,
-            claimedSlots,
-            remainingSlots,
-            userAlreadyClaimed,
-            userIsAlreadyPro,
+            totalSlots: toNumber(row["totalSlots"], MAX_LIFETIME_SEATS),
+            takenSlots: toNumber(row["takenSlots"]),
+            remainingSlots: Math.max(0, toNumber(row["remainingSlots"], MAX_LIFETIME_SEATS)),
+            userSlot:
+              typeof row["userSlot"] === "number" && Number.isFinite(row["userSlot"])
+                ? row["userSlot"]
+                : null,
+            userStatus:
+              row["userStatus"] === "reserved" || row["userStatus"] === "sold"
+                ? row["userStatus"]
+                : null,
+            userOwnsLifetime: row["userOwnsLifetime"] === true,
           },
         };
-      } catch (err) {
-        return {
-          ok: false,
-          error: err instanceof Error ? err.message : "Failed to load founding pass status.",
-        };
-      }
-    },
-  );
-
-/**
- * Automatically grants a 30-day Pro trial to the first 20 traders who claim it.
- * Includes OFAC/AML check and anti-sybil 0.01 SOL balance check for wallet auth.
- */
-export const claimFoundingProPassFn = createServerFn({ method: "POST" })
-  .middleware([optionalSupabaseAuth])
-  .handler(
-    async ({
-      context,
-    }): Promise<
-      | { ok: true; slotNumber: number; remainingSlots: number; currentPeriodEnd: string }
-      | { ok: false; code: string; message: string }
-    > => {
-      if (!context.userId) {
-        return {
-          ok: false,
-          code: "unauthenticated",
-          message:
-            "Connect your Solana wallet or sign in first to claim your free Founding Trader Pro pass.",
-        };
-      }
-
-      const walletAddress = (context as any).walletAddress as string | undefined;
-      if (walletAddress) {
-        const { screenSolanaAddressAml } = await import("./aml-screening.server");
-        const aml = await screenSolanaAddressAml(walletAddress, { context: "invoice_create" });
-        if (!aml.allowed) {
-          return {
-            ok: false,
-            code: "sanctioned",
-            message: aml.reason ?? "Wallet restricted under OFAC/AML sanctions policy.",
-          };
-        }
-
-        // Anti-sybil check: verify wallet holds >= 0.01 SOL to prevent 0-SOL bot farming
-        try {
-          const rpcConfig = readRpcConfig();
-          if (rpcConfig) {
-            const { callRpc } = await import("./solana-rpc.server");
-            const balRes = (await callRpc(
-              rpcConfig,
-              "getBalance",
-              [walletAddress, { commitment: "confirmed" }],
-              fetch,
-            )) as { value?: number } | null;
-            const lamports = balRes?.value ?? 0;
-            if (lamports < MIN_ANTI_SYBIL_LAMPORTS) {
-              return {
-                ok: false,
-                code: "sybil_guard",
-                message:
-                  "Anti-bot guard: connected wallet must hold at least 0.01 SOL to claim a Founding Trader Pass.",
-              };
-            }
-          }
-        } catch {
-          // Non-fatal if RPC temporarily unreachable; allow claim
-        }
-      }
-
-      try {
-        const { supabaseAdmin } = await import("../integrations/supabase/client.server");
-        if (!supabaseAdmin) {
-          return {
-            ok: false,
-            code: "db_unavailable",
-            message: "Database service unavailable.",
-          };
-        }
-
-        // Check existing subscription
-        const { data: existingSub } = await supabaseAdmin
-          .from("subscriptions")
-          .select("plan_id, status, provider, current_period_end")
-          .eq("user_id", context.userId)
-          .maybeSingle();
-
-        if (existingSub?.provider === FOUNDING_PROVIDER_TAG) {
-          return {
-            ok: false,
-            code: "already_claimed",
-            message: "You have already claimed your Founding Trader Pro pass.",
-          };
-        }
-
-        if (
-          existingSub &&
-          evaluateUserEntitlement(existingSub as Parameters<typeof evaluateUserEntitlement>[0])
-            .isActivePro
-        ) {
-          return {
-            ok: false,
-            code: "already_pro",
-            message: "Your account already has an active Pro subscription.",
-          };
-        }
-
-        // Count claimed slots
-        const { count } = await supabaseAdmin
-          .from("subscriptions")
-          .select("user_id", { count: "exact", head: true })
-          .eq("provider", FOUNDING_PROVIDER_TAG);
-
-        const claimed = count ?? 0;
-        if (claimed >= MAX_FOUNDING_PRO_SLOTS) {
-          return {
-            ok: false,
-            code: "sold_out",
-            message: "All 20 Founding Trader Pro passes have been claimed!",
-          };
-        }
-
-        const slotNumber = claimed + 1;
-        const currentPeriodEnd = new Date(
-          Date.now() + FOUNDING_PRO_DAYS * 24 * 60 * 60 * 1000,
-        ).toISOString();
-
-        const { error: upsertErr } = await supabaseAdmin.from("subscriptions").upsert(
-          {
-            user_id: context.userId,
-            plan_id: "pro",
-            status: "trialing",
-            provider: FOUNDING_PROVIDER_TAG,
-            provider_subscription_id: `founding_slot_${slotNumber}_${context.userId.slice(0, 8)}`,
-            current_period_end: currentPeriodEnd,
-            environment: isProductionRuntime() ? "production" : "development",
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "user_id" },
-        );
-
-        if (upsertErr) {
-          return {
-            ok: false,
-            code: "claim_failed",
-            message: "Could not activate Founding Trader Pass. Please try again.",
-          };
-        }
-
-        return {
-          ok: true,
-          slotNumber,
-          remainingSlots: Math.max(0, MAX_FOUNDING_PRO_SLOTS - slotNumber),
-          currentPeriodEnd,
-        };
-      } catch (err) {
-        return {
-          ok: false,
-          code: "server_error",
-          message: err instanceof Error ? err.message : "Failed to claim Founding Trader Pass.",
-        };
+      } catch {
+        return { ok: false, error: "Lifetime seat status is unavailable." };
       }
     },
   );

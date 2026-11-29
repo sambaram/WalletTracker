@@ -25,15 +25,26 @@ vi.mock("@/lib/wallet/standard", () => ({
 const mockGetUserEntitlement = vi.fn();
 const mockCreateBillingInvoice = vi.fn();
 const mockSubmitPaymentSignature = vi.fn();
-const mockGetSolanaRecentBlockhash = vi.fn().mockResolvedValue({ ok: true, blockhash: "11111111111111111111111111111111" });
+const mockGetSolanaRecentBlockhash = vi
+  .fn()
+  .mockResolvedValue({ ok: true, blockhash: "11111111111111111111111111111111" });
 
 vi.mock("@/lib/billing.functions", () => ({
   getUserEntitlement: () => mockGetUserEntitlement(),
   createBillingInvoice: (args: unknown) => mockCreateBillingInvoice(args),
   submitPaymentSignature: (args: unknown) => mockSubmitPaymentSignature(args),
   getSolanaRecentBlockhash: () => mockGetSolanaRecentBlockhash(),
-  getFoundingPassStatusFn: vi.fn().mockResolvedValue({ ok: true, status: { eligible: false, claimed: false } }),
-  claimFoundingProPassFn: vi.fn().mockResolvedValue({ ok: false, error: "Not eligible" }),
+  getLifetimeDealStatusFn: vi.fn().mockResolvedValue({
+    ok: true,
+    status: {
+      totalSlots: 20,
+      takenSlots: 0,
+      remainingSlots: 20,
+      userSlot: null,
+      userStatus: null,
+      userOwnsLifetime: false,
+    },
+  }),
 }));
 
 describe("BillingStatusCard — Wallet-First & Renewal Flow", () => {

@@ -38,6 +38,11 @@ export function SiteFooter() {
                 </Link>
               </li>
               <li>
+                <Link to="/program-verification" className="text-zinc-300 hover:text-white transition-colors duration-200 inline-block hover:translate-x-0.5">
+                  Program Verification
+                </Link>
+              </li>
+              <li>
                 <Link to="/dashboard" className="text-zinc-300 hover:text-white transition-colors duration-200 inline-block hover:translate-x-0.5">
                   Terminal
                 </Link>

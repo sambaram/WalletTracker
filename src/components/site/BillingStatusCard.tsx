@@ -23,8 +23,7 @@ import {
   createBillingInvoice,
   submitPaymentSignature,
   getSolanaRecentBlockhash,
-  getFoundingPassStatusFn,
-  claimFoundingProPassFn,
+  getLifetimeDealStatusFn,
   type CreateInvoiceResult,
 } from "@/lib/billing.functions";
 import { Button } from "@/components/ui/button";
@@ -33,8 +32,29 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { explorerAccountUrl, shortAddress, formatLamportsToSol } from "@/lib/solana";
 import { getConnectedWallet, payInvoiceWithWallet } from "@/lib/wallet/payment";
-import { PLAN_WALLET_LIMITS } from "@/lib/plans";
+import {
+  MAX_LIFETIME_SEATS,
+  PLAN_NAMES,
+  PLAN_PRICE_CENTS,
+  PLAN_WALLET_LIMITS,
+  USDC_MINT,
+  planPeriodDays,
+  usdLabel,
+} from "@/lib/plans";
 import { captureAnalyticsEvent } from "@/lib/analytics";
+
+/** micro-USDC (6 decimals) → human string, integer-safe. */
+function formatUsdc(baseUnits: string | bigint): string {
+  let raw: bigint;
+  try {
+    raw = typeof baseUnits === "bigint" ? baseUnits : BigInt(baseUnits);
+  } catch {
+    return "0";
+  }
+  const whole = raw / 1_000_000n;
+  const fraction = (raw % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : `${whole}`;
+}
 
 export interface BillingStatusCardProps {
   isProduction?: boolean;
@@ -49,6 +69,7 @@ type EntitlementQueryData =
         isActivePro: boolean;
         isPaid?: boolean;
         isTrial?: boolean;
+        isLifetime?: boolean;
         features?: { walletIntel: boolean; confluence: boolean; conviction: boolean };
         currentPeriodEnd: string | null;
         billingEnabled?: boolean;
@@ -57,14 +78,32 @@ type EntitlementQueryData =
     }
   | { ok: false; error: string };
 
-/** The three purchasable tiers, in price order. Amounts come from plans.ts. */
-type PurchasableTierId = "trial" | "starter" | "pro";
+/**
+ * The four purchasable tiers, in price order. Names and amounts are read from
+ * `src/lib/plans.ts`, so a checkout button can never quote a price the billing
+ * server would not charge.
+ */
+type PurchasableTierId = "trial" | "starter" | "pro" | "lifetime";
+type PaymentAsset = "sol" | "usdc";
 
-const PAID_TIER_OPTIONS: Array<{ id: PurchasableTierId; label: string; price: string }> = [
-  { id: "trial", label: "7-day Trial", price: "$5 once" },
-  { id: "starter", label: "Starter", price: "$19 / mo" },
-  { id: "pro", label: "Pro", price: "$49 / mo" },
-];
+const PAID_TIER_IDS: PurchasableTierId[] = ["trial", "starter", "pro", "lifetime"];
+
+const PAID_TIER_OPTIONS: Array<{ id: PurchasableTierId; label: string; price: string }> =
+  PAID_TIER_IDS.map((id) => ({
+    id,
+    label: PLAN_NAMES[id],
+    price:
+      id === "trial" || id === "lifetime"
+        ? `${usdLabel(PLAN_PRICE_CENTS[id])} once`
+        : `${usdLabel(PLAN_PRICE_CENTS[id])} / mo`,
+  }));
+
+/** What the invoice will ask for, in the asset the user picked. */
+function checkoutAmountLabel(planId: PurchasableTierId, asset: PaymentAsset): string {
+  return asset === "usdc"
+    ? `${PLAN_PRICE_CENTS[planId] / 100} USDC`
+    : `${usdLabel(PLAN_PRICE_CENTS[planId])} USD`;
+}
 
 export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const qc = useQueryClient();
@@ -72,8 +111,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const createInvoice = useServerFn(createBillingInvoice);
   const submitPayment = useServerFn(submitPaymentSignature);
   const getBlockhash = useServerFn(getSolanaRecentBlockhash);
-  const getFoundingStatus = useServerFn(getFoundingPassStatusFn);
-  const claimFoundingPass = useServerFn(claimFoundingProPassFn);
+  const getLifetimeStatus = useServerFn(getLifetimeDealStatusFn);
 
   const [activeInvoice, setActiveInvoice] = useState<
     Extract<CreateInvoiceResult, { ok: true }>["invoice"] | null
@@ -82,48 +120,26 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
   const [isGeneratingInvoice, setIsGeneratingInvoice] = useState(false);
   const [isSettling, setIsSettling] = useState(false);
   const [isWalletPaying, setIsWalletPaying] = useState(false);
-  const [isClaimingFounding, setIsClaimingFounding] = useState(false);
   const [walletCheckoutMessage, setWalletCheckoutMessage] = useState("");
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [renewalMode, setRenewalMode] = useState<"manual" | "auto_renew">("manual");
   /** Which tier the checkout button buys. Pro stays the default anchor price. */
   const [selectedPlanId, setSelectedPlanId] = useState<PurchasableTierId>("pro");
+  /** Checkout asset — only native SOL or SPL USDC are accepted. */
+  const [asset, setAsset] = useState<PaymentAsset>("sol");
 
-  const foundingQuery = useQuery({
-    queryKey: ["founding-pass-status"],
+  const lifetimeQuery = useQuery({
+    queryKey: ["lifetime-deal-status"],
     queryFn: async () => {
-      const res = await getFoundingStatus();
+      const res = await getLifetimeStatus();
       if (!res.ok) return null;
       return res.status;
     },
     staleTime: 30_000,
     retry: false,
   });
-  const foundingStatus = foundingQuery.data;
-
-  async function handleClaimFoundingPass() {
-    setIsClaimingFounding(true);
-    try {
-      const res = await claimFoundingPass();
-      if (!res.ok) {
-        toast.error(res.message);
-        return;
-      }
-      toast.success(
-        `Welcome to Founding Trader #${res.slotNumber}! 30 days of Pro Pilot unlocked.`,
-      );
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["user-entitlement"] }),
-        qc.invalidateQueries({ queryKey: ["limit"] }),
-        qc.invalidateQueries({ queryKey: ["founding-pass-status"] }),
-      ]);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to claim Founding Trader Pass.");
-    } finally {
-      setIsClaimingFounding(false);
-    }
-  }
+  const lifetimeStatus = lifetimeQuery.data;
 
   useEffect(() => {
     if (typeof window === "undefined" || window.location.hash !== "#billing-checkout") {
@@ -204,6 +220,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
           isActivePro: isProLocal,
           isPaid: isProLocal,
           isTrial: false,
+          isLifetime: false,
           features: {
             walletIntel: isProLocal,
             confluence: isProLocal,
@@ -244,15 +261,17 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
 
   function syncActivatedEntitlement() {
     const cached = qc.getQueryData<EntitlementQueryData>(["user-entitlement"]);
-    // The trial is 7 days; Starter/Pro are monthly.
+    const isLifetimePurchase = selectedPlanId === "lifetime";
+    // The trial is 7 days; Starter/Pro are monthly. Lifetime never expires.
     const periodDays = selectedPlanId === "trial" ? 7 : 30;
     const periodMs = periodDays * 86_400_000;
     const existingPeriodEnd =
       cached?.ok && cached.entitlement.currentPeriodEnd
         ? new Date(cached.entitlement.currentPeriodEnd)
         : null;
-    const periodEnd =
-      existingPeriodEnd && existingPeriodEnd.getTime() > Date.now()
+    const periodEnd = isLifetimePurchase
+      ? new Date("9999-12-31T23:59:59.000Z")
+      : existingPeriodEnd && existingPeriodEnd.getTime() > Date.now()
         ? new Date(existingPeriodEnd.getTime() + periodMs)
         : new Date(Date.now() + periodMs);
 
@@ -264,6 +283,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
         isActivePro: selectedPlanId !== "starter",
         isPaid: true,
         isTrial: selectedPlanId === "trial",
+        isLifetime: isLifetimePurchase,
         features: {
           walletIntel: true,
           confluence: selectedPlanId !== "starter",
@@ -300,10 +320,15 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
         return false;
       }
 
+      const isLifetimeInvoice = activeInvoice?.plan_id === "lifetime";
       toast.success(
         res.status === "already_settled"
-          ? "Pro Pilot was already active. Your extension is confirmed!"
-          : "Payment confirmed on-chain. Pro Pilot unlocked!",
+          ? isLifetimeInvoice
+            ? "Founding Lifetime was already active. Confirmed!"
+            : "Pro Pilot was already active. Your extension is confirmed!"
+          : isLifetimeInvoice
+            ? "Payment confirmed on-chain. Founding Lifetime unlocked!"
+            : "Payment confirmed on-chain. Pro Pilot unlocked!",
       );
 
       setSignature("");
@@ -337,9 +362,11 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
         return false;
       }
 
-      setWalletCheckoutMessage(
-        `Approve the exact ${formatLamportsToSol(invoice.amount_lamports)} SOL transfer in ${wallet.name}...`,
-      );
+      const amountLabel =
+        invoice.asset === "usdc"
+          ? `${formatUsdc(invoice.amount_lamports)} USDC`
+          : `${formatLamportsToSol(invoice.amount_lamports)} SOL`;
+      setWalletCheckoutMessage(`Approve the exact ${amountLabel} transfer in ${wallet.name}...`);
       const txSignature = await payInvoiceWithWallet({
         invoice,
         wallet,
@@ -362,22 +389,32 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
     }
   }
 
-  async function handleCreateInvoice(walletCheckout = false) {
+  async function handleCreateInvoice(walletCheckout = false, planOverride?: PurchasableTierId) {
+    const planId = planOverride ?? selectedPlanId;
+    if (planOverride) setSelectedPlanId(planOverride);
     setIsGeneratingInvoice(true);
     try {
-      const res = await createInvoice({ data: { planId: selectedPlanId } });
+      const res = await createInvoice({ data: { planId, asset } });
       if (!res?.ok || !res.invoice) {
-        toast.error("Could not create a secure invoice. Please try again.");
+        toast.error(
+          res && !res.ok && res.error
+            ? res.error
+            : "Could not create a secure invoice. Please try again.",
+        );
         return;
       }
 
       setActiveInvoice(res.invoice);
+      if (planId === "lifetime") {
+        // Creating the invoice reserves a seat; refresh the counter immediately.
+        void qc.invalidateQueries({ queryKey: ["lifetime-deal-status"] });
+      }
       // No-op unless the visitor accepted analytics (see src/lib/analytics.ts).
-      captureAnalyticsEvent("billing_invoice_created", { plan: selectedPlanId });
+      captureAnalyticsEvent("billing_invoice_created", { plan: planId });
       if (walletCheckout) {
         await runWalletCheckout(res.invoice);
       } else {
-        const tierLabel = PAID_TIER_OPTIONS.find((t) => t.id === selectedPlanId)?.label ?? "Plan";
+        const tierLabel = PAID_TIER_OPTIONS.find((t) => t.id === planId)?.label ?? "Plan";
         toast.success(`${tierLabel} invoice issued. Complete payment within 1 hour.`);
       }
     } catch (err) {
@@ -428,8 +465,15 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
     setCopiedAddress(true);
     setTimeout(() => setCopiedAddress(false), 2000);
   };
+  const activeInvoiceAmountLabel = activeInvoice
+    ? activeInvoice.asset === "usdc"
+      ? `${formatUsdc(activeInvoice.amount_lamports)} USDC`
+      : `${formatLamportsToSol(activeInvoice.amount_lamports)} SOL`
+    : "";
   const solanaPayUri = activeInvoice
-    ? `solana:${activeInvoice.recipient_address}?amount=${formatLamportsToSol(activeInvoice.amount_lamports)}&label=${encodeURIComponent("CADELYT Pro Pilot")}&message=${encodeURIComponent(activeInvoice.id)}`
+    ? activeInvoice.asset === "usdc"
+      ? `solana:${activeInvoice.recipient_address}?spl-token=${USDC_MINT}&amount=${formatUsdc(activeInvoice.amount_lamports)}&label=${encodeURIComponent("CADELYT USDC")}&message=${encodeURIComponent(activeInvoice.id)}`
+      : `solana:${activeInvoice.recipient_address}?amount=${formatLamportsToSol(activeInvoice.amount_lamports)}&label=${encodeURIComponent("CADELYT Pro Pilot")}&message=${encodeURIComponent(activeInvoice.id)}`
     : "";
 
   return (
@@ -500,45 +544,59 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
       </div>
 
       <div className="p-5 sm:p-6">
-        {/* Early-Bird 20 Free Pro Slots Banner */}
-        {!isLoading &&
-          !entitlement?.isActivePro &&
-          foundingStatus &&
-          !foundingStatus.userAlreadyClaimed &&
-          foundingStatus.remainingSlots > 0 && (
-            <div className="mb-6 rounded-2xl border border-white/25 bg-gradient-to-r from-white/10 via-white/10 to-transparent p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-white" />
-                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-200 font-sans">
-                    Founding Trader Pass · {foundingStatus.remainingSlots}/
-                    {foundingStatus.totalSlots} Free Slots Left
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-300 max-w-xl leading-relaxed">
-                  First 20 traders get <strong>30 days of Pro Pilot free</strong> (25 wallets,
-                  sub-second Telegram alerts, full AML &amp; Confluence Radar). Anti-bot guard:
-                  connected wallet requires &ge; 0.01 SOL.
-                </p>
+        {/* Founding Lifetime: capped seats, one-time price from plans.ts */}
+        {!isLoading && lifetimeStatus && (
+          <div className="mb-6 rounded-2xl border border-white/25 bg-gradient-to-r from-white/10 via-white/10 to-transparent p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-white" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-zinc-200 font-sans">
+                  Founding Lifetime · {lifetimeStatus.remainingSlots}/{lifetimeStatus.totalSlots}{" "}
+                  Seats Left
+                </span>
               </div>
+              <p className="text-xs text-zinc-300 max-w-xl leading-relaxed">
+                {lifetimeStatus.remainingSlots > 0 ? (
+                  <>
+                    First {MAX_LIFETIME_SEATS} traders pay{" "}
+                    <strong>{usdLabel(PLAN_PRICE_CENTS.lifetime)} once</strong> for lifetime Pro
+                    access — {PLAN_WALLET_LIMITS.pro} wallets, every alert feature, no renewal. Pay
+                    in <strong>SOL or USDC</strong>. Once the last seat sells, this offer disappears
+                    immediately.
+                  </>
+                ) : (
+                  <>
+                    All {MAX_LIFETIME_SEATS} Founding Lifetime seats are sold. Lifetime access is no
+                    longer available — monthly Starter and Pro remain below.
+                  </>
+                )}
+              </p>
+            </div>
+            {lifetimeStatus.userOwnsLifetime || entitlement?.isLifetime ? (
+              <Badge className="rounded-full bg-white text-black font-semibold font-sans text-xs px-4 py-1.5">
+                <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+                Lifetime owned
+              </Badge>
+            ) : lifetimeStatus.remainingSlots > 0 && !entitlement?.isActivePro ? (
               <Button
                 type="button"
                 size="sm"
-                disabled={isClaimingFounding}
-                onClick={handleClaimFoundingPass}
+                disabled={checkoutBusy || entitlement?.billingEnabled === false}
+                onClick={() => void handleCreateInvoice(true, "lifetime")}
                 className="rounded-full bg-white text-black hover:bg-white font-semibold text-xs px-5 h-9 shadow-[0_4px_16px_rgba(252,211,77,0.25)] transition-all cursor-pointer shrink-0"
               >
-                {isClaimingFounding ? (
+                {isGeneratingInvoice ? (
                   <>
                     <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                    Activating…
+                    Reserving seat…
                   </>
                 ) : (
-                  "Claim Free Pro (30 Days)"
+                  `Get ${PLAN_NAMES.lifetime} — ${usdLabel(PLAN_PRICE_CENTS.lifetime)}`
                 )}
               </Button>
-            </div>
-          )}
+            ) : null}
+          </div>
+        )}
 
         <div className="grid gap-6 md:grid-cols-2">
           {/* Plan Overview */}
@@ -680,9 +738,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   Unlock high-velocity telemetry:{" "}
                   <strong className="text-white font-medium">&lt;2s Telegram dispatch</strong>,{" "}
                   <strong className="text-white font-medium">MEV noise quarantining</strong>, and
-                  deep address forensics across up to 100 priority targets. Pro Pilot:{" "}
-                  <strong className="text-white font-semibold">$49 / month</strong> (or 49 USDC /
-                  SOL).
+                  deep address forensics across up to {PLAN_WALLET_LIMITS.pro} priority targets. Pro
+                  Pilot: <strong className="text-white font-semibold">{usdLabel(PLAN_PRICE_CENTS.pro)} / month</strong>{" "}
+                  (or {PLAN_PRICE_CENTS.pro / 100} USDC / SOL).
                 </p>
               )}
 
@@ -755,7 +813,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-zinc-400">Amount Required:</span>
                     <span className="font-sans font-semibold text-white">
-                      {formatLamportsToSol(activeInvoice.amount_lamports)} SOL
+                      {activeInvoiceAmountLabel}
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-xs">
@@ -794,7 +852,9 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                   </div>
                   <div className="space-y-1">
                     <span className="text-[11px] text-zinc-400 block font-sans">
-                      Send to Treasury Address:
+                      {activeInvoice.asset === "usdc"
+                        ? "Send USDC to Treasury Token Account:"
+                        : "Send to Treasury Address:"}
                     </span>
                     <div className="flex items-center gap-1">
                       <code className="text-[11px] font-sans bg-black/50 border border-white/[0.1] px-2.5 py-1 rounded-lg truncate flex-1 text-zinc-100">
@@ -870,8 +930,7 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                             <Wallet className="mr-1.5 h-3.5 w-3.5" />
                             Pay with Connected Wallet
                             <span className="sr-only">
-                              1-Click Pay {formatLamportsToSol(activeInvoice.amount_lamports)} SOL
-                              with Connected Wallet
+                              1-Click Pay {activeInvoiceAmountLabel} with Connected Wallet
                             </span>
                           </>
                         )}
@@ -934,8 +993,27 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
 
             {!activeInvoice && (
               <div className="pt-4">
+                {/* Payment asset: only SOL and USDC are accepted. */}
+                <div className="mb-2 grid grid-cols-2 gap-1.5">
+                  {(["sol", "usdc"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setAsset(option)}
+                      aria-pressed={asset === option}
+                      className={cn(
+                        "rounded-xl border px-2 py-2 text-[11px] font-semibold transition-colors cursor-pointer",
+                        asset === option
+                          ? "border-white bg-white text-black"
+                          : "border-white/15 bg-white/[0.03] text-zinc-300 hover:border-white/40",
+                      )}
+                    >
+                      {option === "sol" ? "Pay with SOL" : "Pay with USDC"}
+                    </button>
+                  ))}
+                </div>
                 {/* Tier chooser: the invoice amount and period follow the tier. */}
-                <div className="mb-2 grid grid-cols-3 gap-1.5">
+                <div className="mb-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {PAID_TIER_OPTIONS.map((tier) => (
                     <button
                       key={tier.id}
@@ -966,20 +1044,22 @@ export function BillingStatusCard({ isProduction }: BillingStatusCardProps) {
                     </>
                   ) : entitlement?.billingEnabled === false ? (
                     "Payments Paused (Treasury Unconfigured)"
+                  ) : selectedPlanId === "lifetime" ? (
+                    `Get ${PLAN_NAMES.lifetime} — ${usdLabel(PLAN_PRICE_CENTS.lifetime)} once`
                   ) : selectedPlanId === "trial" ? (
-                    "Start 7-day trial ($5 USD / SOL)"
+                    `Start ${PLAN_NAMES.trial} (${checkoutAmountLabel("trial", asset)} / ${asset.toUpperCase()})`
                   ) : selectedPlanId === "starter" ? (
-                    "Upgrade to Starter ($19 USD / SOL)"
+                    `Upgrade to ${PLAN_NAMES.starter} (${checkoutAmountLabel("starter", asset)} / ${asset.toUpperCase()})`
                   ) : entitlement?.isActivePro ? (
-                    "Extend Pro Pilot (+30 Days · $49 USD / 49 USDC)"
+                    `Extend ${PLAN_NAMES.pro} (+${planPeriodDays("pro")} days · ${checkoutAmountLabel("pro", asset)})`
                   ) : (
-                    "Upgrade to Pro Pilot ($49 USD / 49 USDC)"
+                    `Upgrade to ${PLAN_NAMES.pro} (${checkoutAmountLabel("pro", asset)})`
                   )}
                 </Button>
                 <p className="mt-2 text-center text-[10px] leading-relaxed text-zinc-500">
                   {entitlement?.isActivePro
                     ? "Optional: Extends your existing expiration date by another 30 days."
-                    : "Approve the exact server-issued SOL amount in Phantom or Solflare."}
+                    : "Approve the exact server-issued SOL or USDC amount in Phantom or Solflare."}
                 </p>
                 <button
                   type="button"

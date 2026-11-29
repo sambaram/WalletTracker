@@ -15,6 +15,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as ProgramVerificationRouteImport } from './routes/program-verification'
 import { Route as SmartMoneyRouteImport } from './routes/smart-money'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as WalletIntelligenceRouteImport } from './routes/wallet-intelligence'
@@ -51,6 +52,11 @@ const PricingRoute = PricingRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProgramVerificationRoute = ProgramVerificationRouteImport.update({
+  id: '/program-verification',
+  path: '/program-verification',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SmartMoneyRoute = SmartMoneyRouteImport.update({
@@ -101,6 +107,7 @@ export interface FileRoutesByFullPath {
   '/docs': typeof DocsRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
+  '/program-verification': typeof ProgramVerificationRoute
   '/smart-money': typeof SmartMoneyRoute
   '/terms': typeof TermsRoute
   '/wallet-intelligence': typeof WalletIntelligenceRoute
@@ -116,6 +123,7 @@ export interface FileRoutesByTo {
   '/docs': typeof DocsRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
+  '/program-verification': typeof ProgramVerificationRoute
   '/smart-money': typeof SmartMoneyRoute
   '/terms': typeof TermsRoute
   '/wallet-intelligence': typeof WalletIntelligenceRoute
@@ -133,6 +141,7 @@ export interface FileRoutesById {
   '/docs': typeof DocsRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
+  '/program-verification': typeof ProgramVerificationRoute
   '/smart-money': typeof SmartMoneyRoute
   '/terms': typeof TermsRoute
   '/wallet-intelligence': typeof WalletIntelligenceRoute
@@ -150,6 +159,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/pricing'
     | '/privacy'
+    | '/program-verification'
     | '/smart-money'
     | '/terms'
     | '/wallet-intelligence'
@@ -165,6 +175,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/pricing'
     | '/privacy'
+    | '/program-verification'
     | '/smart-money'
     | '/terms'
     | '/wallet-intelligence'
@@ -181,6 +192,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/pricing'
     | '/privacy'
+    | '/program-verification'
     | '/smart-money'
     | '/terms'
     | '/wallet-intelligence'
@@ -198,6 +210,7 @@ export interface RootRouteChildren {
   DocsRoute: typeof DocsRoute
   PricingRoute: typeof PricingRoute
   PrivacyRoute: typeof PrivacyRoute
+  ProgramVerificationRoute: typeof ProgramVerificationRoute
   SmartMoneyRoute: typeof SmartMoneyRoute
   TermsRoute: typeof TermsRoute
   WalletIntelligenceRoute: typeof WalletIntelligenceRoute
@@ -248,6 +261,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/program-verification': {
+      id: '/program-verification'
+      path: '/program-verification'
+      fullPath: '/program-verification'
+      preLoaderRoute: typeof ProgramVerificationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/smart-money': {
@@ -337,6 +357,7 @@ const rootRouteChildren: RootRouteChildren = {
   DocsRoute: DocsRoute,
   PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,
+  ProgramVerificationRoute: ProgramVerificationRoute,
   SmartMoneyRoute: SmartMoneyRoute,
   TermsRoute: TermsRoute,
   WalletIntelligenceRoute: WalletIntelligenceRoute,

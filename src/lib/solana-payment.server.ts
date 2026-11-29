@@ -36,6 +36,7 @@ import {
   type RpcConfig,
 } from "./solana-rpc.server";
 import { CADELYT_BILLING_ADDRESS } from "./billing-config";
+import { USDC_DECIMALS, USDC_MINT } from "./plans";
 
 export { CADELYT_BILLING_ADDRESS } from "./billing-config";
 
@@ -54,6 +55,7 @@ export type PaymentVerificationStatus =
   | "not_found"
   | "failed_on_chain"
   | "wrong_recipient"
+  | "wrong_asset"
   | "insufficient_amount"
   | "expired"
   | "already_used"
@@ -92,6 +94,17 @@ export interface InvoiceDetails {
   /** Network the invoice was issued for. Defaults to mainnet-beta when absent. */
   network?: string | undefined;
   /**
+   * Settlement asset. `"sol"` (default) expects a native system transfer;
+   * `"usdc"` expects an SPL `transferChecked` of USDC to the treasury token
+   * account stored in `recipientAddress`. No other asset is accepted.
+   */
+  asset?: "sol" | "usdc" | undefined;
+  /**
+   * Treasury wallet that must own the USDC token account in `recipientAddress`.
+   * Required to prove the destination really belongs to CADELYT.
+   */
+  treasuryAddress?: string | null | undefined;
+  /**
    * Invoice lifecycle state. Only `pending` is payable. When absent the caller
    * is responsible for enforcing the state transition; passing it is preferred.
    */
@@ -119,6 +132,9 @@ export interface VerificationResult {
   signature: string;
   /** True only for the retryable statuses above; drives UI/retry behaviour. */
   retryable: boolean;
+  /** Asset the verified payment settled in. */
+  asset?: "sol" | "usdc" | undefined;
+  /** Base units of the invoice asset (lamports or micro-USDC). */
   amountPaidLamports?: bigint | undefined;
   senderAddress?: string | undefined;
   feePayerAddress?: string | undefined;
@@ -316,6 +332,302 @@ export function findNativeSolTransferTo(
   return { kind: "ok", ...only };
 }
 
+export type SplUsdcTransferFinding =
+  | {
+      kind: "ok";
+      instructionIndex: number;
+      source: string;
+      destination: string;
+      amountBaseUnits: bigint;
+      authority?: string | undefined;
+    }
+  | { kind: "none" }
+  | { kind: "malformed"; reason: string }
+  | { kind: "ambiguous"; reason: string }
+  | { kind: "wrong_asset"; reason: string }
+  | { kind: "not_applicable"; reason: string };
+
+/**
+ * Parses `spl-token::transferChecked` instructions that credit the expected
+ * USDC token account with the exact USDC mint.
+ *
+ * Only `transferChecked` is accepted: it carries the mint and decimals, so the
+ * verifier never has to trust a plain `transfer` whose mint is only implied by
+ * the destination account. Lookup-table accounts, compiled instructions and
+ * multiple matching transfers all fail closed.
+ */
+export function findUsdcTransferCheckedTo(
+  tx: RawTransaction,
+  expectedDestination: string,
+): SplUsdcTransferFinding {
+  const txObj = tx.transaction;
+  if (!txObj || !txObj.message) {
+    return { kind: "malformed", reason: "Transaction message is missing." };
+  }
+
+  if (typeof tx.version === "number" && tx.version !== 0) {
+    return { kind: "not_applicable", reason: `Unsupported transaction version ${tx.version}.` };
+  }
+  if (typeof tx.version === "string" && tx.version !== "legacy") {
+    return { kind: "not_applicable", reason: `Unsupported transaction version "${tx.version}".` };
+  }
+
+  const message = txObj.message;
+  const loaded = (message as { loadedAddresses?: unknown }).loadedAddresses;
+  if (loaded && typeof loaded === "object") {
+    const { writable, readonly } = loaded as { writable?: unknown; readonly?: unknown };
+    if (
+      (Array.isArray(writable) && writable.length > 0) ||
+      (Array.isArray(readonly) && readonly.length > 0)
+    ) {
+      return {
+        kind: "not_applicable",
+        reason:
+          "Transaction loads accounts from a lookup table; USDC transfer attribution is not provable.",
+      };
+    }
+  }
+
+  const instructions = message.instructions;
+  if (!Array.isArray(instructions) || instructions.length === 0) {
+    return { kind: "none" };
+  }
+
+  const matches: {
+    instructionIndex: number;
+    source: string;
+    destination: string;
+    amountBaseUnits: bigint;
+    authority?: string | undefined;
+  }[] = [];
+
+  for (let i = 0; i < instructions.length; i++) {
+    const raw = instructions[i];
+    if (!raw || typeof raw !== "object") {
+      return { kind: "malformed", reason: `Instruction ${i} is not a parsed instruction object.` };
+    }
+    const instruction = raw as JsonParsedInstruction;
+
+    if (typeof instruction.program !== "string") {
+      return {
+        kind: "malformed",
+        reason: `Instruction ${i} is not JSON-parsed; USDC transfer cannot be verified.`,
+      };
+    }
+    if (Array.isArray(instruction.accounts) && instruction.accounts.some((k) => k === null)) {
+      return { kind: "malformed", reason: `Instruction ${i} references an unresolvable account.` };
+    }
+    if (instruction.program !== "spl-token") continue;
+    if (instruction.parsed?.type !== "transferChecked") continue;
+
+    const info = instruction.parsed?.info as Record<string, unknown> | undefined;
+    const destination = info?.["destination"];
+    if (typeof destination !== "string" || !isValidSolanaAddress(destination)) {
+      return {
+        kind: "malformed",
+        reason: `Token transfer instruction ${i} has a malformed destination.`,
+      };
+    }
+    if (destination !== expectedDestination) continue;
+
+    const mint = info?.["mint"];
+    if (typeof mint !== "string" || !isValidSolanaAddress(mint)) {
+      return {
+        kind: "malformed",
+        reason: `Token transfer instruction ${i} has a malformed mint.`,
+      };
+    }
+    if (mint !== USDC_MINT) {
+      return {
+        kind: "wrong_asset",
+        reason: "Transfer to the invoice recipient is not USDC.",
+      };
+    }
+
+    const tokenAmount = info?.["tokenAmount"] as Record<string, unknown> | undefined;
+    const amount = toExactLamports(tokenAmount?.["amount"] ?? info?.["amount"]);
+    if (amount === null || amount === 0n) {
+      return {
+        kind: "malformed",
+        reason: `Token transfer instruction ${i} has a malformed amount.`,
+      };
+    }
+    const rawDecimals = tokenAmount?.["decimals"] ?? info?.["decimals"];
+    if (rawDecimals !== USDC_DECIMALS) {
+      return {
+        kind: "malformed",
+        reason: `Token transfer instruction ${i} has non-USDC decimals.`,
+      };
+    }
+
+    const source = info?.["source"];
+    if (typeof source !== "string" || !isValidSolanaAddress(source)) {
+      return {
+        kind: "malformed",
+        reason: `Token transfer instruction ${i} has a malformed source.`,
+      };
+    }
+    const authority = info?.["authority"];
+    matches.push({
+      instructionIndex: i,
+      source,
+      destination,
+      amountBaseUnits: amount,
+      ...(typeof authority === "string" && isValidSolanaAddress(authority) ? { authority } : {}),
+    });
+  }
+
+  if (matches.length === 0) return { kind: "none" };
+  if (matches.length > 1) {
+    return {
+      kind: "ambiguous",
+      reason: `${matches.length} USDC transfers to the invoice recipient; combined deltas are not a qualifying payment.`,
+    };
+  }
+  const only = matches[0] as (typeof matches)[number];
+  return { kind: "ok", ...only };
+}
+
+/**
+ * USDC half of the settlement verifier. Called only after invoice integrity,
+ * mainnet authenticity, replay and timing checks have passed.
+ */
+function verifyUsdcTransfer(
+  tx: RawTransaction,
+  invoice: InvoiceDetails,
+  signature: string,
+  base: { slot?: number | undefined; blockTime?: number | undefined },
+): VerificationResult {
+  const transfer = findUsdcTransferCheckedTo(tx, invoice.recipientAddress);
+  switch (transfer.kind) {
+    case "not_applicable":
+      return result("unsupported_transaction", signature, { ...base, message: transfer.reason });
+    case "malformed":
+      return result("malformed_transaction", signature, { ...base, message: transfer.reason });
+    case "ambiguous":
+      return result("ambiguous_transfer", signature, { ...base, message: transfer.reason });
+    case "wrong_asset":
+      return result("wrong_asset", signature, { ...base, message: transfer.reason });
+    case "none":
+      return result("wrong_recipient", signature, {
+        ...base,
+        message: `No USDC transferChecked instruction to invoice recipient ${invoice.recipientAddress} found.`,
+      });
+    case "ok":
+      break;
+  }
+
+  const meta = tx.meta;
+  if (!meta) {
+    return result("inconclusive", signature, {
+      ...base,
+      message: "Transaction metadata is missing; success cannot be proven. Retry later.",
+    });
+  }
+
+  const accountKeys = tx.transaction?.message?.accountKeys.map((k) =>
+    typeof k === "string" ? k : k.pubkey,
+  );
+  const destinationIndex = accountKeys?.indexOf(invoice.recipientAddress) ?? -1;
+  if (destinationIndex === -1) {
+    return result("malformed_transaction", signature, {
+      ...base,
+      message: "Invoice recipient is not an indexed account in the transaction.",
+    });
+  }
+
+  const postTokenBalances = meta.postTokenBalances;
+  if (!Array.isArray(postTokenBalances)) {
+    return result("malformed_transaction", signature, {
+      ...base,
+      message: "Token balance metadata is missing; USDC settlement is not proven.",
+    });
+  }
+
+  const postEntry = postTokenBalances.find(
+    (entry) => entry.accountIndex === destinationIndex && entry.mint === USDC_MINT,
+  );
+  if (!postEntry) {
+    return result("inconclusive", signature, {
+      ...base,
+      message: "Recipient token balance is not reported yet; retry later.",
+    });
+  }
+  if (postEntry.owner !== invoice.treasuryAddress) {
+    return result("wrong_recipient", signature, {
+      ...base,
+      message: "USDC recipient token account is not owned by the CADELYT treasury.",
+    });
+  }
+
+  const postAmount = toExactLamports(postEntry.uiTokenAmount.amount);
+  if (postAmount === null) {
+    return result("malformed_transaction", signature, {
+      ...base,
+      message: "Recipient token balance is malformed.",
+    });
+  }
+  const preEntries = Array.isArray(meta.preTokenBalances) ? meta.preTokenBalances : [];
+  const preEntry = preEntries.find(
+    (entry) => entry.accountIndex === destinationIndex && entry.mint === USDC_MINT,
+  );
+  const preAmount = preEntry ? toExactLamports(preEntry.uiTokenAmount.amount) : 0n;
+  if (preAmount === null) {
+    return result("malformed_transaction", signature, {
+      ...base,
+      message: "Pre-transfer token balance is malformed.",
+    });
+  }
+  const delta = postAmount > preAmount ? postAmount - preAmount : 0n;
+  if (delta < transfer.amountBaseUnits) {
+    return result("inconclusive", signature, {
+      ...base,
+      message: "Recipient token balance change does not support the parsed transfer; retry later.",
+    });
+  }
+
+  const paid = transfer.amountBaseUnits;
+  if (paid < invoice.amountLamports) {
+    return result("insufficient_amount", signature, {
+      ...base,
+      amountPaidLamports: paid,
+      message: `Amount paid (${paid} micro-USDC) is less than required (${invoice.amountLamports} micro-USDC).`,
+    });
+  }
+
+  const rawAccountKeys = tx.transaction?.message?.accountKeys ?? [];
+  const feePayerAddress = accountKeys?.[0];
+  const involvedSet = new Set<string>();
+  const wellKnown = new Set([
+    "11111111111111111111111111111111",
+    "ComputeBudget111111111111111111111111111111",
+    "SysvarRent111111111111111111111111111111111",
+    "SysvarC1ock11111111111111111111111111111111",
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    USDC_MINT,
+    invoice.recipientAddress,
+    ...(invoice.treasuryAddress ? [invoice.treasuryAddress] : []),
+  ]);
+  for (const k of rawAccountKeys) {
+    const pubkey = typeof k === "string" ? k : k?.pubkey;
+    if (pubkey && !wellKnown.has(pubkey) && isValidSolanaAddress(pubkey)) {
+      involvedSet.add(pubkey);
+      if (involvedSet.size >= 32) break;
+    }
+  }
+
+  return result("verified", signature, {
+    ...base,
+    asset: "usdc",
+    amountPaidLamports: paid,
+    ...(transfer.authority ? { senderAddress: transfer.authority } : {}),
+    ...(feePayerAddress ? { feePayerAddress } : {}),
+    involvedAddresses: Array.from(involvedSet),
+    recipientAddress: invoice.recipientAddress,
+  });
+}
+
 /**
  * Reports the recipient's *net* balance change.
  *
@@ -437,6 +749,25 @@ export async function verifySolanaPayment(
     return result("unsupported_network", cleanSig, {
       message: `Invoice network "${invoiceNetwork}" is not supported.`,
     });
+  }
+  // Only native SOL and SPL USDC are accepted. Anything else is refused before
+  // the network call so an unsupported invoice can never be "paid".
+  const invoiceAsset = invoice.asset ?? "sol";
+  if (invoiceAsset !== "sol" && invoiceAsset !== "usdc") {
+    return result("invoice_mismatch", cleanSig, {
+      message: "Invoice asset is not supported. Pay with SOL or USDC.",
+    });
+  }
+  if (invoiceAsset === "usdc") {
+    if (
+      !invoice.treasuryAddress ||
+      !isValidSolanaAddress(invoice.treasuryAddress) ||
+      invoice.recipientAddress === invoice.treasuryAddress
+    ) {
+      return result("invoice_mismatch", cleanSig, {
+        message: "USDC invoice treasury ownership is not provable.",
+      });
+    }
   }
   if (!(invoice.expiresAt instanceof Date) || Number.isNaN(invoice.expiresAt.getTime())) {
     return result("invoice_mismatch", cleanSig, { message: "Invoice expiry is invalid." });
@@ -572,6 +903,10 @@ export async function verifySolanaPayment(
       ...base,
       message: "Transaction predates the invoice and cannot satisfy it.",
     });
+  }
+
+  if (invoiceAsset === "usdc") {
+    return verifyUsdcTransfer(tx, invoice, cleanSig, base);
   }
 
   // --- 6. Attributed native-SOL transfer ------------------------------------

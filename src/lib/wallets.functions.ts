@@ -147,6 +147,14 @@ export const addWallet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => addSchema.parse(d))
   .handler(async ({ data, context }) => {
+    // Token mints are valid Base58 addresses. Reject them before any database
+    // work so a mint can never masquerade as a wallet on the watchlist.
+    const { assertTrackableWalletAddress } = await import("./token-address-guard.server");
+    const addressCheck = await assertTrackableWalletAddress(data.address);
+    if (!addressCheck.ok) {
+      return { ok: false as const, error: addressCheck.error };
+    }
+
     const { formatWalletUuid } = await import("./wallet-id.server");
     const isWalletAuth = Boolean(
       (context as any).isWalletAuth ||

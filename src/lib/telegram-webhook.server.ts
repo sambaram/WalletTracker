@@ -358,6 +358,18 @@ export async function handleTelegramWebhookRequest(
           });
         }
 
+        // A token mint passes the static Base58 check; reject it on-chain so it
+        // never becomes a tracked wallet from the Telegram side either.
+        const { assertTrackableWalletAddress } = await import("./token-address-guard.server");
+        const addressCheck = await assertTrackableWalletAddress(parsed.walletAddress);
+        if (!addressCheck.ok) {
+          await reply(`⚠️ <b>Cannot track address:</b> ${escapeHtml(addressCheck.error)}`);
+          return new Response(JSON.stringify({ ok: true, action: "watch_token_mint" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+
         const { data: existing } = await supabaseAdmin
           .from("tracked_wallets")
           .select("id")

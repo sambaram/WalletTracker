@@ -4,6 +4,7 @@ import {
   u32ToLeBytes,
   u64ToLeBytes,
   buildNativeSolTransferTransaction,
+  buildSplTransferCheckedTransaction,
   signAndSubmitSolPayment,
   SYSTEM_PROGRAM_ID_BASE58,
 } from "./payment";
@@ -120,7 +121,8 @@ describe("Solana Wire Transaction Serializer & Payment Flow", () => {
     const fromPubkey = generateTestAddress();
     const toPubkey = "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw";
     const recentBlockhash = generateTestAddress();
-    const mockTxSignature = "5j7sMockSignature1111111111111111111111111111111111111111111111111111111111111111111";
+    const mockTxSignature =
+      "5j7sMockSignature1111111111111111111111111111111111111111111111111111111111111111111";
 
     const mockWallet: WalletProvider = {
       name: "Phantom",
@@ -172,7 +174,8 @@ describe("Solana Wire Transaction Serializer & Payment Flow", () => {
     const fromPubkey = generateTestAddress();
     const toPubkey = "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw";
     const recentBlockhash = generateTestAddress();
-    const mockTxSignature = "5j7sMockSignature1111111111111111111111111111111111111111111111111111111111111111111";
+    const mockTxSignature =
+      "5j7sMockSignature1111111111111111111111111111111111111111111111111111111111111111111";
 
     const phantomRaw = {
       isPhantom: true,
@@ -208,5 +211,76 @@ describe("Solana Wire Transaction Serializer & Payment Flow", () => {
 
     expect(sig).toBe(mockTxSignature);
     expect(phantomRaw.signAndSendTransaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SPL USDC transferChecked serializer", () => {
+  it("builds a 5-account transferChecked message with USDC decimals", () => {
+    const owner = generateTestAddress();
+    const source = generateTestAddress();
+    const destination = generateTestAddress();
+    const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+    const tokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+    const recentBlockhash = generateTestAddress();
+    const amount = 49_000_000n;
+
+    const txBytes = buildSplTransferCheckedTransaction({
+      fromOwner: owner,
+      sourceTokenAccount: source,
+      mint,
+      destinationTokenAccount: destination,
+      amountBaseUnits: amount,
+      decimals: 6,
+      recentBlockhash,
+    });
+
+    expect(txBytes[0]).toBe(1);
+    expect(txBytes.slice(1, 65).every((b) => b === 0)).toBe(true);
+    // Header: 1 signature, 0 readonly signed, 2 readonly unsigned.
+    expect(txBytes[65]).toBe(1);
+    expect(txBytes[66]).toBe(0);
+    expect(txBytes[67]).toBe(2);
+    expect(txBytes[68]).toBe(5);
+
+    const accounts = txBytes.slice(69, 69 + 160);
+    const expectedOrder = [owner, source, destination, mint, tokenProgram].map((address) =>
+      base58Decode(address)!,
+    );
+    for (let i = 0; i < 5; i++) {
+      const slice = accounts.slice(i * 32, i * 32 + 32);
+      expect(Buffer.from(slice).equals(Buffer.from(expectedOrder[i]!))).toBe(true);
+    }
+
+    // Instruction data is the final 10 bytes: type 12, u64 amount, decimals 6.
+    const data = txBytes.slice(-10);
+    expect(data[0]).toBe(12);
+    expect(Array.from(data.slice(1, 9))).toEqual(Array.from(u64ToLeBytes(amount)));
+    expect(data[9]).toBe(6);
+  });
+
+  it("fails closed on a non-positive amount or bad decimals", () => {
+    const address = generateTestAddress();
+    expect(() =>
+      buildSplTransferCheckedTransaction({
+        fromOwner: address,
+        sourceTokenAccount: address,
+        mint: address,
+        destinationTokenAccount: address,
+        amountBaseUnits: 0n,
+        decimals: 6,
+        recentBlockhash: address,
+      }),
+    ).toThrow("Invalid token amount");
+    expect(() =>
+      buildSplTransferCheckedTransaction({
+        fromOwner: address,
+        sourceTokenAccount: address,
+        mint: address,
+        destinationTokenAccount: address,
+        amountBaseUnits: 1n,
+        decimals: 999,
+        recentBlockhash: address,
+      }),
+    ).toThrow("Invalid token decimals");
   });
 });

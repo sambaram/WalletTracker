@@ -1,72 +1,155 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ENTERPRISE_CONTACT, PRICING_PLANS } from "../components/site/PricingTable";
-import { PLAN_PRICE_CENTS, PLAN_WALLET_LIMITS } from "../lib/plans";
+import {
+  MAX_LIFETIME_SEATS,
+  PLAN_ALERT_HISTORY_DAYS,
+  PLAN_PERIOD_DAYS,
+  PLAN_PRICE_CENTS,
+  PLAN_WALLET_LIMITS,
+  alertHistoryLabel,
+  featuresForPlan,
+  pricingTiers,
+  usdLabel,
+  walletLimitForPlan,
+} from "../lib/plans";
+
+type SeededPlan = { priceCents: number; walletLimit: number; historyDays: number };
+
+/**
+ * Reads the `plans` rows out of the migrations — the rows the billing server
+ * actually reads — so the pricing page is compared with the database instead of
+ * with a second hand-written copy.
+ */
+function seededPlans(file: string): Record<string, SeededPlan> {
+  const sql = readFileSync(resolve(process.cwd(), "drizzle", "migrations", file), "utf8");
+  const rows: Record<string, SeededPlan> = {};
+  const rowPattern = /\(\s*'([a-z]+)',\s*'[^']*',\s*(\d+),\s*(\d+),\s*(\d+),/g;
+  for (const match of sql.matchAll(rowPattern)) {
+    const id = match[1];
+    if (!id) continue;
+    rows[id] = {
+      priceCents: Number(match[2]),
+      walletLimit: Number(match[3]),
+      historyDays: Number(match[4]),
+    };
+  }
+  return rows;
+}
+
+const SEEDED: Record<string, SeededPlan> = {
+  ...seededPlans("0025_plan_tiers.sql"),
+  ...seededPlans("0030_lifetime_seats_and_usdc.sql"),
+};
 
 const plan = (id: string) => PRICING_PLANS.find((p) => p.id === id);
-const text = (id: string) => plan(id)?.features.join(" ") ?? "";
+const bullets = (id: string) => plan(id)?.features.join(" | ") ?? "";
+const tier = (id: string) => pricingTiers().find((t) => t.id === id);
 
-describe("Pricing table consistency & business rules", () => {
-  it("publishes exactly the four tiers the server enforces", () => {
+describe("pricing table is generated from the plan catalogue", () => {
+  it("publishes exactly the four tiers the catalogue defines", () => {
     expect(PRICING_PLANS.map((p) => p.id)).toEqual(["free", "trial", "starter", "pro"]);
+    expect(PRICING_PLANS.map((p) => p.features)).toEqual([
+      tier("free")?.featureLines,
+      tier("trial")?.featureLines,
+      tier("starter")?.featureLines,
+      tier("pro")?.featureLines,
+    ]);
   });
 
-  it("Free is $0 with 5 wallets and no paid analytics promise", () => {
+  it("matches the plans rows seeded by migrations 0025 and 0030", () => {
+    for (const entry of PRICING_PLANS) {
+      const seeded = SEEDED[entry.id];
+      expect(seeded, `migration seed for ${entry.id}`).toBeDefined();
+      expect(entry.priceCents).toBe(seeded?.priceCents);
+      expect(entry.walletLimit).toBe(seeded?.walletLimit);
+      expect(entry.alertHistoryDays).toBe(seeded?.historyDays);
+    }
+
+    // The lifetime pass is a banner rather than a card, but its numbers come
+    // from the same catalogue and the same migration.
+    expect(SEEDED["lifetime"]).toMatchObject({
+      priceCents: PLAN_PRICE_CENTS.lifetime,
+      walletLimit: PLAN_WALLET_LIMITS.pro,
+      historyDays: PLAN_ALERT_HISTORY_DAYS.lifetime,
+    });
+    expect(MAX_LIFETIME_SEATS).toBe(20);
+  });
+
+  it("quotes every price straight from PLAN_PRICE_CENTS", () => {
+    for (const entry of PRICING_PLANS) {
+      expect(entry.price).toBe(usdLabel(PLAN_PRICE_CENTS[entry.id]));
+    }
+    expect(plan("free")?.price).toBe("$0");
+    expect(plan("trial")?.price).toBe("$5");
+    expect(plan("starter")?.price).toBe("$19");
+    expect(plan("pro")?.price).toBe("$49");
+  });
+
+  it("advertises the wallet limit the database trigger enforces", () => {
+    for (const entry of PRICING_PLANS) {
+      expect(entry.walletLimit).toBe(walletLimitForPlan(entry.id));
+      const walletLine = entry.features.find((line) => line.startsWith("Up to "));
+      expect(walletLine).toBe(`Up to ${entry.walletLimit} tracked wallets`);
+    }
+  });
+
+  it("Free sells no Wallet Intel, confluence or conviction", () => {
     const free = plan("free");
-    expect(free?.price).toBe("$0");
-    expect(free?.features).toContain(`Up to ${PLAN_WALLET_LIMITS.free} tracked wallets`);
-    expect(text("free")).toMatch(/basic signals/i);
-    expect(text("free")).toMatch(/dust filtering/i);
-    expect(text("free")).toMatch(/7-day alert history/i);
-    // A free tier must never advertise the paid Wallet Intel / confluence lines.
-    expect(text("free")).not.toMatch(/pnl|win rate|confluence/i);
+    expect(featuresForPlan("free")).toEqual({
+      walletIntel: false,
+      confluence: false,
+      conviction: false,
+    });
+    expect(bullets("free")).toMatch(/basic telegram alerts/i);
+    expect(bullets("free")).not.toMatch(/pnl|win rate|confluence|conviction/i);
+    expect(bullets("free")).toContain(alertHistoryLabel(PLAN_ALERT_HISTORY_DAYS.free));
     expect(free?.ctaLink).toBe("/auth?mode=signup");
   });
 
-  it("sells a $5 one-time 7-day trial with the full Pro feature set", () => {
-    const trial = plan("trial");
-    expect(trial?.price).toBe("$5");
-    expect(trial?.period).toBe("one-time / 7 days");
-    expect(text("trial")).toMatch(/full pro access for 7 days/i);
-    expect(text("trial")).toContain(`Up to ${PLAN_WALLET_LIMITS.pro} tracked wallets`);
-    expect(text("trial")).toMatch(/7D PnL & win rate/);
-    expect(text("trial")).toMatch(/confluence alerts/i);
-    expect(text("trial")).toMatch(/auto-expires/i);
-    expect(trial?.ctaLink).toBe("/dashboard");
+  it("Starter buys Wallet Intel but not confluence or conviction", () => {
+    expect(featuresForPlan("starter")).toEqual({
+      walletIntel: true,
+      confluence: false,
+      conviction: false,
+    });
+    expect(bullets("starter")).toMatch(/wallet intel: 7d pnl & win rate/i);
+    expect(bullets("starter")).not.toMatch(/confluence|conviction|everything in/i);
+    expect(bullets("starter")).toContain(alertHistoryLabel(PLAN_ALERT_HISTORY_DAYS.starter));
   });
 
-  it("Starter is $19 with 25 wallets and wallet analytics but no confluence", () => {
-    const starter = plan("starter");
-    expect(starter?.price).toBe("$19");
-    expect(starter?.features).toContain(`Up to ${PLAN_WALLET_LIMITS.starter} tracked wallets`);
-    expect(text("starter")).toMatch(/wallet analytics: pnl \+ win rate/i);
-    expect(text("starter")).toMatch(/fresh-wallet funding alerts/i);
-    expect(text("starter")).toMatch(/30-day alert history/i);
-    expect(text("starter")).not.toMatch(/confluence/i);
+  it("Pro buys every flag, and only claims what those flags justify", () => {
+    expect(featuresForPlan("pro")).toEqual({
+      walletIntel: true,
+      confluence: true,
+      conviction: true,
+    });
+    expect(bullets("pro")).toMatch(/multi-wallet confluence/i);
+    expect(bullets("pro")).toMatch(/first buy in 30d & avg-size conviction/i);
+    // "Everything in Starter" is emitted only because the flags are a superset.
+    expect(bullets("pro")).toMatch(/everything in starter/i);
+    expect(bullets("pro")).toContain(alertHistoryLabel(PLAN_ALERT_HISTORY_DAYS.pro));
   });
 
-  it("Pro is the $49 anchor tier with 100 wallets, confluence and the 30D buy card", () => {
-    const pro = plan("pro");
-    expect(pro?.price).toBe("$49");
-    expect(pro?.badge).toBe("Best value");
-    expect(pro?.features).toContain(`Up to ${PLAN_WALLET_LIMITS.pro} tracked wallets`);
-    expect(text("pro")).toMatch(/multi-wallet confluence: 2\+ whales/i);
-    expect(text("pro")).toMatch(/first-buy-in-30d/i);
-    expect(text("pro")).toMatch(/personal notes/i);
-    expect(text("pro")).toMatch(/90-day alert history/i);
-    expect(pro?.ctaLink).toBe("/dashboard");
+  it("the trial is the Pro feature set for the catalogue's trial period", () => {
+    expect(featuresForPlan("trial")).toEqual(featuresForPlan("pro"));
+    expect(plan("trial")?.walletLimit).toBe(PLAN_WALLET_LIMITS.pro);
+    expect(plan("trial")?.features[0]).toBe(`${PLAN_PERIOD_DAYS.trial} days of full Pro access`);
+    expect(plan("trial")?.period).toBe("one-time / 7 days");
   });
 
-  it("keeps displayed prices in lockstep with the billing catalogue", () => {
-    const priceCents: Record<string, string> = {
-      free: "$0",
-      trial: "$5",
-      starter: "$19",
-      pro: "$49",
-    };
-    for (const entry of PRICING_PLANS) {
-      const cents = PLAN_PRICE_CENTS[entry.id as keyof typeof PLAN_PRICE_CENTS];
-      expect(priceCents[entry.id]).toBe(`$${cents / 100}`);
-    }
+  it("keeps the pricing component free of hand-typed prices and limits", () => {
+    const source = readFileSync(
+      resolve(process.cwd(), "src", "components", "site", "PricingTable.tsx"),
+      "utf8",
+    );
+    expect(source).toContain("pricingTiers()");
+    // No dollar amounts, no "Up to N" promises and no history windows may be
+    // authored in the UI: they must come from the catalogue.
+    expect(source).not.toMatch(/\$\d/);
+    expect(source).not.toMatch(/Up to \d/);
+    expect(source).not.toMatch(/alert history/i);
   });
 
   it("keeps the pricing copy free of emoji", () => {
@@ -84,13 +167,5 @@ describe("Pricing table consistency & business rules", () => {
       expect(entry.disabled).toBeUndefined();
     }
     expect(ENTERPRISE_CONTACT.ctaLink.startsWith("mailto:")).toBe(true);
-  });
-
-  it("does not advertise unbacked fiat tiers", () => {
-    for (const entry of PRICING_PLANS) {
-      expect(entry.price).not.toBe("$29");
-      expect(entry.price).not.toBe("$99");
-      expect(entry.price).not.toBe("Roadmap");
-    }
   });
 });

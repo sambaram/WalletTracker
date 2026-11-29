@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BillingStatusCard } from "./BillingStatusCard";
 import * as billingFunctions from "@/lib/billing.functions";
+import { PLAN_NAMES } from "@/lib/plans";
 
 vi.mock("@/lib/billing.functions", async (importOriginal) => {
   const actual = await importOriginal<typeof billingFunctions>();
@@ -14,6 +15,7 @@ vi.mock("@/lib/billing.functions", async (importOriginal) => {
     getSolanaRecentBlockhash: vi
       .fn()
       .mockResolvedValue({ ok: true, blockhash: "11111111111111111111111111111111" }),
+    getLifetimeDealStatusFn: vi.fn().mockResolvedValue({ ok: false, error: "unavailable" }),
   };
 });
 
@@ -67,7 +69,7 @@ describe("BillingStatusCard Component", () => {
     expect(screen.getByText("Core activity")).toBeInTheDocument();
     expect(screen.getByText("Daily sync sweep")).toBeInTheDocument();
     expect(screen.queryByText("Real-time dashboard")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Upgrade to Pro Pilot/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: new RegExp(`Upgrade to ${PLAN_NAMES.pro}`, "i") })).toBeInTheDocument();
   });
 
   it("2. Renders Active Pro Pilot entitlement state with expiration date", async () => {
@@ -93,7 +95,7 @@ describe("BillingStatusCard Component", () => {
     expect(screen.getByText("Real-time notifications")).toBeInTheDocument();
     expect(screen.getByText("Sync Cadence")).toBeInTheDocument();
     expect(screen.getByText("Dispatch Speed")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Extend Pro Pilot/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: new RegExp(`Extend ${PLAN_NAMES.pro}`, "i") })).toBeInTheDocument();
   });
 
   it("3. Displays unavailable status when server entitlement fails", async () => {
@@ -135,7 +137,7 @@ describe("BillingStatusCard Component", () => {
 
     renderWithClient(<BillingStatusCard />);
 
-    const invoiceBtn = await screen.findByRole("button", { name: /Upgrade to Pro Pilot/i });
+    const invoiceBtn = await screen.findByRole("button", { name: new RegExp(`Upgrade to ${PLAN_NAMES.pro}`, "i") });
     fireEvent.click(invoiceBtn);
 
     // Displays amount in SOL computed from lamports (50,000,000 = 0.050 SOL)
@@ -178,7 +180,7 @@ describe("BillingStatusCard Component", () => {
 
     renderWithClient(<BillingStatusCard />);
 
-    const invoiceBtn = await screen.findByRole("button", { name: /Upgrade to Pro Pilot/i });
+    const invoiceBtn = await screen.findByRole("button", { name: new RegExp(`Upgrade to ${PLAN_NAMES.pro}`, "i") });
     fireEvent.click(invoiceBtn);
 
     const sigInput = await screen.findByPlaceholderText(/Solana transaction signature/i);
@@ -258,7 +260,7 @@ describe("BillingStatusCard Component", () => {
 
     renderWithClient(<BillingStatusCard />);
 
-    const invoiceBtn = await screen.findByRole("button", { name: /Upgrade to Pro Pilot/i });
+    const invoiceBtn = await screen.findByRole("button", { name: new RegExp(`Upgrade to ${PLAN_NAMES.pro}`, "i") });
     fireEvent.click(invoiceBtn);
 
     expect(await screen.findByText("Expired")).toBeInTheDocument();

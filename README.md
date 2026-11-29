@@ -9,6 +9,7 @@ Live Production: [https://cadelyt.com](https://cadelyt.com)
 ## Core Capabilities
 
 - **Zero-Noise Whale Tracking:** Separates real wallet execution (`SIGNER_FEE_PAYER`, `SIGNER_NON_PAYER`, `WRITABLE_TARGET`) from passive MEV/aggregator mentions (`OBSERVED_ONLY` with `0 SOL` fee) and unsolicited micro-SOL dusting.
+- **Verified-Build Checker (`solana-verify`):** the public `/program-verification` page asks the Solana Verified Builds service (`verify.osec.io`) whether a deployed program is verified, then compares its on-chain executable hash with the reproducible build hash. A hash mismatch is never reported as "verified" — even when an older `last_verified_at` exists — and "could not check" is kept distinct from "not verified". Remote build jobs (UUID) and the verified-program index are queryable too; see [`docs/program-verification.md`](docs/program-verification.md).
 - **Scammer & Address Poisoning Detection:** Pure deterministic detection of lookalike address-poisoning transfers, spam token airdrops, and suspicious failed drain patterns (`src/lib/scam-detector.ts`).
 - **2-Layer AML & 1-Hop Source-of-Funds Screening:**
   - **Layer 1 (0ms):** Built-in US Treasury OFAC SDN Solana list + live `sdn.csv` sync + custom/Supabase blocklists.

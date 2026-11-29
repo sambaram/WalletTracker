@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
   FREE_PLAN_FEATURES,
+  LIFETIME_HISTORY_DAYS,
+  PLAN_NAMES,
   PLAN_PERIOD_DAYS,
   PLAN_PRICE_CENTS,
   PLAN_WALLET_LIMITS,
+  alertHistoryDaysForPlan,
+  alertHistoryLabel,
   featuresForPlan,
   isPurchasablePlan,
+  planFeatureLines,
   planPeriodDays,
+  pricingTiers,
   resolvePlanAccess,
+  usdLabel,
   walletLimitForPlan,
 } from "./plans";
 
@@ -17,8 +24,14 @@ const PAST = new Date(Date.now() - 60_000).toISOString();
 describe("plan catalogue", () => {
   it("matches the published tier table", () => {
     expect(PLAN_WALLET_LIMITS).toEqual({ free: 5, starter: 25, pro: 100 });
-    expect(PLAN_PRICE_CENTS).toEqual({ free: 0, trial: 500, starter: 1900, pro: 4900 });
-    expect(PLAN_PERIOD_DAYS).toEqual({ trial: 7, starter: 30, pro: 30 });
+    expect(PLAN_PRICE_CENTS).toEqual({
+      free: 0,
+      trial: 500,
+      starter: 1900,
+      pro: 4900,
+      lifetime: 4900,
+    });
+    expect(PLAN_PERIOD_DAYS).toEqual({ trial: 7, starter: 30, pro: 30, lifetime: 30 });
   });
 
   it("gates alert enrichments per tier", () => {
@@ -45,17 +58,20 @@ describe("plan catalogue", () => {
     expect(walletLimitForPlan("starter")).toBe(25);
     expect(walletLimitForPlan("pro")).toBe(100);
     expect(walletLimitForPlan("trial")).toBe(100);
+    expect(walletLimitForPlan("lifetime")).toBe(100);
     expect(walletLimitForPlan(null)).toBe(5);
 
     expect(planPeriodDays("trial")).toBe(7);
     expect(planPeriodDays("starter")).toBe(30);
     expect(planPeriodDays("pro")).toBe(30);
+    expect(planPeriodDays("lifetime")).toBe(30);
   });
 
-  it("only accepts the three purchasable plan ids", () => {
+  it("accepts the four purchasable plan ids", () => {
     expect(isPurchasablePlan("trial")).toBe(true);
     expect(isPurchasablePlan("starter")).toBe(true);
     expect(isPurchasablePlan("pro")).toBe(true);
+    expect(isPurchasablePlan("lifetime")).toBe(true);
     expect(isPurchasablePlan("free")).toBe(false);
     expect(isPurchasablePlan("enterprise")).toBe(false);
   });
@@ -107,6 +123,28 @@ describe("resolvePlanAccess", () => {
     expect(trial.features.confluence).toBe(true);
   });
 
+  it("grants lifetime Pro access that never expires", () => {
+    const lifetime = resolvePlanAccess({
+      plan_id: "lifetime",
+      status: "active",
+      current_period_end: PAST,
+    });
+    expect(lifetime.planId).toBe("pro");
+    expect(lifetime.walletLimit).toBe(100);
+    expect(lifetime.features.confluence).toBe(true);
+    expect(lifetime.isLifetime).toBe(true);
+    expect(lifetime.isActivePro).toBe(true);
+    expect(lifetime.isPaid).toBe(true);
+
+    const noPeriod = resolvePlanAccess({
+      plan_id: "lifetime",
+      status: "active",
+      current_period_end: null,
+    });
+    expect(noPeriod.isLifetime).toBe(true);
+    expect(noPeriod.isActivePro).toBe(true);
+  });
+
   it("accepts a trialing status only while the period is unexpired", () => {
     expect(
       resolvePlanAccess({ plan_id: "pro", status: "trialing", current_period_end: FUTURE }).planId,
@@ -136,3 +174,54 @@ describe("resolvePlanAccess", () => {
     }
   });
 });
+describe("pricing catalogue rendering", () => {
+  it("formats USD labels from exact cents", () => {
+    expect(usdLabel(0)).toBe("$0");
+    expect(usdLabel(500)).toBe("$5");
+    expect(usdLabel(1900)).toBe("$19");
+    expect(usdLabel(4900)).toBe("$49");
+    expect(usdLabel(4950)).toBe("$49.50");
+    expect(usdLabel(Number.NaN)).toBe("$0");
+    expect(usdLabel(-100)).toBe("$0");
+  });
+
+  it("labels the alert-history window from `plans.alert_history_days`", () => {
+    expect(alertHistoryDaysForPlan("free")).toBe(7);
+    expect(alertHistoryDaysForPlan("starter")).toBe(30);
+    expect(alertHistoryDaysForPlan("pro")).toBe(90);
+    expect(alertHistoryDaysForPlan("lifetime")).toBe(LIFETIME_HISTORY_DAYS);
+    expect(alertHistoryDaysForPlan("bogus")).toBe(7);
+    expect(alertHistoryLabel(7)).toBe("7-day alert history");
+    expect(alertHistoryLabel(LIFETIME_HISTORY_DAYS)).toBe("Lifetime alert history");
+  });
+
+  it("derives every advertised tier from the catalogue", () => {
+    const tiers = pricingTiers();
+    expect(tiers.map((t) => t.id)).toEqual(["free", "trial", "starter", "pro"]);
+
+    for (const entry of tiers) {
+      expect(entry.name).toBe(PLAN_NAMES[entry.id]);
+      expect(entry.priceCents).toBe(PLAN_PRICE_CENTS[entry.id]);
+      expect(entry.priceLabel).toBe(usdLabel(PLAN_PRICE_CENTS[entry.id]));
+      expect(entry.walletLimit).toBe(walletLimitForPlan(entry.id));
+      expect(entry.features).toEqual(featuresForPlan(entry.id));
+      expect(entry.featureLines).toEqual(planFeatureLines(entry.id));
+      expect(entry.featureLines).toContain(`Up to ${entry.walletLimit} tracked wallets`);
+      expect(entry.featureLines).toContain(alertHistoryLabel(entry.alertHistoryDays));
+    }
+
+    expect(tiers.find((t) => t.id === "trial")?.periodLabel).toBe(
+      `one-time / ${PLAN_PERIOD_DAYS.trial} days`,
+    );
+  });
+
+  it("only advertises confluence / conviction where the flags grant them", () => {
+    for (const entry of pricingTiers()) {
+      const text = entry.featureLines.join(" ");
+      expect(/confluence/i.test(text)).toBe(entry.features.confluence);
+      expect(/conviction/i.test(text)).toBe(entry.features.conviction);
+      expect(/wallet intel: 7d pnl/i.test(text)).toBe(entry.features.walletIntel);
+    }
+  });
+});
+

@@ -1265,3 +1265,120 @@ describe("billing.functions server operations", () => {
     });
   });
 });
+
+describe("lifetime + USDC invoice creation", () => {
+  const lifetimePlan = {
+    id: "lifetime",
+    name: "Founding Lifetime",
+    price_cents: 4900,
+    wallet_limit: 100,
+  };
+  const VALID_USDC_ATA = "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw";
+  const EXPIRES = new Date(Date.now() + 3600_000).toISOString();
+
+  function baseDb(overrides: Partial<BillingActionDb> = {}): BillingActionDb {
+    return {
+      getPlan: vi.fn().mockResolvedValue(lifetimePlan),
+      getUserSubscription: vi.fn(),
+      createInvoice: vi.fn(),
+      getInvoice: vi.fn(),
+      settlementClient: {} as SettlementClient,
+      ...overrides,
+    };
+  }
+
+  it("reserves a lifetime seat and charges exactly 49 USDC", async () => {
+    const createLifetimeInvoice = vi.fn().mockResolvedValue({
+      ok: true,
+      invoice: {
+        id: "inv-lifetime",
+        user_id: "user-123",
+        plan_id: "lifetime",
+        amount_lamports: 49_000_000n,
+        recipient_address: VALID_USDC_ATA,
+        network: "mainnet-beta",
+        status: "pending",
+        expires_at: EXPIRES,
+        asset: "usdc",
+      },
+    });
+    const mockDb = baseDb({ createLifetimeInvoice });
+
+    const res = await executeCreateInvoice(
+      mockDb,
+      "user-123",
+      "lifetime",
+      { CADELYT_BILLING_ADDRESS: VALID_TREASURY },
+      { asset: "usdc", usdcRecipientAddress: VALID_USDC_ATA },
+    );
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.invoice.amount_lamports).toBe("49000000");
+      expect(res.invoice.asset).toBe("usdc");
+      expect(res.invoice.lifetime).toBe(true);
+    }
+    expect(createLifetimeInvoice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "user-123",
+        amountBaseUnits: 49_000_000n,
+        asset: "usdc",
+        recipientAddress: VALID_USDC_ATA,
+        treasuryAddress: VALID_TREASURY,
+      }),
+    );
+    expect(mockDb.createInvoice).not.toHaveBeenCalled();
+  });
+
+  it("refuses lifetime SOL when no conversion rate is configured", async () => {
+    const createLifetimeInvoice = vi.fn();
+    const mockDb = baseDb({ createLifetimeInvoice });
+
+    const res = await executeCreateInvoice(
+      mockDb,
+      "user-123",
+      "lifetime",
+      { CADELYT_BILLING_ADDRESS: VALID_TREASURY },
+      { asset: "sol" },
+    );
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toMatch(/Lifetime SOL pricing is not configured/);
+    expect(createLifetimeInvoice).not.toHaveBeenCalled();
+  });
+
+  it("propagates the sold-out error from the atomic seat RPC", async () => {
+    const createLifetimeInvoice = vi.fn().mockResolvedValue({
+      ok: false,
+      error: "All 20 Founding Lifetime seats have been sold.",
+    });
+    const mockDb = baseDb({ createLifetimeInvoice });
+
+    const res = await executeCreateInvoice(
+      mockDb,
+      "user-123",
+      "lifetime",
+      { CADELYT_BILLING_ADDRESS: VALID_TREASURY },
+      { asset: "usdc", usdcRecipientAddress: VALID_USDC_ATA },
+    );
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toMatch(/seats have been sold/);
+  });
+
+  it("refuses a USDC invoice without a treasury token account", async () => {
+    const mockDb = baseDb();
+
+    const res = await executeCreateInvoice(
+      mockDb,
+      "user-123",
+      "pro",
+      { CADELYT_BILLING_ADDRESS: VALID_TREASURY },
+      { asset: "usdc" },
+    );
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toMatch(/USDC checkout is temporarily unavailable/);
+    expect(mockDb.createInvoice).not.toHaveBeenCalled();
+  });
+});

@@ -184,6 +184,11 @@ export const MIGRATION_MANIFEST: readonly MigrationManifestEntry[] = [
     filename: "0029_smart_money_per_wallet_feed.sql",
     sha256: "2c00fe47b01aeef3fba608b99163ce541500c7f68e0c5b894fb7910305557aed",
   },
+  {
+    sequence: 30,
+    filename: "0030_lifetime_seats_and_usdc.sql",
+    sha256: "6f75ab2b857750cb058fe2deeb1c890cb26d4e0278b0e16d85e0d52f234af518",
+  },
 ] as const;
 
 export interface ManifestAuditResult {
