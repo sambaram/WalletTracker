@@ -165,6 +165,7 @@ export type TelegramActionUpdate =
   | { kind: "link"; chatId: string; token: string }
   | { kind: "direct_link"; chatId: string; walletAddress: string }
   | { kind: "watch_command"; chatId: string; walletAddress: string }
+  | { kind: "remove_command"; chatId: string; walletAddress: string }
   | { kind: "referral"; chatId: string; referrerCode: string }
   | { kind: "points_command"; chatId: string }
   | { kind: "command"; chatId: string; command: string }
@@ -425,6 +426,16 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
           kind: "watch_command",
           chatId,
           walletAddress: watchMatch[1],
+        };
+      }
+
+      // /remove <wallet_address> (alias /unwatch) — stop tracking a wallet.
+      const removeMatch = /^\/(?:remove|unwatch)(?:@\w+)?\s+([1-9A-HJ-NP-Za-km-z]{32,44})\s*$/.exec(text);
+      if (removeMatch && removeMatch[1]) {
+        return {
+          kind: "remove_command",
+          chatId,
+          walletAddress: removeMatch[1],
         };
       }
 

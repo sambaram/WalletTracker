@@ -497,6 +497,7 @@ export function formatTelegramHelpMessage(): string {
     "/wallets - List monitored wallets and sync state",
     "/settings - Manage token mutes and per-wallet minimums",
     "/watch &lt;wallet_address&gt; - Follow a wallet (e.g. a burner from an alert)",
+    "/remove &lt;wallet_address&gt; - Stop tracking a wallet",
     "/link &lt;wallet_address&gt; - Add a wallet / activate alerts",
     "/status - Check tracking, noise-filter, and security status",
     "/stats - View monitored activity statistics",
@@ -1045,6 +1046,52 @@ export async function handleTrustedTelegramUpdate(
     }
 
     return new Response(JSON.stringify({ ok: true, action: parsed.kind }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  // 1c. /remove <wallet> (alias /unwatch) — stop tracking a wallet right from
+  //     the chat. Scoped to the user linked to this chat, so a forged address
+  //     can never delete somebody else's row.
+  if (parsed.kind === "remove_command") {
+    if (botToken) {
+      try {
+        const { data: linkRow } = await supabaseAdmin
+          .from("telegram_links")
+          .select("user_id")
+          .eq("chat_id", parsed.chatId)
+          .maybeSingle();
+        if (!linkRow?.user_id) {
+          await sendReply("⚠️ Link your CADELYT account first with /start.");
+        } else {
+          const { error } = await supabaseAdmin
+            .from("tracked_wallets")
+            .delete()
+            .eq("user_id", linkRow.user_id)
+            .eq("address", parsed.walletAddress);
+          const summary = await loadTelegramWalletSummary(linkRow.user_id);
+          await sendReply(
+            error
+              ? "Could not remove that wallet. Please try again."
+              : [
+                  "🗑 <b>Wallet removed</b>",
+                  `<code>${parsed.walletAddress}</code>`,
+                  "",
+                  `📋 Watchlist: ${summary.walletCount}/${summary.walletLimit}`,
+                ].join("\n"),
+            buildMainKeyboard({
+              walletCount: summary.walletCount,
+              walletLimit: summary.walletLimit,
+            }),
+          );
+        }
+      } catch {
+        await sendReply("Could not remove that wallet. Please try again.");
+      }
+    }
+
+    return new Response(JSON.stringify({ ok: true, action: "wallet_removed" }), {
       status: 200,
       headers: { "content-type": "application/json" },
     });

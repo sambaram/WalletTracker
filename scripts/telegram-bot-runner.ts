@@ -469,6 +469,7 @@ async function startLongPolling(): Promise<void> {
             { command: "wallets", description: "List your monitored wallets" },
             { command: "link", description: "Link a wallet by address" },
             { command: "watch", description: "Follow a wallet (/watch <address>)" },
+            { command: "remove", description: "Stop tracking a wallet (/remove <address>)" },
             { command: "settings", description: "Layout, quiet hours, quick links" },
             { command: "status", description: "Tracking and AML shield status" },
             { command: "stats", description: "Your monitored activity statistics" },
