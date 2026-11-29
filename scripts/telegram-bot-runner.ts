@@ -464,14 +464,19 @@ async function startLongPolling(): Promise<void> {
         });
         await callTelegram("setMyCommands", {
           commands: [
-            { command: "start", description: "Open bot guide and check connection" },
-            { command: "menu", description: "Add wallets, filters and upgrade" },
+            { command: "start", description: "Open the bot and see your plan" },
+            { command: "menu", description: "Main menu: wallets, filters, settings" },
             { command: "wallets", description: "List your monitored wallets" },
-            { command: "link", description: "Directly link wallet (<wallet_address>)" },
-            { command: "status", description: "Check tracking & AML shield status" },
-            { command: "stats", description: "View your monitored activity statistics" },
-            { command: "referral", description: "Get your referral link" },
-            { command: "help", description: "Show commands and instructions" },
+            { command: "link", description: "Link a wallet by address" },
+            { command: "watch", description: "Follow a wallet (/watch <address>)" },
+            { command: "settings", description: "Layout, quiet hours, quick links" },
+            { command: "filters", description: "Min value, direction, market cap, confluence" },
+            { command: "status", description: "Tracking and AML shield status" },
+            { command: "stats", description: "Your monitored activity statistics" },
+            { command: "points", description: "Season one points" },
+            { command: "referral", description: "Your referral link" },
+            { command: "group", description: "Group alert controls (admins)" },
+            { command: "help", description: "All commands and instructions" },
           ],
         });
         console.log("[Bot Runner] Telegram bot profile, description and commands synchronized.");
