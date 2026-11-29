@@ -61,6 +61,12 @@ import {
   executeUpdateTelegramAlertPreferences,
 } from "./telegram-settings.functions";
 import { resolveEffectiveAlertFilters } from "./alert-noise";
+import {
+  buildMainKeyboard,
+  buildUpgradeKeyboard,
+  formatMainScreen,
+  formatUpgradeScreen,
+} from "./telegram-ux";
 import { resolveUserPlanAccess } from "./plan-entitlement.server";
 
 type TelegramCallbackDb = {
@@ -1111,10 +1117,23 @@ export async function handleTrustedTelegramUpdate(
           );
         } else if (parsed.action === "home") {
           await answer("Menu");
-          const summary = await loadTelegramWalletSummary(linkRow.user_id);
+          const [summary, filters] = await Promise.all([
+            loadTelegramWalletSummary(linkRow.user_id),
+            loadTelegramFilterView(linkRow.user_id),
+          ]);
           await sendReply(
-            "🛠 <b>CADELYT menu</b>",
-            buildTelegramMainMenuKeyboard({
+            formatMainScreen({
+              walletCount: summary.walletCount,
+              walletLimit: summary.walletLimit,
+              planLabel:
+                summary.planId === "pro"
+                  ? "Pro"
+                  : summary.planId === "starter"
+                    ? "Starter"
+                    : "Free",
+              minTradeUsd: filters.minTradeUsd,
+            }),
+            buildMainKeyboard({
               walletCount: summary.walletCount,
               walletLimit: summary.walletLimit,
             }),
@@ -1125,17 +1144,17 @@ export async function handleTrustedTelegramUpdate(
             linkRow.user_id,
             "/dashboard#billing-checkout",
           );
-          // Native checkout is the default path; the web link stays as the
-          // SOL/site fallback for users who prefer a browser.
-          const rows: TelegramMenuKeyboard["inline_keyboard"] = [
-            [{ text: "⚡ Trial — $5 / 7 days", callback_data: "pay:usdc:trial" }],
-            [{ text: "🚀 Starter — $19 / month", callback_data: "pay:usdc:starter" }],
-            [{ text: "💎 Pro — $49 / month", callback_data: "pay:usdc:pro" }],
-          ];
+          // Native crypto checkout is the default; the web link stays as the
+          // SOL/USDC fallback for users who prefer a browser.
+          const upgrade = buildUpgradeKeyboard();
           if (loginUrl) {
-            rows.push([{ text: "🌐 Pay on the web (SOL or USDC)", url: loginUrl }]);
+            const last = upgrade.inline_keyboard.length - 1;
+            upgrade.inline_keyboard[last] = [
+              { text: "🌐 Pay on the web (SOL or USDC)", url: loginUrl },
+              { text: "⬅️ Menu", callback_data: "menu:home" },
+            ];
           }
-          await sendReply(formatTelegramUpgradeMessage(), { inline_keyboard: rows });
+          await sendReply(formatUpgradeScreen(), upgrade);
         } else if (parsed.action === "web") {
           await answer("Creating a secure login link…");
           const loginUrl = await createTelegramOneTapLoginUrl(linkRow.user_id, "/dashboard");
@@ -1592,9 +1611,11 @@ export async function handleTrustedTelegramUpdate(
           if (!account?.ok) {
             text = "⚠️ Could not create your CADELYT account. Please try /start again.";
           } else {
-            const summary = await loadTelegramWalletSummary(account.userId);
-            text = formatTelegramWelcomeMessage({
-              created: account.created,
+            const [summary, filters] = await Promise.all([
+              loadTelegramWalletSummary(account.userId),
+              loadTelegramFilterView(account.userId),
+            ]);
+            text = formatMainScreen({
               walletCount: summary.walletCount,
               walletLimit: summary.walletLimit,
               planLabel:
@@ -1603,9 +1624,9 @@ export async function handleTrustedTelegramUpdate(
                   : summary.planId === "starter"
                     ? "Starter"
                     : "Free",
-              isPrivateChat: true,
+              minTradeUsd: filters.minTradeUsd,
             });
-            replyMarkup = buildTelegramMainMenuKeyboard({
+            replyMarkup = buildMainKeyboard({
               walletCount: summary.walletCount,
               walletLimit: summary.walletLimit,
             });
