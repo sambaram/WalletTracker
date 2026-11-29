@@ -470,12 +470,10 @@ async function startLongPolling(): Promise<void> {
             { command: "link", description: "Link a wallet by address" },
             { command: "watch", description: "Follow a wallet (/watch <address>)" },
             { command: "settings", description: "Layout, quiet hours, quick links" },
-            { command: "filters", description: "Min value, direction, market cap, confluence" },
             { command: "status", description: "Tracking and AML shield status" },
             { command: "stats", description: "Your monitored activity statistics" },
             { command: "points", description: "Season one points" },
             { command: "referral", description: "Your referral link" },
-            { command: "group", description: "Group alert controls (admins)" },
             { command: "help", description: "All commands and instructions" },
           ],
         });
