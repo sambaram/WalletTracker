@@ -17,6 +17,7 @@ import { shortAddress } from "./solana";
 import { formatCompactUsd } from "./solana-format";
 import {
   computeBuyConviction,
+  formatAlertActionLabel,
   formatConfluenceLine,
   formatConvictionLine,
   formatFreshWalletLine,
@@ -511,14 +512,20 @@ export function formatTelegramAlert(
   const symbol = /^pump\.fun$/i.test(rawSymbol) ? "" : rawSymbol;
   const tokenId = symbol ? `$${symbol}` : mint ? shortMint(mint) : "";
 
+  const numericUsdValue =
+    typeof activity.value_usd === "number" &&
+    Number.isFinite(activity.value_usd) &&
+    activity.value_usd > 0
+      ? activity.value_usd
+      : null;
+  const direction =
+    activity.swap_direction === "buy" || activity.swap_direction === "sell"
+      ? activity.swap_direction
+      : null;
   const actionLabel =
-    activity.swap_direction === "buy"
-      ? "🟢 BUY"
-      : activity.swap_direction === "sell"
-        ? "🔴 SELL"
-        : activity.swap_direction === "swap"
-          ? "🔄 SWAP"
-          : "";
+    activity.swap_direction === "swap"
+      ? "🔄 SWAP"
+      : formatAlertActionLabel(direction, numericUsdValue);
 
   const statusFlags: string[] = [];
   if (rawStatus === "failed") statusFlags.push("❌ Failed");
@@ -581,10 +588,7 @@ export function formatTelegramAlert(
         : "";
   const tokenLeg = tokenAmountText ? [tokenAmountText, symbol].filter(Boolean).join(" ") : "";
 
-  const usdValue =
-    typeof activity.value_usd === "number" && Number.isFinite(activity.value_usd)
-      ? formatUsdValue(activity.value_usd)
-      : null;
+  const usdValue = numericUsdValue !== null ? formatUsdValue(numericUsdValue) : null;
 
   const flowLegs = activity.swap_direction === "sell" ? [tokenLeg, solLeg] : [solLeg, tokenLeg];
   const flowText = flowLegs.filter(Boolean).join(" → ");
@@ -730,6 +734,69 @@ export function formatTelegramAlert(
   return message;
 }
 
+/**
+ * Compact plain-text line appended when a split/DCA order is folded into the
+ * previous alert. Kept next to the main formatter so both use the same token
+ * identity, value and timestamp rules.
+ */
+export function formatTelegramAlertAddendum(activity: FormattableActivity): string | null {
+  if (!activity || typeof activity !== "object") return null;
+
+  const numericUsd =
+    typeof activity.value_usd === "number" &&
+    Number.isFinite(activity.value_usd) &&
+    activity.value_usd > 0
+      ? activity.value_usd
+      : null;
+  const direction =
+    activity.swap_direction === "buy" || activity.swap_direction === "sell"
+      ? activity.swap_direction
+      : null;
+  const action =
+    activity.swap_direction === "swap" ? "🔄 SWAP" : formatAlertActionLabel(direction, numericUsd);
+
+  const wsolDelta = (activity.token_deltas ?? []).find(
+    (delta) =>
+      delta?.mint === WSOL_MINT &&
+      typeof delta?.uiAmountDelta === "number" &&
+      delta.uiAmountDelta !== 0,
+  );
+  const solLeg = wsolDelta
+    ? formatSolMagnitude(wsolDelta.uiAmountDelta as number)
+    : formatSolMagnitudeFromLamports(activity.sol_delta_lamports);
+
+  const tokenAmountUi =
+    typeof activity.token_amount_ui === "number" && Number.isFinite(activity.token_amount_ui)
+      ? Math.abs(activity.token_amount_ui)
+      : typeof activity.token_amount === "number" && Number.isFinite(activity.token_amount)
+        ? Math.abs(activity.token_amount)
+        : null;
+  const tokenAmountText = tokenAmountUi !== null ? formatCompactAmount(tokenAmountUi) : null;
+
+  const mint = activity.token_mint ? sanitizeField(activity.token_mint) : "";
+  const rawSymbol = activity.token_symbol ? sanitizeField(activity.token_symbol, 24) : "";
+  const symbol = /^pump\.fun$/i.test(rawSymbol) ? "" : rawSymbol;
+  const tokenId = symbol ? `$${symbol}` : mint ? shortMint(mint) : "";
+  const tokenLeg = [tokenAmountText, symbol].filter(Boolean).join(" ");
+  const flow = [solLeg, tokenLeg].filter(Boolean).join(" → ");
+  const usdValue = numericUsd !== null ? formatUsdValue(numericUsd) : null;
+  const timePart =
+    activity.block_time && typeof activity.block_time === "string"
+      ? formatAlertTimestamp(activity.block_time)
+      : null;
+
+  const parts = [
+    action ? `➕ ${action}` : "➕ Update",
+    flow,
+    usdValue ? `≈${usdValue}` : "",
+    // The flow line already names the token when an amount is known.
+    tokenLeg ? "" : tokenId,
+    timePart,
+  ].filter(Boolean);
+
+  return parts.length > 1 ? parts.join(" · ") : null;
+}
+
 export type TelegramAlertKeyboardOptions = {
   tokenMint?: string | null | undefined;
   signature?: string | null | undefined;
@@ -739,6 +806,8 @@ export type TelegramAlertKeyboardOptions = {
 type TelegramInlineKeyboardButton = {
   text: string;
   url?: string;
+  /** Quick-filter actions handled by the Telegram webhook. */
+  callback_data?: string;
   /** Telegram Bot API 7.11+: tapping copies `text` to the user's clipboard. */
   copy_text?: { text: string };
 };
@@ -748,14 +817,16 @@ type TelegramInlineKeyboard = {
 };
 
 /**
- * Builds a read-only tracking and forensics keyboard for Telegram alerts.
- * It never carries callback data, wallet signing, or swap execution URLs.
+ * Builds the alert keyboard: read-only forensics links, a one-tap contract
+ * copy, and two quick-filter callbacks (mute this token for 24h, raise this
+ * wallet's minimum to $500). It never carries wallet signing or swap execution.
  */
 export function buildTelegramAlertKeyboard(
   options: TelegramAlertKeyboardOptions,
 ): TelegramInlineKeyboard | undefined {
   const mint = options.tokenMint?.trim();
   const sig = options.signature?.trim();
+  const wallet = options.walletAddress?.trim();
   const rows: TelegramInlineKeyboard["inline_keyboard"] = [];
 
   const buttons: TelegramInlineKeyboard["inline_keyboard"][number] = [];
@@ -767,11 +838,7 @@ export function buildTelegramAlertKeyboard(
     });
   }
 
-  if (
-    mint &&
-    mint !== "So11111111111111111111111111111111111111112" &&
-    TOKEN_MINT_REGEX.test(mint)
-  ) {
+  if (mint && mint !== WSOL_MINT && TOKEN_MINT_REGEX.test(mint)) {
     buttons.push({
       text: "DexScreener",
       url: `https://dexscreener.com/solana/${mint}`,
@@ -786,6 +853,19 @@ export function buildTelegramAlertKeyboard(
   // users never have to select text by hand.
   if (mint && TOKEN_MINT_REGEX.test(mint)) {
     rows.push([{ text: "📋 Copy CA", copy_text: { text: mint } }]);
+  }
+
+  const quickActions: TelegramInlineKeyboard["inline_keyboard"][number] = [];
+  if (mint && TOKEN_MINT_REGEX.test(mint) && !QUOTE_MINTS.has(mint)) {
+    // 5 + 44 bytes, comfortably inside Telegram's 64-byte callback limit.
+    quickActions.push({ text: "🔕 Mute Token 24h", callback_data: `mute:${mint}` });
+  }
+  if (wallet && TOKEN_MINT_REGEX.test(wallet)) {
+    // Per-wallet shortcut; the webhook stores it as a one-wallet override.
+    quickActions.push({ text: "💵 Min $500+", callback_data: `min:500:${wallet}` });
+  }
+  if (quickActions.length > 0) {
+    rows.push(quickActions);
   }
 
   return rows.length > 0 ? { inline_keyboard: rows } : undefined;

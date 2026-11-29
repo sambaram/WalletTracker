@@ -43,7 +43,8 @@ function renderWithQuery(ui: React.ReactElement) {
 
 const WALLET = "ASxBrscA8wwRGayKU5WKvQfFBndkNThqhHoJcmpQLaqr";
 const WALLET_ID = "11111111-2222-3333-4444-555555555555";
-const SIG = "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc";
+const SIG =
+  "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc";
 
 describe("Phase L.1 UI Regression Suite", () => {
   beforeEach(() => {
@@ -94,7 +95,9 @@ describe("Phase L.1 UI Regression Suite", () => {
       );
 
       expect(screen.getByText("+0.606619324 SOL")).toBeInTheDocument();
-      expect(screen.getByText(/Excludes wallet network fee paid by fee payer/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Excludes wallet network fee paid by fee payer/i),
+      ).toBeInTheDocument();
       expect(screen.getAllByText("0.000055777 SOL")).toHaveLength(2);
       expect(screen.getByText("-81658.57955")).toBeInTheDocument();
       expect(screen.queryByText("-81658579550")).not.toBeInTheDocument();
@@ -259,7 +262,9 @@ describe("Phase L.1 UI Regression Suite", () => {
       );
 
       expect(
-        screen.getByText(/Unverified MEV tip \(UNVERIFIED\): 0.0001 SOL to jito — not confirmed as paid/i),
+        screen.getByText(
+          /Unverified MEV tip \(UNVERIFIED\): 0.0001 SOL to jito — not confirmed as paid/i,
+        ),
       ).toBeInTheDocument();
       expect(screen.getByText(/Status: UNKNOWN/i)).toBeInTheDocument();
       expect(screen.queryByText(/Committed MEV tip/i)).not.toBeInTheDocument();
@@ -301,7 +306,9 @@ describe("Phase L.1 UI Regression Suite", () => {
 
       expect(screen.getByText(/Token Metadata Notice \(PARTIAL\)/i)).toBeInTheDocument();
       expect(
-        screen.getByText(/Token balance metadata incomplete — some token accounts could not be attributed to this wallet/i),
+        screen.getByText(
+          /Token balance metadata incomplete — some token accounts could not be attributed to this wallet/i,
+        ),
       ).toBeInTheDocument();
       expect(screen.getByText(/TiMSdJ/)).toBeInTheDocument();
     });
@@ -411,7 +418,9 @@ describe("Phase L.1 UI Regression Suite", () => {
         await screen.findByText("Token balance metadata unavailable for this transaction."),
       ).toBeInTheDocument();
       expect(
-        screen.queryByText("No token balance delta recorded for this tracked wallet in this transaction."),
+        screen.queryByText(
+          "No token balance delta recorded for this tracked wallet in this transaction.",
+        ),
       ).not.toBeInTheDocument();
     });
   });
@@ -453,7 +462,9 @@ describe("Phase L.1 UI Regression Suite", () => {
       fireEvent.click(transferCell);
 
       expect(await screen.findByText("-1 SOL")).toBeInTheDocument();
-      expect(screen.getByText(/Excludes wallet network fee paid by fee payer/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Excludes wallet network fee paid by fee payer/i),
+      ).toBeInTheDocument();
       expect(screen.getByText("-81658.57955")).toBeInTheDocument();
       expect(screen.queryByText("-81658579550")).not.toBeInTheDocument();
     });
@@ -526,7 +537,9 @@ describe("Phase L.1 UI Regression Suite", () => {
       fireEvent.click(swapBadge);
 
       expect(
-        await screen.findByText(/Unverified MEV tip \(UNVERIFIED\): 0.0005 SOL to jito — not confirmed as paid/i),
+        await screen.findByText(
+          /Unverified MEV tip \(UNVERIFIED\): 0.0005 SOL to jito — not confirmed as paid/i,
+        ),
       ).toBeInTheDocument();
       expect(screen.queryByText(/Committed MEV tip/i)).not.toBeInTheDocument();
     });
@@ -542,7 +555,14 @@ describe("Phase L.1 UI Regression Suite", () => {
           isActivePro: false,
           isPaid: false,
           isTrial: false,
-          features: { walletIntel: false, confluence: false, conviction: false },
+          features: {
+            walletIntel: false,
+            confluence: false,
+            conviction: false,
+            customAlertFilters: false,
+            marketCapFilter: false,
+            confluenceOnly: false,
+          },
           currentPeriodEnd: null,
           billingEnabled: false,
           isProduction: true,
@@ -563,7 +583,14 @@ describe("Phase L.1 UI Regression Suite", () => {
           isActivePro: false,
           isPaid: false,
           isTrial: false,
-          features: { walletIntel: false, confluence: false, conviction: false },
+          features: {
+            walletIntel: false,
+            confluence: false,
+            conviction: false,
+            customAlertFilters: false,
+            marketCapFilter: false,
+            confluenceOnly: false,
+          },
           currentPeriodEnd: null,
           billingEnabled: false,
           isProduction: false,

@@ -43,6 +43,24 @@ export const CONVICTION_MIN_BASELINE_BUYS = 3;
 /** Default confluence window: "same token, same few minutes". */
 export const CONFLUENCE_WINDOW_SECONDS = 300;
 
+/** A trade at or above this USD value is escalated to the whale headline. */
+export const WHALE_TRADE_USD = 1_000;
+
+/**
+ * Shared BUY/SELL headline. Kept here (rather than in the formatter) so the
+ * outbox and the real-time stream cannot drift on the whale threshold.
+ */
+export function formatAlertActionLabel(
+  direction: "buy" | "sell" | null | undefined,
+  valueUsd: number | null | undefined,
+): string {
+  const whale =
+    typeof valueUsd === "number" && Number.isFinite(valueUsd) && valueUsd >= WHALE_TRADE_USD;
+  if (direction === "buy") return whale ? "🐳 WHALE BUY" : "🟢 BUY";
+  if (direction === "sell") return whale ? "🐳 WHALE SELL" : "🔴 SELL";
+  return "";
+}
+
 /** Two independent tracked wallets are the minimum for a confluence signal. */
 export const CONFLUENCE_MIN_WALLETS = 2;
 

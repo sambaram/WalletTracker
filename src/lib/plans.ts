@@ -93,24 +93,39 @@ export type PlanFeatures = {
   confluence: boolean;
   /** Buy-vs-own-30D-average and "first buy in 30D" conviction tag. */
   conviction: boolean;
+  /** Adjustable minimum trade size and buy/sell direction (Starter+). */
+  customAlertFilters: boolean;
+  /** Market-cap band filter: under $5M / over $10M (Pro). */
+  marketCapFilter: boolean;
+  /** Deliver only 2+ wallet confluence BUYs inside one hour (Pro). */
+  confluenceOnly: boolean;
 };
 
 const FREE_FEATURES: PlanFeatures = {
   walletIntel: false,
   confluence: false,
   conviction: false,
+  customAlertFilters: false,
+  marketCapFilter: false,
+  confluenceOnly: false,
 };
 
 const STARTER_FEATURES: PlanFeatures = {
   walletIntel: true,
   confluence: false,
   conviction: false,
+  customAlertFilters: true,
+  marketCapFilter: false,
+  confluenceOnly: false,
 };
 
 const PRO_FEATURES: PlanFeatures = {
   walletIntel: true,
   confluence: true,
   conviction: true,
+  customAlertFilters: true,
+  marketCapFilter: true,
+  confluenceOnly: true,
 };
 
 export const PLAN_FEATURES: Record<PlanId, PlanFeatures> = {
@@ -290,7 +305,10 @@ function includesEveryFeature(planId: string, otherPlanId: string): boolean {
   return (
     (!other.walletIntel || plan.walletIntel) &&
     (!other.confluence || plan.confluence) &&
-    (!other.conviction || plan.conviction)
+    (!other.conviction || plan.conviction) &&
+    (!other.customAlertFilters || plan.customAlertFilters) &&
+    (!other.marketCapFilter || plan.marketCapFilter) &&
+    (!other.confluenceOnly || plan.confluenceOnly)
   );
 }
 
@@ -316,7 +334,14 @@ export function planFeatureLines(planId: "free" | PurchasablePlanId): string[] {
       ? "Wallet Intel: 7D PnL & win rate, plus fresh-wallet funding"
       : "Basic Telegram alerts (no Wallet Intel)",
   );
+  lines.push(
+    features.customAlertFilters
+      ? "Custom filters: $50–$5,000 minimum · buy / sell / both"
+      : "Buy alerts with a $100 minimum trade size",
+  );
+  if (features.marketCapFilter) lines.push("Market-cap filter: under $5M or over $10M");
   if (features.confluence) lines.push("Multi-wallet confluence: 2+ whales on one token");
+  if (features.confluenceOnly) lines.push("Confluence-only mode: 2+ wallets buying in 1h");
   if (features.conviction) lines.push("First buy in 30D & avg-size conviction tag");
   lines.push("Zero-noise, failed-tx & dust filtering");
 

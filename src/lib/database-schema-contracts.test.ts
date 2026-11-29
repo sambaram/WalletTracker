@@ -64,6 +64,19 @@ describe("Database Schema Contracts (Migrations 0000-0012)", () => {
       chat_id: "123456789",
       linked_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
+      hide_observed_only: true,
+      hide_micro_dust: true,
+      alert_on_aml_threat: true,
+      min_sol_threshold: 0,
+      min_conviction_multiple: 0,
+      alert_on_first_token_buy: true,
+      min_trade_usd: 100,
+      min_trade_sol: 0.25,
+      alert_action_types: "both",
+      market_cap_filter: "any",
+      confluence_only: false,
+      alert_on_transfers: false,
+      dca_cooldown_seconds: 180,
     };
 
     const deliveryRow: Tables<"telegram_alert_deliveries"> = {

@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import {
+  clearTelegramWalletAlertOverrides,
   generateTelegramLinkToken,
   getTelegramAlertPreferences,
   getTelegramLinkStatus,
@@ -27,6 +28,8 @@ import {
   unlinkTelegram,
   updateTelegramAlertPreferences,
 } from "@/lib/telegram-settings.functions";
+import type { PlanFeatures } from "@/lib/plans";
+import type { AlertActionTypes, AlertMarketCapFilter } from "@/lib/scam-detector";
 
 export const SIGNAL_FILTERS_STORAGE_KEY = "cadelyt_signal_filters_v1";
 export const SIGNAL_FILTERS_EVENT = "cadelyt:signal-filters-changed";
@@ -120,6 +123,14 @@ export function DashboardSettingsView({
   const [minSolThreshold, setMinSolThreshold] = useState<number>(0);
   const [minConvictionMultiple, setMinConvictionMultiple] = useState<number>(0);
   const [alertOnFirstTokenBuy, setAlertOnFirstTokenBuy] = useState<boolean>(true);
+  const [minTradeUsd, setMinTradeUsd] = useState<number>(100);
+  const [minTradeSol, setMinTradeSol] = useState<number>(0.25);
+  const [alertActionTypes, setAlertActionTypes] = useState<AlertActionTypes>("both");
+  const [marketCapFilter, setMarketCapFilter] = useState<AlertMarketCapFilter>("any");
+  const [confluenceOnly, setConfluenceOnly] = useState<boolean>(false);
+  const [alertOnTransfers, setAlertOnTransfers] = useState<boolean>(false);
+  const [dcaCooldownSeconds, setDcaCooldownSeconds] = useState<number>(180);
+  const [planFeatures, setPlanFeatures] = useState<PlanFeatures | null>(null);
   const [isSyncedWithTelegram, setIsSyncedWithTelegram] = useState(false);
 
   const getStatus = useServerFn(getTelegramLinkStatus);
@@ -128,6 +139,7 @@ export function DashboardSettingsView({
   const disconnectTelegram = useServerFn(unlinkTelegram);
   const loadAlertPreferences = useServerFn(getTelegramAlertPreferences);
   const saveAlertPreferences = useServerFn(updateTelegramAlertPreferences);
+  const clearWalletOverrides = useServerFn(clearTelegramWalletAlertOverrides);
 
   const statusQuery = useQuery({
     queryKey: ["telegram-link-status", userId],
@@ -165,6 +177,14 @@ export function DashboardSettingsView({
     setMinSolThreshold(res.preferences.minSolThreshold);
     setMinConvictionMultiple(res.preferences.minConvictionMultiple);
     setAlertOnFirstTokenBuy(res.preferences.alertOnFirstTokenBuy);
+    setMinTradeUsd(res.preferences.minTradeUsd);
+    setMinTradeSol(res.preferences.minTradeSol);
+    setAlertActionTypes(res.preferences.alertActionTypes);
+    setMarketCapFilter(res.preferences.marketCapFilter);
+    setConfluenceOnly(res.preferences.confluenceOnly);
+    setAlertOnTransfers(res.preferences.alertOnTransfers);
+    setDcaCooldownSeconds(res.preferences.dcaCooldownSeconds);
+    setPlanFeatures(res.features ?? null);
     setIsSyncedWithTelegram(true);
   }, [alertPrefsQuery.data]);
 
@@ -175,6 +195,13 @@ export function DashboardSettingsView({
     minSolThreshold?: number;
     minConvictionMultiple?: number;
     alertOnFirstTokenBuy?: boolean;
+    minTradeUsd?: number;
+    minTradeSol?: number;
+    alertActionTypes?: AlertActionTypes;
+    marketCapFilter?: AlertMarketCapFilter;
+    confluenceOnly?: boolean;
+    alertOnTransfers?: boolean;
+    dcaCooldownSeconds?: number;
   }) => {
     if (!telegramStatus?.isLinked || typeof saveAlertPreferences !== "function") return;
     try {
@@ -230,6 +257,103 @@ export function DashboardSettingsView({
     );
     void persistTelegramPrefs({ alertOnFirstTokenBuy: value });
   };
+
+  const updateMinTradeUsd = (value: number) => {
+    setMinTradeUsd(value);
+    toast.success(
+      value > 0
+        ? `Telegram alerts filtered to trades ≥ $${value}`
+        : "Minimum trade-size filter disabled",
+    );
+    void persistTelegramPrefs({ minTradeUsd: value });
+  };
+
+  const updateMinTradeSol = (value: number) => {
+    setMinTradeSol(value);
+    toast.success(`SOL fallback minimum set to ${value} SOL`);
+    void persistTelegramPrefs({ minTradeSol: value });
+  };
+
+  const handleClearWalletOverrides = async () => {
+    if (typeof clearWalletOverrides !== "function") return;
+    try {
+      const res = await clearWalletOverrides();
+      if (res?.ok) {
+        toast.success("Per-wallet $500 shortcuts cleared");
+      } else {
+        toast.error(res?.error ?? "Could not reset per-wallet filters");
+      }
+    } catch {
+      toast.error("Could not reset per-wallet filters");
+    }
+  };
+
+  const updateAlertActionTypes = (value: AlertActionTypes) => {
+    setAlertActionTypes(value);
+    toast.success(
+      value === "buy"
+        ? "Only BUY alerts will be delivered"
+        : value === "sell"
+          ? "Only SELL alerts will be delivered"
+          : "BUY and SELL alerts will be delivered",
+    );
+    void persistTelegramPrefs({ alertActionTypes: value });
+  };
+
+  const updateMarketCapFilter = (value: AlertMarketCapFilter) => {
+    setMarketCapFilter(value);
+    toast.success(
+      value === "under_5m"
+        ? "Only tokens under $5M market cap will alert"
+        : value === "over_10m"
+          ? "Only tokens above $10M market cap will alert"
+          : "Market-cap filter disabled",
+    );
+    void persistTelegramPrefs({ marketCapFilter: value });
+  };
+
+  const updateConfluenceOnly = (value: boolean) => {
+    setConfluenceOnly(value);
+    toast.success(
+      value
+        ? "Confluence-only: 2+ wallets buying in 1h"
+        : "Confluence-only mode off: individual buys alert",
+    );
+    void persistTelegramPrefs({ confluenceOnly: value });
+  };
+
+  const updateAlertOnTransfers = (value: boolean) => {
+    setAlertOnTransfers(value);
+    toast.success(
+      value
+        ? "Fresh-wallet funding and transfer alerts enabled"
+        : "Transfer noise suppressed: swaps only",
+    );
+    void persistTelegramPrefs({ alertOnTransfers: value });
+  };
+
+  const updateDcaCooldownSeconds = (value: number) => {
+    setDcaCooldownSeconds(value);
+    toast.success(
+      value > 0
+        ? `DCA orders folded into one message for ${value / 60} min`
+        : "DCA folding disabled: every swap alerts",
+    );
+    void persistTelegramPrefs({ dcaCooldownSeconds: value });
+  };
+
+  // Unknown plan (older API response) fails open in the UI; the server still
+  // clamps every stored value to the tier contract before delivery.
+  const canCustomTradeFilters = planFeatures ? planFeatures.customAlertFilters : true;
+  const canMarketCapFilter = planFeatures ? planFeatures.marketCapFilter : true;
+  const canConfluenceOnly = planFeatures ? planFeatures.confluenceOnly : true;
+  // Show the value the server will actually enforce when the tier is locked.
+  const effectiveMinTradeUsd = canCustomTradeFilters ? minTradeUsd : 100;
+  const effectiveMinTradeSol = canCustomTradeFilters ? minTradeSol : 0.25;
+  const effectiveAlertActionTypes = canCustomTradeFilters ? alertActionTypes : "buy";
+  const effectiveMarketCapFilter = canMarketCapFilter ? marketCapFilter : "any";
+  const effectiveConfluenceOnly = canConfluenceOnly ? confluenceOnly : false;
+
   const statusTokenLink =
     telegramStatus?.activeToken && telegramStatus.botUsername
       ? `https://t.me/${encodeURIComponent(telegramStatus.botUsername)}?start=${telegramStatus.activeToken}`
@@ -693,6 +817,222 @@ export function DashboardSettingsView({
                   {val === 0 ? "All" : `${val} SOL`}
                 </button>
               ))}
+            </div>
+          </div>
+        )}
+
+        {telegramStatus?.isLinked && (
+          <div className="mt-3 cadelyt-linear-row rounded-xl p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-white">Minimum trade size (USD)</div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                  Skip dust, bot test orders and small moves below this value. Free is fixed at
+                  $100; Starter and Pro can adjust.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleClearWalletOverrides}
+                  className="mt-1 text-[10px] text-zinc-500 underline decoration-white/20 underline-offset-2 hover:text-zinc-200 cursor-pointer"
+                >
+                  Reset per-wallet $500 shortcuts
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[50, 100, 500, 1000, 5000].map((val) => {
+                  const locked = !canCustomTradeFilters && val !== 100;
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      disabled={locked}
+                      title={locked ? "Upgrade to Starter to customise this filter" : undefined}
+                      onClick={() => updateMinTradeUsd(val)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-mono transition-all border ${
+                        effectiveMinTradeUsd === val
+                          ? "bg-white text-black border-white font-semibold"
+                          : locked
+                            ? "bg-white/[0.02] text-zinc-600 border-white/5 cursor-not-allowed"
+                            : "bg-white/[0.04] text-zinc-300 border-white/10 hover:border-white/25 hover:text-white cursor-pointer"
+                      }`}
+                    >
+                      {val >= 1000 ? `$${val / 1000}k` : `$${val}`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-white">SOL fallback minimum</div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                  Used only when a USD value cannot be established. Free is fixed at 0.25 SOL.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[0.25, 0.5, 1, 5].map((val) => {
+                  const locked = !canCustomTradeFilters;
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      disabled={locked}
+                      title={locked ? "Upgrade to Starter to customise this filter" : undefined}
+                      onClick={() => updateMinTradeSol(val)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-mono transition-all border ${
+                        effectiveMinTradeSol === val
+                          ? "bg-white text-black border-white font-semibold"
+                          : locked
+                            ? "bg-white/[0.02] text-zinc-600 border-white/5 cursor-not-allowed"
+                            : "bg-white/[0.04] text-zinc-300 border-white/10 hover:border-white/25 hover:text-white cursor-pointer"
+                      }`}
+                    >
+                      {val} SOL
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-white">Alert on</div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                  Free delivers BUY alerts only. Starter and Pro can follow sells too.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { value: "buy", label: "Buy only" },
+                    { value: "sell", label: "Sell only" },
+                    { value: "both", label: "Buy & Sell" },
+                  ] as const
+                ).map((option) => {
+                  const locked = !canCustomTradeFilters && option.value !== "buy";
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      disabled={locked}
+                      title={locked ? "Upgrade to Starter to track sells" : undefined}
+                      onClick={() => updateAlertActionTypes(option.value)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-mono transition-all border ${
+                        effectiveAlertActionTypes === option.value
+                          ? "bg-white text-black border-white font-semibold"
+                          : locked
+                            ? "bg-white/[0.02] text-zinc-600 border-white/5 cursor-not-allowed"
+                            : "bg-white/[0.04] text-zinc-300 border-white/10 hover:border-white/25 hover:text-white cursor-pointer"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-white">Market-cap band</div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                  Pro: hunt early caps under $5M or only trade established tokens above $10M.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { value: "any", label: "Any MC" },
+                    { value: "under_5m", label: "< $5M" },
+                    { value: "over_10m", label: "> $10M" },
+                  ] as const
+                ).map((option) => {
+                  const locked = !canMarketCapFilter;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      disabled={locked}
+                      title={locked ? "Upgrade to Pro for market-cap filters" : undefined}
+                      onClick={() => updateMarketCapFilter(option.value)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-mono transition-all border ${
+                        effectiveMarketCapFilter === option.value
+                          ? "bg-white text-black border-white font-semibold"
+                          : locked
+                            ? "bg-white/[0.02] text-zinc-600 border-white/5 cursor-not-allowed"
+                            : "bg-white/[0.04] text-zinc-300 border-white/10 hover:border-white/25 hover:text-white cursor-pointer"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-white">Confluence-only (Pro)</div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                  Deliver only BUYs where 2+ of your wallets bought the same token within one hour.
+                </p>
+              </div>
+              <Switch
+                aria-label="Confluence-only mode"
+                checked={effectiveConfluenceOnly}
+                disabled={!canConfluenceOnly}
+                onCheckedChange={updateConfluenceOnly}
+                className="shrink-0 data-[state=checked]:bg-white data-[state=unchecked]:bg-white/15 disabled:opacity-40"
+              />
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-white">
+                  Fresh-wallet funding &amp; transfers
+                </div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                  Off by default: only swaps alert. Enable to surface plain transfers and burner
+                  funding.
+                </p>
+              </div>
+              <Switch
+                aria-label="Fresh-wallet funding and transfer alerts"
+                checked={alertOnTransfers}
+                onCheckedChange={updateAlertOnTransfers}
+                className="shrink-0 data-[state=checked]:bg-white data-[state=unchecked]:bg-white/15"
+              />
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-white">DCA / split-order folding</div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                  The same wallet buying one token repeatedly edits the previous alert instead of
+                  sending a new one.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { value: 0, label: "Off" },
+                  { value: 180, label: "3 min" },
+                  { value: 300, label: "5 min" },
+                ].map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => updateDcaCooldownSeconds(option.value)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-mono transition-all cursor-pointer border ${
+                      dcaCooldownSeconds === option.value
+                        ? "bg-white text-black border-white font-semibold"
+                        : "bg-white/[0.04] text-zinc-300 border-white/10 hover:border-white/25 hover:text-white"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}

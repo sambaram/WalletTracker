@@ -66,10 +66,10 @@ describe("Telegram final sprint", () => {
           message: { chat: { id: 12345 } },
         },
       }),
-    ).toEqual({ kind: "ignored", reason: "callback actions are disabled" });
+    ).toEqual({ kind: "ignored", reason: "unsupported callback action" });
   });
 
-  it("uses read-only forensics and chart links with no callbacks", () => {
+  it("uses read-only forensics, chart links and the two filter shortcuts only", () => {
     const keyboard = buildTelegramAlertKeyboard({
       tokenMint: MINT,
       signature: SIGNATURE,
@@ -80,7 +80,12 @@ describe("Telegram final sprint", () => {
     const callbacks = keyboard!.inline_keyboard.flatMap((row) =>
       row.flatMap((button) => ("callback_data" in button ? [String(button.callback_data)] : [])),
     );
-    expect(callbacks).toEqual([]);
+    expect(callbacks).toEqual([
+      `mute:${MINT}`,
+      "min:500:A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
+    ]);
+    expect(JSON.stringify(keyboard)).not.toContain("jup.ag");
+    expect(JSON.stringify(keyboard)).not.toMatch(/snip|execute|swap:/i);
     expect(keyboard!.inline_keyboard[0]).toEqual([
       {
         text: "Solscan Tx",

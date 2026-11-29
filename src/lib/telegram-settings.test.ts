@@ -216,6 +216,7 @@ describe("Telegram tracking-noise alert preferences", () => {
         alert_on_first_token_buy: "false",
       }),
     ).toEqual({
+      ...DEFAULT_TRACKING_ALERT_PREFERENCES,
       hideObservedOnly: false,
       hideMicroDust: false,
       alertOnAmlThreat: true,
@@ -248,6 +249,7 @@ describe("Telegram tracking-noise alert preferences", () => {
       ok: true,
       durable: true,
       preferences: {
+        ...DEFAULT_TRACKING_ALERT_PREFERENCES,
         hideObservedOnly: false,
         hideMicroDust: true,
         alertOnAmlThreat: false,
@@ -294,6 +296,7 @@ describe("Telegram tracking-noise alert preferences", () => {
       ok: true,
       durable: true,
       preferences: {
+        ...DEFAULT_TRACKING_ALERT_PREFERENCES,
         hideObservedOnly: false,
         hideMicroDust: true,
         alertOnAmlThreat: true,

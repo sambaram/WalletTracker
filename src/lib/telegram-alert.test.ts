@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatTelegramAlert,
+  formatTelegramAlertAddendum,
   buildTelegramAlertKeyboard,
   deriveAlertTokenContext,
   isValidTransactionSignature,
@@ -411,16 +412,17 @@ describe("deriveAlertTokenContext", () => {
 });
 
 describe("buildTelegramAlertKeyboard", () => {
-  it("generates read-only tracking buttons plus a one-tap contract copy", () => {
+  it("generates tracking links, a copy button and the two quick-filter callbacks", () => {
     const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const wallet = "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9";
     const kb = buildTelegramAlertKeyboard({
       tokenMint: mint,
       signature: VALID_SIG,
-      walletAddress: "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9",
+      walletAddress: wallet,
     });
 
     expect(kb).toBeDefined();
-    expect(kb?.inline_keyboard.length).toBe(2);
+    expect(kb?.inline_keyboard.length).toBe(3);
 
     expect(kb!.inline_keyboard[0]).toEqual([
       { text: "Solscan Tx", url: `https://solscan.io/tx/${VALID_SIG}` },
@@ -430,7 +432,10 @@ describe("buildTelegramAlertKeyboard", () => {
       },
     ]);
     expect(kb!.inline_keyboard[1]).toEqual([{ text: "📋 Copy CA", copy_text: { text: mint } }]);
-    expect(JSON.stringify(kb)).not.toContain("callback_data");
+    expect(kb!.inline_keyboard[2]).toEqual([
+      { text: "🔕 Mute Token 24h", callback_data: `mute:${mint}` },
+      { text: "💵 Min $500+", callback_data: `min:500:${wallet}` },
+    ]);
     expect(JSON.stringify(kb)).not.toContain("jup.ag");
     expect(JSON.stringify(kb)).not.toContain("Inspect Forensics");
   });
@@ -625,5 +630,47 @@ describe("formatTelegramAlert AML warnings", () => {
     expect(out).toContain("1.5 SOL");
     // The direction is carried by the BUY/SELL label, not a signed delta.
     expect(out).not.toContain("-1.5 SOL");
+  });
+
+  it("escalates a $1,000+ buy to the whale headline", () => {
+    const mint = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const base: FormattableActivity = {
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+      token_mint: mint,
+      token_symbol: "BONK",
+      swap_direction: "buy",
+      token_amount_ui: 1_000,
+    };
+
+    expect(formatTelegramAlert({ ...base, value_usd: 999 })).toContain("🟢 BUY");
+    expect(formatTelegramAlert({ ...base, value_usd: 1_000 })).toContain("🐳 WHALE BUY");
+  });
+
+  it("builds a compact DCA addendum for the edit path", () => {
+    const addendum = formatTelegramAlertAddendum({
+      signature: VALID_SIG,
+      status: "success",
+      classification: "swap",
+      token_mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+      token_symbol: "BONK",
+      swap_direction: "buy",
+      token_amount_ui: 500,
+      value_usd: 120,
+      block_time: "2026-11-29T12:00:00.000Z",
+      token_deltas: [
+        {
+          mint: "So11111111111111111111111111111111111111112",
+          uiAmountDelta: -0.5,
+          amountDelta: "-500000000",
+        },
+      ],
+    });
+
+    expect(addendum).toContain("➕");
+    expect(addendum).toContain("0.5 SOL");
+    expect(addendum).toContain("≈$120");
+    expect(addendum).toContain("BONK");
   });
 });

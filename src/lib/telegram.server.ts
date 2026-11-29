@@ -282,6 +282,130 @@ export async function sendTelegramMessage(
   }
 }
 
+/**
+ * Edits a message the bot previously sent (used to fold DCA/split orders into
+ * one alert). Returns the same result shape as `sendTelegramMessage`; callers
+ * fall back to a fresh send whenever the edit cannot be applied.
+ */
+export async function editTelegramMessageText(
+  text: string,
+  config: TelegramConfig,
+  messageId: number,
+  fetchFn: TelegramFetchFn = fetch,
+  options?: TelegramSendOptions,
+): Promise<TelegramSendResult> {
+  if (!Number.isFinite(messageId) || messageId <= 0) {
+    return { ok: false, kind: "invalid_config", error: "A valid message id is required." };
+  }
+  if (!text || text.trim().length === 0) {
+    return { ok: false, kind: "telegram_error", error: "Message text cannot be empty." };
+  }
+  if (text.length > MAX_MESSAGE_LENGTH) {
+    return {
+      ok: false,
+      kind: "payload_too_large",
+      error: `Message length exceeds maximum Telegram limit (${MAX_MESSAGE_LENGTH}).`,
+    };
+  }
+
+  const endpoint = `${TELEGRAM_API_BASE}/bot${config.botToken}/editMessageText`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), config.timeoutMs);
+
+  try {
+    const payload: Record<string, unknown> = {
+      chat_id: config.chatId,
+      message_id: messageId,
+      text,
+    };
+    if (options?.reply_markup) payload["reply_markup"] = options.reply_markup;
+    if (options?.parse_mode) payload["parse_mode"] = options.parse_mode;
+    if (options?.disable_web_page_preview !== undefined) {
+      payload["disable_web_page_preview"] = options.disable_web_page_preview;
+    }
+
+    const res = await fetchFn(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    let rawJson: unknown;
+    try {
+      rawJson = await res.json();
+    } catch {
+      return {
+        ok: false,
+        kind: "malformed_response",
+        error: "Telegram API returned a non-JSON response.",
+        status: res.status,
+      };
+    }
+
+    const parsed = telegramApiResponseSchema.safeParse(rawJson);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        kind: "malformed_response",
+        error: "Telegram API response schema mismatch.",
+        status: res.status,
+      };
+    }
+
+    if (!res.ok || !parsed.data.ok) {
+      const description = parsed.data.description
+        ? parsed.data.description.replace(config.botToken, "[REDACTED]")
+        : "Telegram API error.";
+      const status = res.status || parsed.data.error_code;
+
+      // Editing a message to the identical text is a no-op, not a failure.
+      if (/message is not modified/i.test(description)) {
+        return { ok: true, messageId };
+      }
+
+      if (status === 429 || parsed.data.error_code === 429) {
+        const retryAfterSeconds = parsed.data.parameters?.retry_after ?? 5;
+        return {
+          ok: false,
+          kind: "rate_limited",
+          error: `Telegram error: ${description}`,
+          status: 429,
+          retryAfterSeconds,
+        };
+      }
+
+      return {
+        ok: false,
+        kind: res.ok ? "telegram_error" : "http_error",
+        error: `Telegram error: ${description}`,
+        status: res.status,
+      };
+    }
+
+    return { ok: true, messageId };
+  } catch (err: unknown) {
+    if (err instanceof Error) {
+      if (err.name === "AbortError" || controller.signal.aborted) {
+        return { ok: false, kind: "timeout", error: "Telegram request timed out." };
+      }
+      const cleanMsg = err.message.replace(config.botToken, "[REDACTED]");
+      return {
+        ok: false,
+        kind: "network",
+        error: `Network error editing Telegram message: ${cleanMsg}`,
+      };
+    }
+    return {
+      ok: false,
+      kind: "network",
+      error: "Unknown network error editing Telegram message.",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export type TelegramAnswerCallbackOptions = {
   text?: string;
   showAlert?: boolean;

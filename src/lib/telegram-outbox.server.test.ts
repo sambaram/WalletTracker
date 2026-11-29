@@ -7,6 +7,7 @@ import {
   type TelegramOutboxDb,
 } from "./telegram-outbox.server";
 import type { TelegramConfig } from "./telegram.server";
+import { DEFAULT_TRACKING_ALERT_PREFERENCES } from "./scam-detector";
 
 const VALID_SIG =
   "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKDiSZkQUc";
@@ -1058,6 +1059,7 @@ describe("processOutboxAlerts (Per-User Telegram Outbound Delivery & Fencing)", 
           },
         ],
         [{ text: "📋 Copy CA", copy_text: { text: tradedMint } }],
+        [{ text: "🔕 Mute Token 24h", callback_data: `mute:${tradedMint}` }],
       ]);
     });
   });
@@ -1378,5 +1380,145 @@ describe("processOutboxAlerts token market enrichment", () => {
 
     expect(result.sent).toBe(1);
     expect(sentTexts[0]).toContain("🟢 BUY");
+  });
+});
+
+describe("processOutboxAlerts signal filters and DCA folding", () => {
+  const MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+  const FILTER_PREFS = {
+    ...DEFAULT_TRACKING_ALERT_PREFERENCES,
+    minTradeUsd: 100,
+    minTradeSol: 0.25,
+    alertActionTypes: "both" as const,
+    marketCapFilter: "any" as const,
+    confluenceOnly: false,
+    alertOnTransfers: false,
+    dcaCooldownSeconds: 0,
+  };
+
+  function filterDb(records: AlertDeliveryRecord[], delivered: string[]) {
+    return {
+      getUserLinkedChat: async () => ({ chatId: "998877", error: null }),
+      getUserAlertPreferences: async () => FILTER_PREFS,
+      getAlertFilterState: async () => ({ mutedMints: new Set<string>(), walletMinTradeUsd: null }),
+      enqueuePendingAlerts: async (rows: AlertDeliveryRecord[]) => {
+        records.push(...rows);
+        return { count: rows.length, error: null };
+      },
+      claimPendingAlerts: async () => {
+        const claimed = records.filter((r) => r.status === "pending");
+        for (const record of claimed) {
+          record.status = "processing";
+          record.claim_version = 1;
+        }
+        return { records: claimed, error: null };
+      },
+      releaseClaimedAlert: async () => ({ success: true, error: null }),
+      markAlertDelivered: async (activityId: string) => {
+        delivered.push(activityId);
+        return { success: true, error: null };
+      },
+      markAlertFailed: async () => ({ success: true, error: null }),
+    };
+  }
+
+  it("suppresses sub-$100 swaps and plain transfers when preferences are durable", async () => {
+    const lowValueSwap: AlertActivityItem = {
+      ...makeActivity("low-swap"),
+      classification: "swap",
+      swap_direction: "buy",
+      token_mint: MINT,
+      token_amount_ui: 50,
+    };
+    const transfer: AlertActivityItem = {
+      ...makeActivity("transfer-1"),
+      classification: "transfer",
+      token_mint: MINT,
+    };
+
+    const records: AlertDeliveryRecord[] = [];
+    const delivered: string[] = [];
+    let sends = 0;
+
+    const res = await processOutboxAlerts(
+      {
+        userId: "u-filter",
+        walletId: "wallet-111",
+        walletAddress: "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
+        newActivities: [lowValueSwap, transfer],
+      },
+      {
+        db: filterDb(records, delivered),
+        readBotToken: () => "123:TOKEN",
+        resolveTokenMarket: async () => ({ [MINT]: { priceUsd: 1, symbol: "TEST" } }),
+        sendTelegramMessage: async () => {
+          sends += 1;
+          return { ok: true, messageId: 7 };
+        },
+      },
+    );
+
+    expect(res.enqueued).toBe(2);
+    expect(res.sent).toBe(0);
+    expect(sends).toBe(0);
+    expect(delivered.sort()).toEqual(["low-swap", "transfer-1"]);
+  });
+
+  it("edits the previous message for a second DCA leg instead of sending again", async () => {
+    const buy = (id: string): AlertActivityItem => ({
+      ...makeActivity(id),
+      classification: "swap",
+      swap_direction: "buy",
+      token_mint: MINT,
+      token_amount_ui: 500,
+    });
+
+    const records: AlertDeliveryRecord[] = [];
+    const delivered: string[] = [];
+    const sentTexts: string[] = [];
+    const editedTexts: string[] = [];
+    const coalesced = new Map<string, { messageId: number; text: string; updatedAtMs: number }>();
+
+    const db: TelegramOutboxDb = {
+      ...filterDb(records, delivered),
+      getUserAlertPreferences: async () => ({ ...FILTER_PREFS, dcaCooldownSeconds: 180 }),
+      getCoalescedAlert: async (key) => {
+        const cacheKey = JSON.stringify(key);
+        return coalesced.get(cacheKey) ?? null;
+      },
+      recordCoalescedAlert: async (key, messageId, text) => {
+        coalesced.set(JSON.stringify(key), { messageId, text, updatedAtMs: Date.now() });
+      },
+    };
+
+    const res = await processOutboxAlerts(
+      {
+        userId: "u-dca",
+        walletId: "wallet-111",
+        walletAddress: "A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
+        newActivities: [buy("dca-1"), buy("dca-2")],
+      },
+      {
+        db,
+        readBotToken: () => "123:TOKEN",
+        resolveTokenMarket: async () => ({ [MINT]: { priceUsd: 1, symbol: "TEST" } }),
+        sendTelegramMessage: async (text) => {
+          sentTexts.push(text);
+          return { ok: true, messageId: 42 };
+        },
+        editTelegramMessage: async (text, _cfg, messageId) => {
+          editedTexts.push(text);
+          expect(messageId).toBe(42);
+          return { ok: true, messageId };
+        },
+      },
+      { maxConcurrency: 1 },
+    );
+
+    expect(res.sent).toBe(2);
+    expect(sentTexts).toHaveLength(1);
+    expect(editedTexts).toHaveLength(1);
+    expect(editedTexts[0]).toContain("➕");
+    expect(delivered.sort()).toEqual(["dca-1", "dca-2"]);
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  editTelegramMessageText,
   readTelegramConfig,
   sendTelegramMessage,
   answerTelegramCallbackQuery,
@@ -312,9 +313,7 @@ describe("sendTelegramMessage", () => {
     });
 
     const markup = {
-      inline_keyboard: [
-        [{ text: "Solscan Tx", url: "https://solscan.io/tx/fake" }],
-      ],
+      inline_keyboard: [[{ text: "Solscan Tx", url: "https://solscan.io/tx/fake" }]],
     };
 
     const res = await sendTelegramMessage(
@@ -362,5 +361,72 @@ describe("answerTelegramCallbackQuery", () => {
       text: "Opening wallet intelligence...",
       show_alert: false,
     });
+  });
+});
+
+describe("editTelegramMessageText", () => {
+  it("calls editMessageText with chat_id, message_id, text and HTML mode", async () => {
+    let capturedEndpoint = "";
+    let capturedBody: Record<string, unknown> | null = null;
+
+    const fakeFetch = vi.fn().mockImplementation(async (endpoint, init) => {
+      capturedEndpoint = endpoint;
+      capturedBody = JSON.parse(init.body);
+      return {
+        ok: true,
+        json: async () => ({ ok: true, result: { message_id: 42 } }),
+      };
+    });
+
+    const res = await editTelegramMessageText(
+      "updated alert",
+      VALID_CONFIG,
+      42,
+      fakeFetch as unknown as typeof fetch,
+      { parse_mode: "HTML", disable_web_page_preview: true },
+    );
+
+    expect(res).toEqual({ ok: true, messageId: 42 });
+    expect(capturedEndpoint).toBe(`https://api.telegram.org/bot${VALID_TOKEN}/editMessageText`);
+    expect(capturedBody).toEqual({
+      chat_id: VALID_CHAT_ID,
+      message_id: 42,
+      text: "updated alert",
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    });
+  });
+
+  it("treats 'message is not modified' as a successful no-op", async () => {
+    const fakeFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({
+        ok: false,
+        error_code: 400,
+        description: "Bad Request: message is not modified",
+      }),
+    });
+
+    const res = await editTelegramMessageText(
+      "same text",
+      VALID_CONFIG,
+      42,
+      fakeFetch as unknown as typeof fetch,
+    );
+
+    expect(res).toEqual({ ok: true, messageId: 42 });
+  });
+
+  it("rejects invalid message ids without touching the network", async () => {
+    const fakeFetch = vi.fn();
+    const res = await editTelegramMessageText(
+      "text",
+      VALID_CONFIG,
+      0,
+      fakeFetch as unknown as typeof fetch,
+    );
+    expect(res.ok).toBe(false);
+    expect(fakeFetch).not.toHaveBeenCalled();
   });
 });

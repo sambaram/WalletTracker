@@ -13,6 +13,7 @@
 
 import {
   formatTelegramAlert,
+  formatTelegramAlertAddendum,
   buildTelegramAlertKeyboard,
   deriveAlertTokenContext,
   shouldSkipTelegramAlert,
@@ -22,6 +23,7 @@ import { unpackTokenDeltasAndIntelligence } from "./activity.functions";
 import { getBuyerConsensusForActivity } from "./token-buyer-consensus.server";
 import { shortAddress } from "./solana";
 import {
+  editTelegramMessageText,
   readTelegramConfig,
   sendTelegramMessage,
   type TelegramConfig,
@@ -46,6 +48,23 @@ import {
 } from "./wallet-alert-intel";
 import type { BurnerRotationIntel, BurnerTransferHint } from "./burner-wallet";
 import { FREE_PLAN_FEATURES, type PlanFeatures } from "./plans";
+import {
+  alertCoalesceKey,
+  CONFLUENCE_ONLY_WINDOW_SECONDS,
+  decideAlertDelivery,
+  resolveEffectiveAlertFilters,
+  type EffectiveAlertFilters,
+} from "./alert-noise";
+import {
+  buildCoalescedAlertText,
+  EMPTY_ALERT_FILTER_STATE,
+  getCoalescedAlert as readCoalescedAlert,
+  loadTelegramAlertFilterState,
+  recordCoalescedAlert as writeCoalescedAlert,
+  type AlertCoalesceKey,
+  type CoalescedAlert,
+  type TelegramAlertFilterState,
+} from "./telegram-alert-filter.server";
 
 export const MAX_ALERT_ATTEMPTS = 3;
 export const DEFAULT_LEASE_SECONDS = 120;
@@ -119,6 +138,18 @@ export interface TelegramOutboxDb {
     activityIds: string[],
   ) => Promise<{ activities: AlertActivityItem[]; error: unknown }>;
   getUserAlertPreferences?: (userId: string) => Promise<TrackingAlertPreferences | null>;
+  /** Active token mutes + this wallet's one-tap minimum override. */
+  getAlertFilterState?: (
+    userId: string,
+    walletAddress: string,
+  ) => Promise<TelegramAlertFilterState>;
+  /** Previous alert message for a DCA fold, when one is inside the window. */
+  getCoalescedAlert?: (
+    key: AlertCoalesceKey,
+    windowSeconds: number,
+  ) => Promise<CoalescedAlert | null>;
+  /** Remembers the message that the next DCA leg should edit. */
+  recordCoalescedAlert?: (key: AlertCoalesceKey, messageId: number, text: string) => Promise<void>;
 }
 
 export type AlertActivityItem = FormattableActivity & {
@@ -222,6 +253,18 @@ export function createSupabaseOutboxDb(supabase: unknown): TelegramOutboxDb {
     async getUserAlertPreferences(userId: string) {
       const res = await executeLoadTelegramAlertPreferences(userId, supabase);
       return res.durable ? res.preferences : null;
+    },
+
+    async getAlertFilterState(userId: string, walletAddress: string) {
+      return loadTelegramAlertFilterState(supabase, userId, walletAddress);
+    },
+
+    async getCoalescedAlert(key: AlertCoalesceKey, windowSeconds: number) {
+      return readCoalescedAlert(supabase, key, windowSeconds);
+    },
+
+    async recordCoalescedAlert(key: AlertCoalesceKey, messageId: number, text: string) {
+      await writeCoalescedAlert(supabase, key, messageId, text);
     },
 
     async enqueuePendingAlerts(records: AlertDeliveryRecord[]) {
@@ -448,7 +491,11 @@ export type OutboxDispatchServices = {
    * private watchlist. Optional/injectable: a null answer simply omits the
    * confluence banner.
    */
-  resolveConfluence?: (mint: string, userId?: string) => Promise<AlertConfluenceBurst | null>;
+  resolveConfluence?: (
+    mint: string,
+    userId?: string,
+    windowSeconds?: number,
+  ) => Promise<AlertConfluenceBurst | null>;
   /**
    * Tier gate: which paid alert enrichments (Wallet Intel, confluence,
    * conviction) the recipient's plan unlocks. Optional/injectable; the default
@@ -466,6 +513,14 @@ export type OutboxDispatchServices = {
   sendTelegramMessage?: (
     text: string,
     config: TelegramConfig,
+    fetchFn?: typeof fetch,
+    options?: TelegramSendOptions,
+  ) => Promise<TelegramSendResult>;
+  /** Optional seam for the DCA edit path; defaults to the real Bot API call. */
+  editTelegramMessage?: (
+    text: string,
+    config: TelegramConfig,
+    messageId: number,
     fetchFn?: typeof fetch,
     options?: TelegramSendOptions,
   ) => Promise<TelegramSendResult>;
@@ -506,12 +561,16 @@ async function defaultResolveWalletIntel(address: string): Promise<AlertWalletIn
 async function defaultResolveConfluence(
   mint: string,
   userId?: string,
+  windowSeconds?: number,
 ): Promise<AlertConfluenceBurst | null> {
   if (isVitestRuntime()) return null;
   const { getTrackedWalletBurst } = await import("./wallet-alert-intel.server");
   // Scoped to the alert recipient's own watchlist: the paid-tier promise is
   // "3 of YOUR 200 wallets", never a global crowd count.
-  return getTrackedWalletBurst(mint, { userId: userId ?? null });
+  return getTrackedWalletBurst(mint, {
+    userId: userId ?? null,
+    ...(windowSeconds ? { windowSeconds } : {}),
+  });
 }
 
 async function defaultResolveBurnerRotation(
@@ -571,6 +630,17 @@ function activityBuySol(activity: AlertActivityItem): number | null {
   } catch {
     return null;
   }
+}
+
+/** Any AML/sanctions evidence that must bypass preference-based filters. */
+function activityHasSecurityRisk(activity: AlertActivityItem): boolean {
+  const aml = activity.intelligence?.aml;
+  if (!aml) return false;
+  return (
+    (aml.signals?.length ?? 0) > 0 ||
+    (aml.sanctioned_counterparties?.length ?? 0) > 0 ||
+    (aml.flagged_programs?.length ?? 0) > 0
+  );
 }
 
 export type OutboxDispatchOptions = {
@@ -715,6 +785,18 @@ export async function processOutboxAlerts(
       userAlertPrefs = await db.getUserAlertPreferences(userId);
     } catch {
       userAlertPrefs = null;
+    }
+  }
+
+  // Advanced filters only run when the durable preference row was actually
+  // loaded. An unmigrated deployment keeps its previous behavior instead of
+  // silently switching every linked user to the new defaults.
+  let filterState: TelegramAlertFilterState = EMPTY_ALERT_FILTER_STATE;
+  if (userAlertPrefs && typeof db.getAlertFilterState === "function") {
+    try {
+      filterState = await db.getAlertFilterState(userId, walletAddress);
+    } catch {
+      filterState = EMPTY_ALERT_FILTER_STATE;
     }
   }
 
@@ -921,6 +1003,18 @@ export async function processOutboxAlerts(
   );
   const features = planFeatures ?? FREE_PLAN_FEATURES;
 
+  // Effective filters are derived from the stored row + tier contract. Null
+  // means "no durable row, keep the legacy behavior".
+  const effectiveFilters: EffectiveAlertFilters | null = userAlertPrefs
+    ? resolveEffectiveAlertFilters(userAlertPrefs, features)
+    : null;
+
+  // Confluence-only mode needs the full hour; the normal banner keeps its
+  // tight five-minute window so it still describes a burst.
+  const confluenceWindowSeconds = effectiveFilters?.confluenceOnly
+    ? CONFLUENCE_ONLY_WINDOW_SECONDS
+    : undefined;
+
   // Wallet Intelligence is resolved once per batch (one tracked wallet per
   // call); confluence once per bought mint. Both are cached and fail-open, so a
   // cold RPC or an absent migration simply omits the corresponding line, and a
@@ -946,9 +1040,9 @@ export async function processOutboxAlerts(
               mint,
               await resolveEnrichment(
                 services.resolveConfluence
-                  ? (m) => services.resolveConfluence!(m, userId)
+                  ? (m) => services.resolveConfluence!(m, userId, confluenceWindowSeconds)
                   : undefined,
-                (m) => defaultResolveConfluence(m, userId),
+                (m) => defaultResolveConfluence(m, userId, confluenceWindowSeconds),
                 mint,
               ),
             );
@@ -1017,6 +1111,47 @@ export async function processOutboxAlerts(
       return;
     }
 
+    const market = act.token_mint ? marketByMint.get(act.token_mint) : undefined;
+    const tokenAmountUi =
+      typeof act.token_amount_ui === "number" && Number.isFinite(act.token_amount_ui)
+        ? Math.abs(act.token_amount_ui)
+        : typeof act.token_amount === "number" && Number.isFinite(act.token_amount)
+          ? Math.abs(act.token_amount)
+          : null;
+    const valueUsd =
+      tokenAmountUi !== null && typeof market?.priceUsd === "number"
+        ? tokenAmountUi * market.priceUsd
+        : null;
+
+    // The product-level noise gate: swaps only, minimum value, buy/sell
+    // direction, market-cap band, token mute and confluence-only mode.
+    if (effectiveFilters) {
+      const confluence = act.token_mint
+        ? (confluenceByMint.get(act.token_mint)?.walletCount ?? null)
+        : null;
+      const decision = decideAlertDelivery(
+        {
+          classification: act.classification,
+          swapDirection: act.swap_direction ?? null,
+          tokenMint: act.token_mint ?? null,
+          valueUsd,
+          solValue: activityBuySol(act),
+          tokenMarketCapUsd: market?.marketCapUsd ?? null,
+          hasSecurityRisk: activityHasSecurityRisk(act),
+          isFreshWalletFunding: Boolean(act.intelligence?.burner_transfer),
+          tokenMuted: Boolean(act.token_mint && filterState.mutedMints.has(act.token_mint)),
+          confluenceWalletCount: confluence,
+        },
+        effectiveFilters,
+        filterState.walletMinTradeUsd,
+      );
+      if (!decision.deliver) {
+        // Filters are terminal, not retryable: keep the row out of the queue.
+        await db.markAlertDelivered(item.activity_id, claimVersion);
+        return;
+      }
+    }
+
     if (
       act.swap_direction === "buy" &&
       shouldSuppressLowConvictionBuy({
@@ -1033,23 +1168,11 @@ export async function processOutboxAlerts(
       return;
     }
 
-    const market = act.token_mint ? marketByMint.get(act.token_mint) : undefined;
-    const tokenAmountUi =
-      typeof act.token_amount_ui === "number" && Number.isFinite(act.token_amount_ui)
-        ? Math.abs(act.token_amount_ui)
-        : typeof act.token_amount === "number" && Number.isFinite(act.token_amount)
-          ? Math.abs(act.token_amount)
-          : null;
-    const valueUsd =
-      tokenAmountUi !== null && typeof market?.priceUsd === "number"
-        ? tokenAmountUi * market.priceUsd
-        : null;
-
     // KOL / smart-money consensus: cached per token for 60s. Null (missing
     // migration, DB unavailable, SELL context) simply omits the line.
     const buyerConsensus = await getBuyerConsensusForActivity(act);
 
-    const message = formatTelegramAlert({
+    const alertPayload: FormattableActivity = {
       signature: act.signature,
       status: act.status,
       classification: act.classification,
@@ -1086,7 +1209,8 @@ export async function processOutboxAlerts(
             buyer_window_hours: buyerConsensus.windowHours,
           }
         : {}),
-    });
+    };
+    const message = formatTelegramAlert(alertPayload);
 
     if (!message) {
       await db.markAlertFailed(
@@ -1123,6 +1247,63 @@ export async function processOutboxAlerts(
       return;
     }
 
+    // DCA / split-order folding: if this wallet already alerted on the same
+    // token+side inside the cooldown, append the new leg to that message
+    // instead of sending another one. The edit is best-effort; a failure falls
+    // through to a normal send.
+    const coalesceKey =
+      effectiveFilters &&
+      effectiveFilters.dcaCooldownSeconds > 0 &&
+      act.classification.toLowerCase() === "swap" &&
+      act.token_mint
+        ? alertCoalesceKey({
+            userId,
+            walletAddress,
+            tokenMint: act.token_mint,
+            side: act.swap_direction ?? "swap",
+          })
+        : null;
+    if (coalesceKey && typeof db.getCoalescedAlert === "function") {
+      let prior: CoalescedAlert | null = null;
+      try {
+        prior = await db.getCoalescedAlert(coalesceKey, effectiveFilters!.dcaCooldownSeconds);
+      } catch {
+        prior = null;
+      }
+      if (prior) {
+        const addendum = formatTelegramAlertAddendum(alertPayload);
+        const nextText = buildCoalescedAlertText(prior, addendum);
+        if (nextText) {
+          const editFn = services.editTelegramMessage ?? editTelegramMessageText;
+          const editRes = await editFn(nextText, targetConfig, prior.messageId, fetch, {
+            disable_web_page_preview: true,
+          });
+          if (editRes.ok) {
+            try {
+              await db.recordCoalescedAlert?.(coalesceKey, prior.messageId, nextText);
+            } catch {
+              // The next leg simply sends a new message.
+            }
+            const { success } = await db.markAlertDelivered(item.activity_id, claimVersion);
+            if (success) sentCount++;
+            return;
+          }
+          if (editRes.kind === "rate_limited" || editRes.status === 429) {
+            const retryAfterSeconds = Math.max(1, editRes.retryAfterSeconds ?? 5);
+            rateLimitCooldownSeconds = Math.max(rateLimitCooldownSeconds, retryAfterSeconds);
+            chatCooldownUntil.set(
+              latestChatId,
+              (options.now?.() ?? Date.now()) + retryAfterSeconds * 1000,
+            );
+            await db.releaseClaimedAlert(item.activity_id, claimVersion);
+            return;
+          }
+          // Any other edit error (too old, deleted message) falls through to a
+          // fresh send below.
+        }
+      }
+    }
+
     try {
       const res = await sendFn(message, targetConfig, fetch, {
         // A Solscan URL expands into a full-height preview card on mobile and
@@ -1134,6 +1315,13 @@ export async function processOutboxAlerts(
         const { success } = await db.markAlertDelivered(item.activity_id, claimVersion);
         if (success) {
           sentCount++;
+        }
+        if (coalesceKey && res.messageId) {
+          try {
+            await db.recordCoalescedAlert?.(coalesceKey, res.messageId, message);
+          } catch {
+            // Best-effort: the next DCA leg sends a new message.
+          }
         }
       } else {
         if (res.kind === "rate_limited" || res.status === 429) {

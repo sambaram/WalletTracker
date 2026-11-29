@@ -53,7 +53,14 @@ describe("BillingStatusCard Component", () => {
         isActivePro: false,
         isPaid: false,
         isTrial: false,
-        features: { walletIntel: false, confluence: false, conviction: false },
+        features: {
+          walletIntel: false,
+          confluence: false,
+          conviction: false,
+          customAlertFilters: false,
+          marketCapFilter: false,
+          confluenceOnly: false,
+        },
         currentPeriodEnd: null,
       },
     });
@@ -69,7 +76,9 @@ describe("BillingStatusCard Component", () => {
     expect(screen.getByText("Core activity")).toBeInTheDocument();
     expect(screen.getByText("Daily sync sweep")).toBeInTheDocument();
     expect(screen.queryByText("Real-time dashboard")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: new RegExp(`Upgrade to ${PLAN_NAMES.pro}`, "i") })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: new RegExp(`Upgrade to ${PLAN_NAMES.pro}`, "i") }),
+    ).toBeInTheDocument();
   });
 
   it("2. Renders Active Pro Pilot entitlement state with expiration date", async () => {
@@ -82,7 +91,14 @@ describe("BillingStatusCard Component", () => {
         isActivePro: true,
         isPaid: true,
         isTrial: false,
-        features: { walletIntel: true, confluence: true, conviction: true },
+        features: {
+          walletIntel: true,
+          confluence: true,
+          conviction: true,
+          customAlertFilters: true,
+          marketCapFilter: true,
+          confluenceOnly: true,
+        },
         currentPeriodEnd: futureDate,
       },
     });
@@ -95,7 +111,9 @@ describe("BillingStatusCard Component", () => {
     expect(screen.getByText("Real-time notifications")).toBeInTheDocument();
     expect(screen.getByText("Sync Cadence")).toBeInTheDocument();
     expect(screen.getByText("Dispatch Speed")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: new RegExp(`Extend ${PLAN_NAMES.pro}`, "i") })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: new RegExp(`Extend ${PLAN_NAMES.pro}`, "i") }),
+    ).toBeInTheDocument();
   });
 
   it("3. Displays unavailable status when server entitlement fails", async () => {
@@ -118,7 +136,14 @@ describe("BillingStatusCard Component", () => {
         isActivePro: false,
         isPaid: false,
         isTrial: false,
-        features: { walletIntel: false, confluence: false, conviction: false },
+        features: {
+          walletIntel: false,
+          confluence: false,
+          conviction: false,
+          customAlertFilters: false,
+          marketCapFilter: false,
+          confluenceOnly: false,
+        },
         currentPeriodEnd: null,
       },
     });
@@ -137,7 +162,9 @@ describe("BillingStatusCard Component", () => {
 
     renderWithClient(<BillingStatusCard />);
 
-    const invoiceBtn = await screen.findByRole("button", { name: new RegExp(`Upgrade to ${PLAN_NAMES.pro}`, "i") });
+    const invoiceBtn = await screen.findByRole("button", {
+      name: new RegExp(`Upgrade to ${PLAN_NAMES.pro}`, "i"),
+    });
     fireEvent.click(invoiceBtn);
 
     // Displays amount in SOL computed from lamports (50,000,000 = 0.050 SOL)
@@ -155,7 +182,14 @@ describe("BillingStatusCard Component", () => {
         isActivePro: false,
         isPaid: false,
         isTrial: false,
-        features: { walletIntel: false, confluence: false, conviction: false },
+        features: {
+          walletIntel: false,
+          confluence: false,
+          conviction: false,
+          customAlertFilters: false,
+          marketCapFilter: false,
+          confluenceOnly: false,
+        },
         currentPeriodEnd: null,
       },
     });
@@ -180,7 +214,9 @@ describe("BillingStatusCard Component", () => {
 
     renderWithClient(<BillingStatusCard />);
 
-    const invoiceBtn = await screen.findByRole("button", { name: new RegExp(`Upgrade to ${PLAN_NAMES.pro}`, "i") });
+    const invoiceBtn = await screen.findByRole("button", {
+      name: new RegExp(`Upgrade to ${PLAN_NAMES.pro}`, "i"),
+    });
     fireEvent.click(invoiceBtn);
 
     const sigInput = await screen.findByPlaceholderText(/Solana transaction signature/i);
@@ -220,7 +256,14 @@ describe("BillingStatusCard Component", () => {
         isActivePro: false,
         isPaid: false,
         isTrial: false,
-        features: { walletIntel: false, confluence: false, conviction: false },
+        features: {
+          walletIntel: false,
+          confluence: false,
+          conviction: false,
+          customAlertFilters: false,
+          marketCapFilter: false,
+          confluenceOnly: false,
+        },
         currentPeriodEnd: null,
       },
     });
@@ -240,7 +283,14 @@ describe("BillingStatusCard Component", () => {
         isActivePro: false,
         isPaid: false,
         isTrial: false,
-        features: { walletIntel: false, confluence: false, conviction: false },
+        features: {
+          walletIntel: false,
+          confluence: false,
+          conviction: false,
+          customAlertFilters: false,
+          marketCapFilter: false,
+          confluenceOnly: false,
+        },
         currentPeriodEnd: null,
       },
     });
@@ -260,7 +310,9 @@ describe("BillingStatusCard Component", () => {
 
     renderWithClient(<BillingStatusCard />);
 
-    const invoiceBtn = await screen.findByRole("button", { name: new RegExp(`Upgrade to ${PLAN_NAMES.pro}`, "i") });
+    const invoiceBtn = await screen.findByRole("button", {
+      name: new RegExp(`Upgrade to ${PLAN_NAMES.pro}`, "i"),
+    });
     fireEvent.click(invoiceBtn);
 
     expect(await screen.findByText("Expired")).toBeInTheDocument();
@@ -279,7 +331,14 @@ describe("BillingStatusCard Component", () => {
         isActivePro: false,
         isPaid: false,
         isTrial: false,
-        features: { walletIntel: false, confluence: false, conviction: false },
+        features: {
+          walletIntel: false,
+          confluence: false,
+          conviction: false,
+          customAlertFilters: false,
+          marketCapFilter: false,
+          confluenceOnly: false,
+        },
         currentPeriodEnd: null,
         billingEnabled: false,
       },

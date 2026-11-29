@@ -354,22 +354,133 @@ export type Database = {
       };
       telegram_links: {
         Row: {
+          alert_action_types: string;
+          alert_on_aml_threat: boolean;
+          alert_on_first_token_buy: boolean;
+          alert_on_transfers: boolean;
           chat_id: string;
+          confluence_only: boolean;
+          dca_cooldown_seconds: number;
+          hide_micro_dust: boolean;
+          hide_observed_only: boolean;
           linked_at: string;
+          market_cap_filter: string;
+          min_conviction_multiple: number;
+          min_sol_threshold: number;
+          min_trade_sol: number;
+          min_trade_usd: number;
           updated_at: string;
           user_id: string;
         };
         Insert: {
+          alert_action_types?: string;
+          alert_on_aml_threat?: boolean;
+          alert_on_first_token_buy?: boolean;
+          alert_on_transfers?: boolean;
           chat_id: string;
+          confluence_only?: boolean;
+          dca_cooldown_seconds?: number;
+          hide_micro_dust?: boolean;
+          hide_observed_only?: boolean;
           linked_at?: string;
+          market_cap_filter?: string;
+          min_conviction_multiple?: number;
+          min_sol_threshold?: number;
+          min_trade_sol?: number;
+          min_trade_usd?: number;
           updated_at?: string;
           user_id: string;
         };
         Update: {
+          alert_action_types?: string;
+          alert_on_aml_threat?: boolean;
+          alert_on_first_token_buy?: boolean;
+          alert_on_transfers?: boolean;
           chat_id?: string;
+          confluence_only?: boolean;
+          dca_cooldown_seconds?: number;
+          hide_micro_dust?: boolean;
+          hide_observed_only?: boolean;
           linked_at?: string;
+          market_cap_filter?: string;
+          min_conviction_multiple?: number;
+          min_sol_threshold?: number;
+          min_trade_sol?: number;
+          min_trade_usd?: number;
           updated_at?: string;
           user_id?: string;
+        };
+        Relationships: [];
+      };
+      telegram_token_mutes: {
+        Row: {
+          created_at: string;
+          muted_until: string;
+          token_mint: string;
+          user_id: string;
+        };
+        Insert: {
+          created_at?: string;
+          muted_until: string;
+          token_mint: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          muted_until?: string;
+          token_mint?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      telegram_wallet_alert_overrides: {
+        Row: {
+          min_trade_usd: number;
+          updated_at: string;
+          user_id: string;
+          wallet_address: string;
+        };
+        Insert: {
+          min_trade_usd: number;
+          updated_at?: string;
+          user_id: string;
+          wallet_address: string;
+        };
+        Update: {
+          min_trade_usd?: number;
+          updated_at?: string;
+          user_id?: string;
+          wallet_address?: string;
+        };
+        Relationships: [];
+      };
+      telegram_alert_coalescing: {
+        Row: {
+          message_id: number;
+          message_text: string;
+          side: string;
+          token_mint: string;
+          updated_at: string;
+          user_id: string;
+          wallet_address: string;
+        };
+        Insert: {
+          message_id: number;
+          message_text: string;
+          side: string;
+          token_mint: string;
+          updated_at?: string;
+          user_id: string;
+          wallet_address: string;
+        };
+        Update: {
+          message_id?: number;
+          message_text?: string;
+          side?: string;
+          token_mint?: string;
+          updated_at?: string;
+          user_id?: string;
+          wallet_address?: string;
         };
         Relationships: [];
       };

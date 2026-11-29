@@ -265,6 +265,19 @@ export function createCronNoiseFilteredOutboxDb(
     ...(base.getActivityDetailsForAlerts
       ? { getActivityDetailsForAlerts: base.getActivityDetailsForAlerts.bind(base) }
       : {}),
+    // The wrapper must not strip the outbox's per-user gates: preferences,
+    // one-tap mutes/thresholds and the DCA message registry all live on the
+    // base adapter.
+    ...(base.getUserAlertPreferences
+      ? { getUserAlertPreferences: base.getUserAlertPreferences.bind(base) }
+      : {}),
+    ...(base.getAlertFilterState
+      ? { getAlertFilterState: base.getAlertFilterState.bind(base) }
+      : {}),
+    ...(base.getCoalescedAlert ? { getCoalescedAlert: base.getCoalescedAlert.bind(base) } : {}),
+    ...(base.recordCoalescedAlert
+      ? { recordCoalescedAlert: base.recordCoalescedAlert.bind(base) }
+      : {}),
   };
 
   return Object.assign(wrapped, {

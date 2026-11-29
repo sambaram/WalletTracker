@@ -858,6 +858,9 @@ describe("billing.functions server operations", () => {
         walletIntel: true,
         confluence: false,
         conviction: false,
+        customAlertFilters: true,
+        marketCapFilter: false,
+        confluenceOnly: false,
       });
     });
 
@@ -877,6 +880,9 @@ describe("billing.functions server operations", () => {
         walletIntel: true,
         confluence: true,
         conviction: true,
+        customAlertFilters: true,
+        marketCapFilter: true,
+        confluenceOnly: true,
       });
     });
 

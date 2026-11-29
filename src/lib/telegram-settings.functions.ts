@@ -13,6 +13,15 @@ import {
   maskChatId,
 } from "./telegram-link.server";
 import { DEFAULT_TRACKING_ALERT_PREFERENCES, type TrackingAlertPreferences } from "./scam-detector";
+import {
+  MAX_CONFIGURABLE_TRADE_USD,
+  normalizeDcaCooldownSeconds,
+  normalizeMinTradeSol,
+  normalizeMinTradeUsd,
+  parseAlertActionType,
+  parseAlertMarketCapFilter,
+} from "./alert-noise";
+import type { PlanFeatures } from "./plans";
 
 const DEFAULT_TELEGRAM_BOT_USERNAME = "CADELYTbot";
 const TELEGRAM_BOT_TOKEN_RE = /^\d+:[A-Za-z0-9_-]+$/;
@@ -26,6 +35,13 @@ export const TELEGRAM_ALERT_PREFERENCE_COLUMNS = [
   "min_sol_threshold",
   "min_conviction_multiple",
   "alert_on_first_token_buy",
+  "min_trade_usd",
+  "min_trade_sol",
+  "alert_action_types",
+  "market_cap_filter",
+  "confluence_only",
+  "alert_on_transfers",
+  "dca_cooldown_seconds",
 ] as const;
 
 export type TelegramAlertPreferences = TrackingAlertPreferences;
@@ -34,6 +50,8 @@ export type TelegramAlertPreferencesResult = {
   ok: boolean;
   durable: boolean;
   preferences: TelegramAlertPreferences;
+  /** Resolved tier capabilities; the settings UI uses these to lock Pro-only rows. */
+  features?: PlanFeatures;
   error?: string;
 };
 
@@ -111,6 +129,31 @@ export function normalizeTelegramAlertPreferences(
       row["alertOnFirstTokenBuy"] ?? row["alert_on_first_token_buy"],
       fallback.alertOnFirstTokenBuy,
     ),
+    minTradeUsd: normalizeMinTradeUsd(
+      row["minTradeUsd"] ?? row["min_trade_usd"],
+      fallback.minTradeUsd,
+    ),
+    minTradeSol: normalizeMinTradeSol(
+      row["minTradeSol"] ?? row["min_trade_sol"],
+      fallback.minTradeSol,
+    ),
+    alertActionTypes: parseAlertActionType(
+      row["alertActionTypes"] ?? row["alert_action_types"] ?? fallback.alertActionTypes,
+    ),
+    marketCapFilter: parseAlertMarketCapFilter(
+      row["marketCapFilter"] ?? row["market_cap_filter"] ?? fallback.marketCapFilter,
+    ),
+    confluenceOnly: readBoolean(
+      row["confluenceOnly"] ?? row["confluence_only"],
+      fallback.confluenceOnly,
+    ),
+    alertOnTransfers: readBoolean(
+      row["alertOnTransfers"] ?? row["alert_on_transfers"],
+      fallback.alertOnTransfers,
+    ),
+    dcaCooldownSeconds: normalizeDcaCooldownSeconds(
+      row["dcaCooldownSeconds"] ?? row["dca_cooldown_seconds"] ?? fallback.dcaCooldownSeconds,
+    ),
   };
 }
 
@@ -122,6 +165,13 @@ export const telegramAlertPreferencePatchSchema = z
     minSolThreshold: z.number().finite().min(0).max(MAX_MIN_SOL_THRESHOLD).optional(),
     minConvictionMultiple: z.number().finite().min(0).max(MAX_MIN_CONVICTION_MULTIPLE).optional(),
     alertOnFirstTokenBuy: z.boolean().optional(),
+    minTradeUsd: z.number().finite().min(0).max(MAX_CONFIGURABLE_TRADE_USD).optional(),
+    minTradeSol: z.number().finite().min(0).max(MAX_MIN_SOL_THRESHOLD).optional(),
+    alertActionTypes: z.enum(["buy", "sell", "both"]).optional(),
+    marketCapFilter: z.enum(["any", "under_5m", "over_10m"]).optional(),
+    confluenceOnly: z.boolean().optional(),
+    alertOnTransfers: z.boolean().optional(),
+    dcaCooldownSeconds: z.number().finite().min(0).max(900).optional(),
   })
   .strict();
 
@@ -232,6 +282,27 @@ export async function executeUpdateTelegramAlertPreferences(
   }
   if (patch.alertOnFirstTokenBuy !== undefined) {
     dbPatch["alert_on_first_token_buy"] = merged.alertOnFirstTokenBuy;
+  }
+  if (patch.minTradeUsd !== undefined) {
+    dbPatch["min_trade_usd"] = merged.minTradeUsd;
+  }
+  if (patch.minTradeSol !== undefined) {
+    dbPatch["min_trade_sol"] = merged.minTradeSol;
+  }
+  if (patch.alertActionTypes !== undefined) {
+    dbPatch["alert_action_types"] = merged.alertActionTypes;
+  }
+  if (patch.marketCapFilter !== undefined) {
+    dbPatch["market_cap_filter"] = merged.marketCapFilter;
+  }
+  if (patch.confluenceOnly !== undefined) {
+    dbPatch["confluence_only"] = merged.confluenceOnly;
+  }
+  if (patch.alertOnTransfers !== undefined) {
+    dbPatch["alert_on_transfers"] = merged.alertOnTransfers;
+  }
+  if (patch.dcaCooldownSeconds !== undefined) {
+    dbPatch["dca_cooldown_seconds"] = merged.dcaCooldownSeconds;
   }
 
   if (Object.keys(dbPatch).length === 0) {
@@ -444,7 +515,14 @@ export const getTelegramAlertPreferences = createServerFn({ method: "GET" })
     } catch {
       // fallback
     }
-    return executeLoadTelegramAlertPreferences(context.userId, clientToUse);
+    const result = await executeLoadTelegramAlertPreferences(context.userId, clientToUse);
+    try {
+      const { resolveUserPlanFeatures } = await import("./plan-entitlement.server");
+      return { ...result, features: await resolveUserPlanFeatures(context.userId) };
+    } catch {
+      // A plan lookup failure must not hide the user's stored preferences.
+      return result;
+    }
   });
 
 export const updateTelegramAlertPreferences = createServerFn({ method: "POST" })
@@ -464,6 +542,29 @@ export const updateTelegramAlertPreferences = createServerFn({ method: "POST" })
       };
     }
     return executeUpdateTelegramAlertPreferences(context.userId, data, adminClient);
+  });
+
+/**
+ * Clears every one-tap "$500+" per-wallet shortcut for the caller. The global
+ * minimum-trade setting remains untouched; this just un-does shortcuts that
+ * were added from alert buttons.
+ */
+export const clearTelegramWalletAlertOverrides = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { error } = await supabaseAdmin
+        .from("telegram_wallet_alert_overrides")
+        .delete()
+        .eq("user_id", context.userId);
+      if (error) {
+        return { ok: false, error: "Could not reset per-wallet filters." };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Could not reset per-wallet filters." };
+    }
   });
 
 /**

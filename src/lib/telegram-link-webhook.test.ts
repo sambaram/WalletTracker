@@ -123,8 +123,56 @@ describe("parseTelegramActionUpdate", () => {
     const res = parseTelegramActionUpdate(cbPayload);
     expect(res).toEqual({
       kind: "ignored",
-      reason: "callback actions are disabled",
+      reason: "unsupported callback action",
     });
+  });
+
+  it("parses the mute-token callback without accepting other actions", () => {
+    const res = parseTelegramActionUpdate({
+      update_id: 104,
+      callback_query: {
+        id: "cb_mute_1",
+        data: `mute:${mint}`,
+        message: { chat: { id: 778899 } },
+      },
+    });
+
+    expect(res).toEqual({
+      kind: "callback_mute",
+      chatId: "778899",
+      callbackQueryId: "cb_mute_1",
+      tokenMint: mint,
+    });
+  });
+
+  it("parses the per-wallet minimum callback and bounds the amount", () => {
+    const wallet = "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9";
+    const res = parseTelegramActionUpdate({
+      update_id: 105,
+      callback_query: {
+        id: "cb_min_1",
+        data: `min:500:${wallet}`,
+        message: { chat: { id: 778899 } },
+      },
+    });
+
+    expect(res).toEqual({
+      kind: "callback_min",
+      chatId: "778899",
+      callbackQueryId: "cb_min_1",
+      minTradeUsd: 500,
+      walletAddress: wallet,
+    });
+
+    const outOfRange = parseTelegramActionUpdate({
+      update_id: 106,
+      callback_query: {
+        id: "cb_min_2",
+        data: `min:99999:${wallet}`,
+        message: { chat: { id: 778899 } },
+      },
+    });
+    expect(outOfRange.kind).toBe("ignored");
   });
 
   it("does not recognize legacy execution commands", () => {

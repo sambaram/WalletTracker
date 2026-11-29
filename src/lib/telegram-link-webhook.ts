@@ -123,8 +123,24 @@ export type TelegramActionUpdate =
   | { kind: "referral"; chatId: string; referrerCode: string }
   | { kind: "points_command"; chatId: string }
   | { kind: "command"; chatId: string; command: string }
+  | {
+      kind: "callback_mute";
+      chatId: string;
+      callbackQueryId: string;
+      tokenMint: string;
+    }
+  | {
+      kind: "callback_min";
+      chatId: string;
+      callbackQueryId: string;
+      minTradeUsd: number;
+      walletAddress: string;
+    }
   | { kind: "ignored"; reason: string }
   | { kind: "invalid"; reason: string };
+
+const CALLBACK_MUTE_RE = /^mute:([1-9A-HJ-NP-Za-km-z]{32,44})$/;
+const CALLBACK_MIN_RE = /^min:(\d{1,5}):([1-9A-HJ-NP-Za-km-z]{32,44})$/;
 
 type CallbackQueryUpdate = {
   callback_query?: {
@@ -138,7 +154,7 @@ type CallbackQueryUpdate = {
 
 /**
  * Parses any incoming Telegram update, handling:
- * 1. Callback queries that carry no executable action.
+ * 1. The two alert-filter callback buttons (mute token / raise wallet minimum).
  * 2. `/start <token>` account linking tokens.
  * 3. `/start ref_<code_or_wallet>` referral onboarding.
  * 4. Bot commands (`/start`, `/help`, `/status`, `/referral`).
@@ -148,7 +164,8 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
     return { kind: "invalid", reason: "not an object" };
   }
 
-  // 1. Callback queries are acknowledged but carry no executable action.
+  // 1. Callback queries: ONLY the two alert-filter shortcuts are actionable.
+  //    Anything else (legacy execution data, unknown namespaces) is ignored.
   const cbUpdate = update as CallbackQueryUpdate;
   if (cbUpdate.callback_query && typeof cbUpdate.callback_query === "object") {
     const cb = cbUpdate.callback_query;
@@ -166,9 +183,33 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
       return { kind: "invalid", reason: "missing callback query id or chat id" };
     }
 
+    const muteMatch = CALLBACK_MUTE_RE.exec(rawData);
+    if (muteMatch?.[1]) {
+      return {
+        kind: "callback_mute",
+        chatId,
+        callbackQueryId: queryId,
+        tokenMint: muteMatch[1],
+      };
+    }
+
+    const minMatch = CALLBACK_MIN_RE.exec(rawData);
+    if (minMatch?.[1] && minMatch[2]) {
+      const minTradeUsd = Number(minMatch[1]);
+      if (Number.isFinite(minTradeUsd) && minTradeUsd >= 50 && minTradeUsd <= 5_000) {
+        return {
+          kind: "callback_min",
+          chatId,
+          callbackQueryId: queryId,
+          minTradeUsd,
+          walletAddress: minMatch[2],
+        };
+      }
+    }
+
     return {
       kind: "ignored",
-      reason: rawData ? "callback actions are disabled" : "missing callback data",
+      reason: rawData ? "unsupported callback action" : "missing callback data",
     };
   }
 

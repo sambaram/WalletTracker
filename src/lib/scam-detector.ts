@@ -138,6 +138,9 @@ export type SpamTokenDetectionOptions = {
   repeatedFailureThreshold?: number;
 };
 
+export type AlertActionTypes = "buy" | "sell" | "both";
+export type AlertMarketCapFilter = "any" | "under_5m" | "over_10m";
+
 export type TrackingAlertPreferences = {
   hideObservedOnly: boolean;
   hideMicroDust: boolean;
@@ -152,6 +155,20 @@ export type TrackingAlertPreferences = {
   minConvictionMultiple: number;
   /** Keep the first buy of a mint visible even below the size multiple. */
   alertOnFirstTokenBuy: boolean;
+  /** Minimum trade size in USD; Free is pinned to $100 by `alert-noise.ts`. */
+  minTradeUsd: number;
+  /** SOL fallback used only when a USD value cannot be established. */
+  minTradeSol: number;
+  /** Which swap directions are delivered. Free is pinned to buy-only. */
+  alertActionTypes: AlertActionTypes;
+  /** Market-cap band (Pro). "under_5m" / "over_10m" / "any". */
+  marketCapFilter: AlertMarketCapFilter;
+  /** Pro: deliver only 2+ wallet confluence BUYs inside the look-back window. */
+  confluenceOnly: boolean;
+  /** Deliver plain transfers / fresh-wallet funding (default off). */
+  alertOnTransfers: boolean;
+  /** Fold split/DCA orders for one wallet+token into one message. 0 = off. */
+  dcaCooldownSeconds: number;
 };
 
 export const DEFAULT_TRACKING_ALERT_PREFERENCES: Readonly<TrackingAlertPreferences> = {
@@ -161,6 +178,13 @@ export const DEFAULT_TRACKING_ALERT_PREFERENCES: Readonly<TrackingAlertPreferenc
   minSolThreshold: 0,
   minConvictionMultiple: 0,
   alertOnFirstTokenBuy: true,
+  minTradeUsd: 100,
+  minTradeSol: 0.25,
+  alertActionTypes: "both",
+  marketCapFilter: "any",
+  confluenceOnly: false,
+  alertOnTransfers: false,
+  dcaCooldownSeconds: 180,
 };
 
 export type TrackingClassificationContext = {

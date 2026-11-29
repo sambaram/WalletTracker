@@ -28,13 +28,14 @@ import { createObservationMeshServices } from "./observation-mesh.server";
 import { shortAddress } from "./solana";
 import type { RawTransaction, SignatureInfo } from "./solana-rpc.server";
 import { createSupabaseOutboxDb, readBotTokenFromEnv } from "./telegram-outbox.server";
-import { sendTelegramMessage } from "./telegram.server";
+import { editTelegramMessageText, sendTelegramMessage } from "./telegram.server";
 import { getTokenBuyerConsensus, type TokenBuyerConsensus } from "./token-buyer-consensus.server";
 import { getTrackedWalletBurst, getWalletAlertIntel } from "./wallet-alert-intel.server";
 import { resolveUserPlanFeatures } from "./plan-entitlement.server";
 import { FREE_PLAN_FEATURES } from "./plans";
 import {
   computeBuyConviction,
+  formatAlertActionLabel,
   formatConfluenceLine,
   formatConvictionLine,
   formatFreshWalletLine,
@@ -43,6 +44,19 @@ import {
   type AlertConfluenceBurst,
   type AlertWalletIntel,
 } from "./wallet-alert-intel";
+import {
+  alertCoalesceKey,
+  CONFLUENCE_ONLY_WINDOW_SECONDS,
+  decideAlertDelivery,
+  resolveEffectiveAlertFilters,
+} from "./alert-noise";
+import {
+  buildCoalescedAlertText,
+  EMPTY_ALERT_FILTER_STATE,
+  getCoalescedAlert as readCoalescedAlert,
+  loadTelegramAlertFilterState,
+  recordCoalescedAlert as writeCoalescedAlert,
+} from "./telegram-alert-filter.server";
 
 export const QUICKNODE_STREAM_WEBHOOK_PATH = "/api/webhooks/quicknode-stream";
 export const MIN_SOL_SWAP_THRESHOLD = 0.001;
@@ -712,6 +726,8 @@ export type PureSwapAlertExtras = {
   confluence?: AlertConfluenceBurst | null;
   /** Wallet Intelligence for the alerting wallet. */
   walletIntel?: AlertWalletIntel | null;
+  /** USD value of the quote leg; >= $1,000 escalates to the whale headline. */
+  valueUsd?: number | null;
 };
 
 export function formatPureSwapTelegramAlert(
@@ -720,9 +736,12 @@ export function formatPureSwapTelegramAlert(
   extras: PureSwapAlertExtras = {},
 ): string {
   const isBuy = grouped.side === "BUY";
-  const badge = isBuy
-    ? `🟢 <b>BUY SWAP · ${grouped.dexName}</b>`
-    : `🔴 <b>SELL SWAP · ${grouped.dexName}</b>`;
+  const whaleLabel = formatAlertActionLabel(isBuy ? "buy" : "sell", extras.valueUsd ?? null);
+  const badge = whaleLabel.startsWith("🐳")
+    ? `${whaleLabel} <b>SWAP · ${escapeTelegramHtml(grouped.dexName)}</b>`
+    : isBuy
+      ? `🟢 <b>BUY SWAP · ${grouped.dexName}</b>`
+      : `🔴 <b>SELL SWAP · ${grouped.dexName}</b>`;
   const cleanLabel = grouped.walletLabel?.trim();
   const walletTitle = cleanLabel
     ? `${escapeTelegramHtml(cleanLabel)} (<code>${shortAddress(grouped.walletAddress, 4)}</code>)`
@@ -766,6 +785,17 @@ export function formatPureSwapTelegramAlert(
     "",
     `<a href="https://solscan.io/tx/${grouped.latestSignature}">Solscan Tx</a> · <a href="https://dexscreener.com/solana/${grouped.tokenMint}">DexScreener</a>`,
   ].join("\n");
+}
+
+/** One line appended when a DCA/split leg is folded into the previous alert. */
+export function formatPureSwapAddendum(
+  grouped: GroupedSwapAlert,
+  valueUsd: number | null = null,
+): string {
+  const label = formatAlertActionLabel(grouped.side === "BUY" ? "buy" : "sell", valueUsd);
+  const decimals = grouped.quoteAsset === "USDC" ? 2 : 4;
+  const amount = Math.abs(grouped.totalQuoteDelta).toFixed(decimals);
+  return `➕ <b>${label}</b> <code>${amount} ${grouped.quoteAsset}</code> · ${escapeTelegramHtml(grouped.dexName)}`;
 }
 
 async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise<void> {
@@ -816,27 +846,20 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
     return;
   }
 
-  if (typeof outboxDb.getUserAlertPreferences === "function") {
-    const prefs = await outboxDb.getUserAlertPreferences(grouped.userId).catch(() => null);
-    if (
-      prefs &&
-      grouped.quoteAsset === "SOL" &&
-      prefs.minSolThreshold > 0 &&
-      Math.abs(grouped.totalQuoteDelta) < prefs.minSolThreshold
-    ) {
-      return;
-    }
+  // Load the preference row once; both the legacy SOL floor and the new
+  // signal filters read from it.
+  const alertPrefs =
+    typeof outboxDb.getUserAlertPreferences === "function"
+      ? await outboxDb.getUserAlertPreferences(grouped.userId).catch(() => null)
+      : null;
+  if (
+    alertPrefs &&
+    grouped.quoteAsset === "SOL" &&
+    alertPrefs.minSolThreshold > 0 &&
+    Math.abs(grouped.totalQuoteDelta) < alertPrefs.minSolThreshold
+  ) {
+    return;
   }
-
-  const { buildTelegramAlertKeyboard } = await import("./telegram-alert");
-  const replyMarkup = buildTelegramAlertKeyboard({
-    tokenMint: grouped.tokenMint,
-    signature: grouped.latestSignature,
-    walletAddress: grouped.walletAddress,
-  });
-
-  const buyerConsensus =
-    grouped.side === "BUY" ? await getTokenBuyerConsensus(grouped.tokenMint) : null;
 
   // Tier gate — identical table to the outbox path: Free receives no Wallet
   // Intel, Starter receives no confluence banner, and the conviction baseline is
@@ -844,24 +867,83 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
   const planFeatures = await resolveUserPlanFeatures(grouped.userId).catch(
     () => FREE_PLAN_FEATURES,
   );
+  const effectiveFilters = alertPrefs
+    ? resolveEffectiveAlertFilters(alertPrefs, planFeatures)
+    : null;
+  const filterState = alertPrefs
+    ? await loadTelegramAlertFilterState(supabaseAdmin, grouped.userId, grouped.walletAddress)
+    : EMPTY_ALERT_FILTER_STATE;
+
+  // Market data powers the USD minimum, the market-cap band and the whale
+  // headline. Confluence and wallet intel are independent lookups; run all
+  // three concurrently so a real-time alert is not delayed by serial I/O.
+  const marketPromise = (async (): Promise<{
+    tokenMarket: { marketCapUsd?: number | null } | undefined;
+    solPriceUsd: number | null;
+  }> => {
+    if (!effectiveFilters) return { tokenMarket: undefined, solPriceUsd: null };
+    try {
+      const { resolveTokenMarketSnapshots } = await import("./token-intelligence.server");
+      const snapshots = await resolveTokenMarketSnapshots([grouped.tokenMint, WSOL_MINT]);
+      return {
+        tokenMarket: snapshots[grouped.tokenMint],
+        solPriceUsd: snapshots[WSOL_MINT]?.priceUsd ?? null,
+      };
+    } catch {
+      // Leave the USD value unknown.
+      return { tokenMarket: undefined, solPriceUsd: null };
+    }
+  })();
 
   // Multi-wallet confluence + wallet intelligence are fail-open: a cold cache or
   // an absent migration yields null and the alert prints exactly as before.
-  const [confluence, walletIntelRaw, alertPrefs] = await Promise.all([
+  const confluencePromise =
     grouped.side === "BUY" && planFeatures.confluence
-      ? getTrackedWalletBurst(grouped.tokenMint, { userId: grouped.userId }).catch(() => null)
-      : Promise.resolve(null),
-    planFeatures.walletIntel
-      ? getWalletAlertIntel(grouped.walletAddress).catch(() => null)
-      : Promise.resolve(null),
-    grouped.side === "BUY" && typeof outboxDb.getUserAlertPreferences === "function"
-      ? outboxDb.getUserAlertPreferences(grouped.userId).catch(() => null)
-      : Promise.resolve(null),
+      ? getTrackedWalletBurst(grouped.tokenMint, {
+          userId: grouped.userId,
+          ...(effectiveFilters?.confluenceOnly
+            ? { windowSeconds: CONFLUENCE_ONLY_WINDOW_SECONDS }
+            : {}),
+        }).catch(() => null)
+      : Promise.resolve(null);
+  const walletIntelPromise = planFeatures.walletIntel
+    ? getWalletAlertIntel(grouped.walletAddress).catch(() => null)
+    : Promise.resolve(null);
+
+  const [marketResult, confluence, walletIntelRaw] = await Promise.all([
+    marketPromise,
+    confluencePromise,
+    walletIntelPromise,
   ]);
+  const absQuote = Math.abs(grouped.totalQuoteDelta);
+  const valueUsd =
+    grouped.quoteAsset === "USDC"
+      ? absQuote
+      : marketResult.solPriceUsd !== null && Number.isFinite(marketResult.solPriceUsd)
+        ? absQuote * marketResult.solPriceUsd
+        : null;
   const walletIntel =
     walletIntelRaw && !planFeatures.conviction
       ? { ...walletIntelRaw, baseline: null }
       : walletIntelRaw;
+
+  if (effectiveFilters) {
+    const decision = decideAlertDelivery(
+      {
+        classification: "swap",
+        swapDirection: grouped.side === "BUY" ? "buy" : "sell",
+        tokenMint: grouped.tokenMint,
+        valueUsd,
+        solValue: grouped.quoteAsset === "SOL" ? absQuote : null,
+        tokenMarketCapUsd: marketResult.tokenMarket?.marketCapUsd ?? null,
+        tokenMuted: filterState.mutedMints.has(grouped.tokenMint),
+        confluenceWalletCount: confluence?.walletCount ?? null,
+      },
+      effectiveFilters,
+      filterState.walletMinTradeUsd,
+    );
+    if (!decision.deliver) return;
+  }
 
   // The conviction gate applies to the real-time path too, otherwise a user who
   // configured "only 1.5x+ buys" would still receive every fast stream alert.
@@ -879,15 +961,73 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
     return;
   }
 
+  const { buildTelegramAlertKeyboard } = await import("./telegram-alert");
+  const replyMarkup = buildTelegramAlertKeyboard({
+    tokenMint: grouped.tokenMint,
+    signature: grouped.latestSignature,
+    walletAddress: grouped.walletAddress,
+  });
+
+  const buyerConsensus =
+    grouped.side === "BUY" ? await getTokenBuyerConsensus(grouped.tokenMint) : null;
+
   const message = formatPureSwapTelegramAlert(grouped, buyerConsensus, {
     confluence,
     walletIntel,
+    valueUsd,
   });
-  await sendTelegramMessage(message, { botToken, chatId, timeoutMs: 8000 }, fetch, {
+
+  const targetConfig = { botToken, chatId, timeoutMs: 8000 };
+
+  // DCA / split-order folding: edit the previous alert for this wallet+token
+  // instead of sending another message. Best-effort; failure falls through.
+  const coalesceKey =
+    effectiveFilters && effectiveFilters.dcaCooldownSeconds > 0
+      ? alertCoalesceKey({
+          userId: grouped.userId,
+          walletAddress: grouped.walletAddress,
+          tokenMint: grouped.tokenMint,
+          side: grouped.side === "BUY" ? "buy" : "sell",
+        })
+      : null;
+  if (coalesceKey) {
+    const prior = await readCoalescedAlert(
+      supabaseAdmin,
+      coalesceKey,
+      effectiveFilters!.dcaCooldownSeconds,
+    ).catch(() => null);
+    if (prior) {
+      const addendum = formatPureSwapAddendum(grouped, valueUsd);
+      const nextText = buildCoalescedAlertText(prior, addendum);
+      if (nextText) {
+        const editRes = await editTelegramMessageText(
+          nextText,
+          targetConfig,
+          prior.messageId,
+          fetch,
+          {
+            parse_mode: "HTML",
+            disable_web_page_preview: true,
+          },
+        );
+        if (editRes.ok) {
+          await writeCoalescedAlert(supabaseAdmin, coalesceKey, prior.messageId, nextText);
+          return;
+        }
+      }
+    }
+  }
+
+  const sendResult = await sendTelegramMessage(message, targetConfig, fetch, {
     parse_mode: "HTML",
     disable_web_page_preview: true,
     reply_markup: replyMarkup,
   });
+  if (sendResult.ok && sendResult.messageId && coalesceKey) {
+    await writeCoalescedAlert(supabaseAdmin, coalesceKey, sendResult.messageId, message).catch(
+      () => {},
+    );
+  }
 }
 
 export async function handleQuickNodeStreamRequest(

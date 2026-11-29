@@ -17,9 +17,9 @@ describe("migration-manifest", () => {
     expect(computeNormalizedSha256(crlf)).toBe(computeNormalizedSha256(lf));
   });
 
-  it("contains ordered migrations 0000 through 0029", () => {
-    expect(MIGRATION_MANIFEST).toHaveLength(31);
-    for (let i = 0; i <= 29; i++) {
+  it("contains ordered migrations 0000 through 0031", () => {
+    expect(MIGRATION_MANIFEST).toHaveLength(32);
+    for (let i = 0; i <= 31; i++) {
       const entry = MIGRATION_MANIFEST[i];
       expect(entry?.sequence).toBe(i);
       const prefix = i.toString().padStart(4, "0");
@@ -32,7 +32,7 @@ describe("migration-manifest", () => {
     const audit = auditMigrationsDirectory(dir, MIGRATION_MANIFEST);
     expect(audit.valid).toBe(true);
     expect(audit.errors).toEqual([]);
-    expect(audit.auditedEntries).toHaveLength(31);
+    expect(audit.auditedEntries).toHaveLength(32);
   });
 
   it("accepts only explicitly documented legacy hashes for applied migrations", () => {

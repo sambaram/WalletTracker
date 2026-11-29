@@ -101,6 +101,9 @@ describe("pricing table is generated from the plan catalogue", () => {
       walletIntel: false,
       confluence: false,
       conviction: false,
+      customAlertFilters: false,
+      marketCapFilter: false,
+      confluenceOnly: false,
     });
     expect(bullets("free")).toMatch(/basic telegram alerts/i);
     expect(bullets("free")).not.toMatch(/pnl|win rate|confluence|conviction/i);
@@ -113,6 +116,9 @@ describe("pricing table is generated from the plan catalogue", () => {
       walletIntel: true,
       confluence: false,
       conviction: false,
+      customAlertFilters: true,
+      marketCapFilter: false,
+      confluenceOnly: false,
     });
     expect(bullets("starter")).toMatch(/wallet intel: 7d pnl & win rate/i);
     expect(bullets("starter")).not.toMatch(/confluence|conviction|everything in/i);
@@ -124,6 +130,9 @@ describe("pricing table is generated from the plan catalogue", () => {
       walletIntel: true,
       confluence: true,
       conviction: true,
+      customAlertFilters: true,
+      marketCapFilter: true,
+      confluenceOnly: true,
     });
     expect(bullets("pro")).toMatch(/multi-wallet confluence/i);
     expect(bullets("pro")).toMatch(/first buy in 30d & avg-size conviction/i);

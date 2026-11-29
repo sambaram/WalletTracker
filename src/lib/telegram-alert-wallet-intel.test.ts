@@ -7,7 +7,7 @@ import {
   type TelegramOutboxDb,
 } from "./telegram-outbox.server";
 import type { AlertWalletIntel } from "./wallet-alert-intel";
-import { PLAN_FEATURES } from "./plans";
+import { PLAN_FEATURES, type PlanFeatures } from "./plans";
 
 const VALID_SIG =
   "5VERv8NMvzbJMEdV8xnrLkEaWR42zErnGpnLzQqBQEdF7n1gW4wY4gCkaXq6BfWjW1x6qJtC8w1y4XvVz1W2a3b";
@@ -331,6 +331,13 @@ describe("processOutboxAlerts - paid-tier enrichment wiring", () => {
             minSolThreshold: 0,
             minConvictionMultiple: 1.5,
             alertOnFirstTokenBuy: true,
+            minTradeUsd: 0,
+            minTradeSol: 0,
+            alertActionTypes: "both",
+            marketCapFilter: "any",
+            confluenceOnly: false,
+            alertOnTransfers: true,
+            dcaCooldownSeconds: 0,
           }),
           markAlertDelivered: async () => {
             delivered += 1;
@@ -380,6 +387,13 @@ describe("processOutboxAlerts - paid-tier enrichment wiring", () => {
             minSolThreshold: 0,
             minConvictionMultiple: 1.5,
             alertOnFirstTokenBuy: true,
+            minTradeUsd: 0,
+            minTradeSol: 0,
+            alertActionTypes: "both",
+            marketCapFilter: "any",
+            confluenceOnly: false,
+            alertOnTransfers: true,
+            dcaCooldownSeconds: 0,
           }),
         },
         readBotToken: () => "123:TOKEN",
@@ -479,10 +493,7 @@ describe("processOutboxAlerts - paid-tier enrichment wiring", () => {
     expect(capturedText).toContain(`/watch ${BURNER}`);
   });
   describe("tier gating", () => {
-    async function runWith(
-      features: { walletIntel: boolean; confluence: boolean; conviction: boolean },
-      id: string,
-    ): Promise<string> {
+    async function runWith(features: PlanFeatures, id: string): Promise<string> {
       const item: AlertActivityItem = {
         ...alertItem(id),
         // A provable SOL leg so the conviction tag has a buy size to compare.

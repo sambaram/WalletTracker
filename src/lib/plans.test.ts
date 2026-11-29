@@ -40,11 +40,17 @@ describe("plan catalogue", () => {
       walletIntel: true,
       confluence: false,
       conviction: false,
+      customAlertFilters: true,
+      marketCapFilter: false,
+      confluenceOnly: false,
     });
     expect(featuresForPlan("pro")).toEqual({
       walletIntel: true,
       confluence: true,
       conviction: true,
+      customAlertFilters: true,
+      marketCapFilter: true,
+      confluenceOnly: true,
     });
     // The trial is a 7-day Pro pass.
     expect(featuresForPlan("trial")).toEqual(featuresForPlan("pro"));
@@ -224,4 +230,3 @@ describe("pricing catalogue rendering", () => {
     }
   });
 });
-

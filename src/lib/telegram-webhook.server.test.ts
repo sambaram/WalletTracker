@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  executeTelegramAlertCallback,
   formatTelegramHelpMessage,
   formatTelegramStatusMessage,
   handleTelegramWebhookRequest,
@@ -32,7 +33,8 @@ describe("Telegram Webhook Route Handler", () => {
     expect(help).toContain("CADELYT Wallet Intelligence &amp; Security");
     expect(help).toContain("/status");
     expect(help).toContain("/link");
-    expect(help).toContain("Solscan Tx");
+    expect(help).toContain("Solscan");
+    expect(help).toContain("Mute Token 24h");
     expect(help).not.toContain("Inspect Forensics");
     expect(help).not.toMatch(/snip|swap|jup\.ag|1-click execution/i);
 
@@ -343,5 +345,104 @@ describe("Telegram Webhook Route Handler", () => {
     expect(formatTelegramAirdropPoints(result.activity, { isLinked: true })).toContain(
       "360 points",
     );
+  });
+});
+
+describe("executeTelegramAlertCallback", () => {
+  const TOKEN = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+  const WALLET = "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9";
+
+  function callbackClient() {
+    const writes: Array<{ table: string; row: Record<string, unknown> }> = [];
+    return {
+      writes,
+      client: {
+        from(table: string) {
+          return {
+            upsert: async (row: Record<string, unknown>) => {
+              writes.push({ table, row });
+              return { error: null };
+            },
+          };
+        },
+      },
+    };
+  }
+
+  it("stores a 24h token mute", async () => {
+    const { client, writes } = callbackClient();
+    const now = new Date("2026-11-29T12:00:00.000Z");
+
+    const result = await executeTelegramAlertCallback({
+      userId: "user-1",
+      action: { kind: "mute", tokenMint: TOKEN },
+      client,
+      now,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.message).toContain("24h");
+    expect(writes).toEqual([
+      {
+        table: "telegram_token_mutes",
+        row: {
+          user_id: "user-1",
+          token_mint: TOKEN,
+          muted_until: "2026-11-30T12:00:00.000Z",
+        },
+      },
+    ]);
+  });
+
+  it("stores a per-wallet $500 minimum", async () => {
+    const { client, writes } = callbackClient();
+    const now = new Date("2026-11-29T12:00:00.000Z");
+
+    const result = await executeTelegramAlertCallback({
+      userId: "user-1",
+      action: { kind: "min", minTradeUsd: 500, walletAddress: WALLET },
+      client,
+      now,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.message).toContain("$500");
+    expect(writes).toEqual([
+      {
+        table: "telegram_wallet_alert_overrides",
+        row: {
+          user_id: "user-1",
+          wallet_address: WALLET,
+          min_trade_usd: 500,
+          updated_at: "2026-11-29T12:00:00.000Z",
+        },
+      },
+    ]);
+  });
+
+  it("rejects invalid amounts and addresses without writing", async () => {
+    const { client, writes } = callbackClient();
+    expect(
+      await executeTelegramAlertCallback({
+        userId: "user-1",
+        action: { kind: "min", minTradeUsd: 99999, walletAddress: WALLET },
+        client,
+      }),
+    ).toMatchObject({ ok: false });
+    expect(
+      await executeTelegramAlertCallback({
+        userId: "user-1",
+        action: { kind: "min", minTradeUsd: 500, walletAddress: "not-a-wallet" },
+        client,
+      }),
+    ).toMatchObject({ ok: false });
+    expect(
+      await executeTelegramAlertCallback({
+        userId: "user-1",
+        action: { kind: "mute", tokenMint: "not-a-mint" },
+        client,
+      }),
+    ).toMatchObject({ ok: false });
+    expect(writes).toEqual([]);
   });
 });
