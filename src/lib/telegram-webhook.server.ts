@@ -611,9 +611,12 @@ export function formatTelegramWalletListText(
 
   rows.forEach((wallet, index) => {
     const name = wallet.label ? escapeHtml(wallet.label) : "Target Wallet";
-    const short = `${wallet.address.slice(0, 4)}…${wallet.address.slice(-4)}`;
     const badge = wallet.is_paused ? "⏸ Paused" : "🟢 Active";
-    lines.push(`${index + 1}. <b>${name}</b> (<code>${short}</code>) — ${badge}`);
+    // Full address on its own line: a truncated 4…4 string cannot be verified
+    // or copied, and <code> makes it tap-to-copy in every Telegram client.
+    lines.push(
+      `${index + 1}. <b>${name}</b> — ${badge}\n<code>${escapeHtml(wallet.address)}</code>`,
+    );
   });
   if (summary.walletCount > rows.length) {
     lines.push("", `+${summary.walletCount - rows.length} more on the web dashboard.`);

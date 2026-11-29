@@ -94,10 +94,6 @@ describe("Telegram final sprint", () => {
         text: "DexScreener",
         url: `https://dexscreener.com/solana/${MINT}`,
       },
-      {
-        text: "⚡ Fast Buy",
-        url: `https://jup.ag/swap/SOL-${MINT}`,
-      },
     ]);
   });
 
@@ -247,10 +243,6 @@ describe("Telegram final sprint", () => {
       {
         text: "DexScreener",
         url: `https://dexscreener.com/solana/${MINT}`,
-      },
-      {
-        text: "⚡ Fast Buy",
-        url: `https://jup.ag/swap/SOL-${MINT}`,
       },
     ]);
   });
