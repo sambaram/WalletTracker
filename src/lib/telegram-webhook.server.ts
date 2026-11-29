@@ -1082,6 +1082,41 @@ export async function handleTrustedTelegramUpdate(
             const view = await loadTelegramFilterView(linkRow.user_id);
             await sendReply(formatTelegramFilterSummary(view), buildTelegramFilterKeyboard());
           }
+        } else if (String(parsed.action) === "samples") {
+          // One-tap onboarding: copy the curated smart-money catalog into the
+          // caller's own watchlist, never exceeding their plan limit.
+          const summary = await loadTelegramWalletSummary(linkRow.user_id);
+          const slots = Math.max(0, summary.walletLimit - summary.walletCount);
+          const { CURATED_WHALE_WALLETS } = await import("./curated-wallets");
+          const targets = CURATED_WHALE_WALLETS.slice(0, Math.min(5, slots));
+          if (targets.length === 0) {
+            await answer("Your watchlist is full — remove a wallet first.", true);
+          } else {
+            let added = 0;
+            for (const whale of targets) {
+              const result = await addTelegramTrackedWallet({
+                userId: linkRow.user_id,
+                walletAddress: whale.address,
+                label: whale.label,
+                client: supabaseAdmin,
+              });
+              if (result.ok) added += 1;
+            }
+            await answer(`Loaded ${added} sample whale${added === 1 ? "" : "s"}`);
+            const fresh = await loadTelegramWalletSummary(linkRow.user_id);
+            await sendReply(
+              [
+                `🔥 <b>${added} sample whale${added === 1 ? "" : "s"} added</b>`,
+                "",
+                "Curated repeat-winner wallets are now on your watchlist. New swaps will alert you automatically.",
+                `📋 Watchlist: ${fresh.walletCount}/${fresh.walletLimit}`,
+              ].join("\n"),
+              buildMainKeyboard({
+                walletCount: fresh.walletCount,
+                walletLimit: fresh.walletLimit,
+              }),
+            );
+          }
         } else if (parsed.action === "add") {
           await answer("Send the wallet address here");
           const summary = await loadTelegramWalletSummary(linkRow.user_id);
