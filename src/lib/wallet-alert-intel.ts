@@ -606,3 +606,23 @@ export function formatConfluenceLine(
   }
   return `🔥 ${walletCount} tracked wallets bought in ${spread}`;
 }
+
+/**
+ * The shareable card headline for a multi-wallet burst:
+ * `🔥 CONFLUENCE ALERT (3 Wallets) | CADELYT`.
+ *
+ * This is the first line of the alert, so a screenshot of the message carries
+ * the product name and the one signal users brag about. Below two wallets it
+ * returns null and the normal per-wallet headline is used instead.
+ */
+export function formatConfluenceHeadline(
+  burst: AlertConfluenceBurst | null | undefined,
+  brand = "CADELYT",
+): string | null {
+  if (!burst || typeof burst !== "object") return null;
+  if (!Number.isFinite(burst.walletCount)) return null;
+  const walletCount = Math.floor(burst.walletCount);
+  if (walletCount < CONFLUENCE_MIN_WALLETS) return null;
+  const noun = walletCount === 1 ? "Wallet" : "Wallets";
+  return `🔥 CONFLUENCE ALERT (${walletCount} ${noun}) | ${brand}`;
+}

@@ -1,18 +1,14 @@
 /**
  * Telegram webhook payload parsing for the account-linking flow.
  *
- * WHAT THIS IS: the pure, offline-testable half of `/start <token>` handling —
- * validating the secret header, validating the update shape, and extracting a
- * `{ chatId, token }` pair from a private chat.
+ * WHAT THIS IS: the pure, offline-testable half of Telegram update handling —
+ * constant-time webhook-secret verification, update-shape validation, and the
+ * extraction of linking, command, group, callback and checkout actions.
  *
- * WHAT THIS IS NOT: a deployed endpoint. No route or server function serves a
- * webhook today, so this module is never reached by real Telegram traffic.
- * Wiring it up requires (all out of scope for this pass):
- *   1. a route that verifies `X-Telegram-Bot-Api-Secret-Token` in constant time
- *      against `TELEGRAM_WEBHOOK_SECRET`;
- *   2. `consumeTelegramLinkTokenForChat()` (or the durable SQL equivalent);
- *   3. persisting the association in `public.telegram_links` (migration 0007);
- *   4. registering the webhook with Telegram and rotating the secret.
+ * It feeds two production entry points that share one handler:
+ *   1. the HTTP route `src/routes/api/telegram-webhook.ts`; and
+ *   2. the Fly.io long-polling daemon (`scripts/telegram-bot-runner.ts`), which
+ *      deletes any webhook and calls `handleTrustedTelegramUpdate` directly.
  *
  * SECURITY: never log an update payload — it contains the linking token.
  */
@@ -50,10 +46,59 @@ type MinimalUpdate = {
   update_id?: unknown;
   message?: {
     text?: unknown;
-    chat?: { id?: unknown; type?: unknown };
+    chat?: { id?: unknown; type?: unknown; title?: unknown };
     from?: { id?: unknown; is_bot?: unknown };
   };
+  my_chat_member?: {
+    chat?: { id?: unknown; type?: unknown; title?: unknown };
+    from?: { id?: unknown; is_bot?: unknown };
+    new_chat_member?: { status?: unknown };
+  };
+  callback_query?: {
+    from?: { id?: unknown; is_bot?: unknown };
+    message?: { chat?: { id?: unknown; type?: unknown; title?: unknown } };
+  };
 };
+
+export type TelegramUpdateContext = {
+  chatId: string | null;
+  chatType: string | null;
+  chatTitle: string | null;
+  /** Telegram user id of the sender (or the actor in a membership update). */
+  fromId: string | null;
+  isBotSender: boolean;
+  /** Present only for `my_chat_member` updates; the bot's new membership state. */
+  botMembershipStatus: string | null;
+};
+
+function numericId(value: unknown): string | null {
+  const text =
+    typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
+  return /^-?[0-9]{1,20}$/.test(text) ? text : null;
+}
+
+/**
+ * Reads the routing facts the group flow needs without widening every parser
+ * variant: chat id/type/title, sender id, and the bot's own membership status.
+ * Pure and update-shaped; never trusts or logs message content.
+ */
+export function extractTelegramUpdateContext(update: unknown): TelegramUpdateContext {
+  const u = (update && typeof update === "object" ? update : {}) as MinimalUpdate;
+  const membership = u.my_chat_member;
+  const message = u.message;
+  const callback = u.callback_query;
+  const chat = membership?.chat ?? message?.chat ?? callback?.message?.chat;
+  const from = membership?.from ?? message?.from ?? callback?.from;
+  const status = membership?.new_chat_member?.status;
+  return {
+    chatId: numericId(chat?.id),
+    chatType: typeof chat?.type === "string" ? chat.type : null,
+    chatTitle: typeof chat?.title === "string" ? chat.title : null,
+    fromId: numericId(from?.id),
+    isBotSender: from?.is_bot === true,
+    botMembershipStatus: typeof status === "string" ? status : null,
+  };
+}
 
 /**
  * Extracts a linking attempt from a Telegram update.
@@ -124,10 +169,28 @@ export type TelegramActionUpdate =
   | { kind: "points_command"; chatId: string }
   | { kind: "command"; chatId: string; command: string }
   | {
+      kind: "group_command";
+      chatId: string;
+      action: "status" | "min" | "on" | "off";
+      minTradeUsd?: number;
+    }
+  | {
       kind: "callback_mute";
       chatId: string;
       callbackQueryId: string;
       tokenMint: string;
+    }
+  | {
+      kind: "callback_unmute";
+      chatId: string;
+      callbackQueryId: string;
+      tokenMint: string;
+    }
+  | {
+      kind: "callback_reset_min";
+      chatId: string;
+      callbackQueryId: string;
+      walletAddress: string;
     }
   | {
       kind: "callback_min";
@@ -136,11 +199,54 @@ export type TelegramActionUpdate =
       minTradeUsd: number;
       walletAddress: string;
     }
+  | {
+      kind: "callback_menu";
+      chatId: string;
+      callbackQueryId: string;
+      action: TelegramMenuAction;
+    }
+  | {
+      kind: "callback_filter";
+      chatId: string;
+      callbackQueryId: string;
+      field: "min" | "action" | "transfers";
+      value: string;
+    }
+  | {
+      kind: "callback_pay";
+      chatId: string;
+      callbackQueryId: string;
+      planId: "trial" | "starter" | "pro";
+      asset: "usdc";
+    }
+  | {
+      kind: "callback_paycheck";
+      chatId: string;
+      callbackQueryId: string;
+      invoiceId: string;
+    }
+  | {
+      kind: "paste_wallet";
+      chatId: string;
+      walletAddress: string;
+      label: string | null;
+    }
   | { kind: "ignored"; reason: string }
   | { kind: "invalid"; reason: string };
 
+export type TelegramMenuAction =
+  "add" | "wallets" | "filters" | "settings" | "home" | "upgrade" | "web";
+
 const CALLBACK_MUTE_RE = /^mute:([1-9A-HJ-NP-Za-km-z]{32,44})$/;
+const CALLBACK_UNMUTE_RE = /^unmute:([1-9A-HJ-NP-Za-km-z]{32,44})$/;
+const CALLBACK_RESET_MIN_RE = /^reset:([1-9A-HJ-NP-Za-km-z]{32,44})$/;
 const CALLBACK_MIN_RE = /^min:(\d{1,5}):([1-9A-HJ-NP-Za-km-z]{32,44})$/;
+const CALLBACK_MENU_RE = /^menu:(add|wallets|filters|settings|home|upgrade|web)$/;
+const CALLBACK_FILTER_RE = /^fset:(min|action|transfers):([a-z0-9_]+)$/;
+const CALLBACK_PAY_RE = /^pay:usdc:(trial|starter|pro)$/;
+const CALLBACK_PAYCHECK_RE =
+  /^paycheck:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const PASTE_WALLET_RE = /^([1-9A-HJ-NP-Za-km-z]{32,44})(?:\s+([^\r\n]{1,64}))?$/;
 
 type CallbackQueryUpdate = {
   callback_query?: {
@@ -154,10 +260,11 @@ type CallbackQueryUpdate = {
 
 /**
  * Parses any incoming Telegram update, handling:
- * 1. The two alert-filter callback buttons (mute token / raise wallet minimum).
+ * 1. The alert quick actions (mute a token 24h, raise one wallet's minimum) and
+ *    their undo counterparts from the settings hub (`unmute:`, `reset:`).
  * 2. `/start <token>` account linking tokens.
  * 3. `/start ref_<code_or_wallet>` referral onboarding.
- * 4. Bot commands (`/start`, `/help`, `/status`, `/referral`).
+ * 4. Bot commands (`/start`, `/menu`, `/settings`, `/status`, `/referral`).
  */
 export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate {
   if (!update || typeof update !== "object") {
@@ -193,6 +300,28 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
       };
     }
 
+    // Undo actions from the settings hub. Same address validation as the
+    // create actions, so a malformed callback can never reach a delete.
+    const unmuteMatch = CALLBACK_UNMUTE_RE.exec(rawData);
+    if (unmuteMatch?.[1]) {
+      return {
+        kind: "callback_unmute",
+        chatId,
+        callbackQueryId: queryId,
+        tokenMint: unmuteMatch[1],
+      };
+    }
+
+    const resetMinMatch = CALLBACK_RESET_MIN_RE.exec(rawData);
+    if (resetMinMatch?.[1]) {
+      return {
+        kind: "callback_reset_min",
+        chatId,
+        callbackQueryId: queryId,
+        walletAddress: resetMinMatch[1],
+      };
+    }
+
     const minMatch = CALLBACK_MIN_RE.exec(rawData);
     if (minMatch?.[1] && minMatch[2]) {
       const minTradeUsd = Number(minMatch[1]);
@@ -205,6 +334,50 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
           walletAddress: minMatch[2],
         };
       }
+    }
+
+    const menuMatch = CALLBACK_MENU_RE.exec(rawData);
+    if (menuMatch?.[1]) {
+      return {
+        kind: "callback_menu",
+        chatId,
+        callbackQueryId: queryId,
+        action: menuMatch[1] as TelegramMenuAction,
+      };
+    }
+
+    const filterMatch = CALLBACK_FILTER_RE.exec(rawData);
+    if (filterMatch?.[1] && filterMatch[2]) {
+      const field = filterMatch[1] as "min" | "action" | "transfers";
+      const value = filterMatch[2];
+      const valid =
+        (field === "min" && ["100", "500", "1000"].includes(value)) ||
+        (field === "action" && ["buy", "both"].includes(value)) ||
+        (field === "transfers" && ["on", "off"].includes(value));
+      if (valid) {
+        return { kind: "callback_filter", chatId, callbackQueryId: queryId, field, value };
+      }
+    }
+
+    const payMatch = CALLBACK_PAY_RE.exec(rawData);
+    if (payMatch?.[1]) {
+      return {
+        kind: "callback_pay",
+        chatId,
+        callbackQueryId: queryId,
+        planId: payMatch[1] as "trial" | "starter" | "pro",
+        asset: "usdc",
+      };
+    }
+
+    const paycheckMatch = CALLBACK_PAYCHECK_RE.exec(rawData);
+    if (paycheckMatch?.[1]) {
+      return {
+        kind: "callback_paycheck",
+        chatId,
+        callbackQueryId: queryId,
+        invoiceId: paycheckMatch[1].toLowerCase(),
+      };
     }
 
     return {
@@ -273,13 +446,49 @@ export function parseTelegramActionUpdate(update: unknown): TelegramActionUpdate
         return { kind: "points_command", chatId };
       }
 
+      // Group-mode configuration. Only valid in a group; the handler enforces
+      // that and verifies the sender is an admin before writing anything.
+      const groupMatch = /^\/group(?:@\w+)?(?:\s+(min|on|off)(?:\s+([0-9]{1,4}))?)?\s*$/i.exec(
+        text,
+      );
+      if (groupMatch) {
+        const action = (groupMatch[1]?.toLowerCase() ?? "status") as
+          "status" | "min" | "on" | "off";
+        if (action === "min") {
+          const minTradeUsd = Number(groupMatch[2]);
+          // 0 clears the floor, so an admin can mirror every alert again.
+          if (Number.isFinite(minTradeUsd) && minTradeUsd >= 0 && minTradeUsd <= 5_000) {
+            return { kind: "group_command", chatId, action, minTradeUsd };
+          }
+          return { kind: "group_command", chatId, action: "status" };
+        }
+        return { kind: "group_command", chatId, action };
+      }
+
       if (
         text.startsWith("/help") ||
         text.startsWith("/status") ||
         text.startsWith("/start") ||
-        text.startsWith("/wallets")
+        text.startsWith("/wallets") ||
+        text.startsWith("/settings") ||
+        text.startsWith("/filters") ||
+        text.startsWith("/menu")
       ) {
         return { kind: "command", chatId, command: text.split(" ")[0]?.split("@")[0] ?? "/help" };
+      }
+
+      // Zero-friction onboarding: a bare Solana address, optionally followed by
+      // a name, is a wallet-add request. Commands and signatures never match
+      // this shape.
+      const pasteMatch = PASTE_WALLET_RE.exec(text);
+      if (pasteMatch?.[1]) {
+        const label = pasteMatch[2]?.trim();
+        return {
+          kind: "paste_wallet",
+          chatId,
+          walletAddress: pasteMatch[1],
+          label: label ? label : null,
+        };
       }
     }
   }

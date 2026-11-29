@@ -20,6 +20,7 @@ import { Route as SmartMoneyRouteImport } from './routes/smart-money'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as WalletIntelligenceRouteImport } from './routes/wallet-intelligence'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as ApiTelegramLoginRouteImport } from './routes/api/telegram-login'
 import { Route as ApiTelegramWebhookRouteImport } from './routes/api/telegram-webhook'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as ApiCronSyncWalletsRouteImport } from './routes/api/cron/sync-wallets'
@@ -79,6 +80,11 @@ const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiTelegramLoginRoute = ApiTelegramLoginRouteImport.update({
+  id: '/api/telegram-login',
+  path: '/api/telegram-login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTelegramWebhookRoute = ApiTelegramWebhookRouteImport.update({
   id: '/api/telegram-webhook',
   path: '/api/telegram-webhook',
@@ -112,6 +118,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/wallet-intelligence': typeof WalletIntelligenceRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/api/telegram-login': typeof ApiTelegramLoginRoute
   '/api/telegram-webhook': typeof ApiTelegramWebhookRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/api/cron/sync-wallets': typeof ApiCronSyncWalletsRoute
@@ -128,6 +135,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/wallet-intelligence': typeof WalletIntelligenceRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/api/telegram-login': typeof ApiTelegramLoginRoute
   '/api/telegram-webhook': typeof ApiTelegramWebhookRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/api/cron/sync-wallets': typeof ApiCronSyncWalletsRoute
@@ -146,6 +154,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/wallet-intelligence': typeof WalletIntelligenceRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
+  '/api/telegram-login': typeof ApiTelegramLoginRoute
   '/api/telegram-webhook': typeof ApiTelegramWebhookRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/api/cron/sync-wallets': typeof ApiCronSyncWalletsRoute
@@ -164,6 +173,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/wallet-intelligence'
     | '/dashboard'
+    | '/api/telegram-login'
     | '/api/telegram-webhook'
     | '/auth/callback'
     | '/api/cron/sync-wallets'
@@ -180,6 +190,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/wallet-intelligence'
     | '/dashboard'
+    | '/api/telegram-login'
     | '/api/telegram-webhook'
     | '/auth/callback'
     | '/api/cron/sync-wallets'
@@ -197,6 +208,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/wallet-intelligence'
     | '/_authenticated/dashboard'
+    | '/api/telegram-login'
     | '/api/telegram-webhook'
     | '/auth/callback'
     | '/api/cron/sync-wallets'
@@ -214,6 +226,7 @@ export interface RootRouteChildren {
   SmartMoneyRoute: typeof SmartMoneyRoute
   TermsRoute: typeof TermsRoute
   WalletIntelligenceRoute: typeof WalletIntelligenceRoute
+  ApiTelegramLoginRoute: typeof ApiTelegramLoginRoute
   ApiTelegramWebhookRoute: typeof ApiTelegramWebhookRoute
   ApiCronSyncWalletsRoute: typeof ApiCronSyncWalletsRoute
   ApiWebhooksQuicknodeStreamRoute: typeof ApiWebhooksQuicknodeStreamRoute
@@ -298,6 +311,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDashboardRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/telegram-login': {
+      id: '/api/telegram-login'
+      path: '/api/telegram-login'
+      fullPath: '/api/telegram-login'
+      preLoaderRoute: typeof ApiTelegramLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/telegram-webhook': {
       id: '/api/telegram-webhook'
       path: '/api/telegram-webhook'
@@ -361,6 +381,7 @@ const rootRouteChildren: RootRouteChildren = {
   SmartMoneyRoute: SmartMoneyRoute,
   TermsRoute: TermsRoute,
   WalletIntelligenceRoute: WalletIntelligenceRoute,
+  ApiTelegramLoginRoute: ApiTelegramLoginRoute,
   ApiTelegramWebhookRoute: ApiTelegramWebhookRoute,
   ApiCronSyncWalletsRoute: ApiCronSyncWalletsRoute,
   ApiWebhooksQuicknodeStreamRoute: ApiWebhooksQuicknodeStreamRoute,

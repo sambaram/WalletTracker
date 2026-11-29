@@ -29,6 +29,7 @@ import {
   type TrackingNoiseLevel,
 } from "./scam-detector";
 import { executeLoadTelegramAlertPreferences } from "./telegram-settings.functions";
+import { mirrorTelegramAlertToGroups } from "./telegram-groups.server";
 import { readDailyCreditBudget } from "./rpc-economy";
 
 /**
@@ -638,6 +639,13 @@ export async function handleCronSyncRequest(request: Request): Promise<Response>
         },
         outboxServices: {
           db: outboxDb,
+          // Group mode: one admin's plan feeds the whole group. The mirror is
+          // best-effort and runs only after the private alert is delivered.
+          mirrorAlertToGroups: (input) =>
+            mirrorTelegramAlertToGroups({
+              ...input,
+              botToken: process.env["TELEGRAM_BOT_TOKEN"] ?? null,
+            }),
         },
       },
     );

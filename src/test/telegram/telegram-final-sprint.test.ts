@@ -84,7 +84,6 @@ describe("Telegram final sprint", () => {
       `mute:${MINT}`,
       "min:500:A3Bdc8pqaMY2U81juR5U2DuW56DaX8MpVXE3fGFprKUw",
     ]);
-    expect(JSON.stringify(keyboard)).not.toContain("jup.ag");
     expect(JSON.stringify(keyboard)).not.toMatch(/snip|execute|swap:/i);
     expect(keyboard!.inline_keyboard[0]).toEqual([
       {
@@ -94,6 +93,10 @@ describe("Telegram final sprint", () => {
       {
         text: "DexScreener",
         url: `https://dexscreener.com/solana/${MINT}`,
+      },
+      {
+        text: "⚡ Fast Buy",
+        url: `https://jup.ag/swap/SOL-${MINT}`,
       },
     ]);
   });
@@ -244,6 +247,10 @@ describe("Telegram final sprint", () => {
       {
         text: "DexScreener",
         url: `https://dexscreener.com/solana/${MINT}`,
+      },
+      {
+        text: "⚡ Fast Buy",
+        url: `https://jup.ag/swap/SOL-${MINT}`,
       },
     ]);
   });

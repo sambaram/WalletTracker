@@ -15,17 +15,17 @@ import { WhaleRadar } from "@/components/site/WhaleRadar";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "CADELYT — Track Solana whales. Zero bot spam." },
+      { title: "CADELYT — The Anti-Spam Solana Wallet Tracker" },
       {
         name: "description",
         content:
-          "Sub-340ms Telegram alerts when smart money actually apes in. Failed txs, MEV loops, dust pings and address poisoning are stripped before they reach your phone.",
+          "Sub-340ms Telegram alerts when smart money actually apes in — and one silent confluence alert when 2+ tracked whales buy the same token. Failed txs, MEV loops, dust pings and address poisoning are stripped before they reach your phone.",
       },
-      { property: "og:title", content: "CADELYT — Track Solana whales. Zero bot spam." },
+      { property: "og:title", content: "CADELYT — The Anti-Spam Solana Wallet Tracker" },
       {
         property: "og:description",
         content:
-          "Real-time Solana wallet tracking with sub-340ms Telegram alerts and zero-noise filtering.",
+          "The anti-spam wallet tracker for Solana: zero-noise Telegram alerts, multi-wallet confluence and AML screening. Built for traders leaving noisy trackers behind.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -143,7 +143,7 @@ function Home() {
         <div className="relative z-10 mx-auto max-w-5xl text-center md:text-left">
           <div className="rise inline-flex items-center gap-2 rounded-full border border-white/[0.14] bg-white/[0.04] px-3.5 py-1.5 text-[10px] font-sans font-semibold uppercase tracking-[0.18em] text-zinc-200 backdrop-blur-xl">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
-            SOLANA MAINNET · &lt;340MS TELEGRAM ALERTS
+            THE ANTI-SPAM WALLET TRACKER FOR SOLANA
           </div>
 
           {/* Canonical Slogan in Monumental Dulcedo Editorial Typography */}
@@ -159,7 +159,8 @@ function Home() {
           >
             Get Telegram alerts in under 340ms when smart money actually apes in. We strip out
             failed txs, MEV loops, dust pings, and address poisoning — so your phone only buzzes for
-            real trades.
+            real trades. And when 2+ tracked wallets buy the same token, you get one silent
+            confluence alert instead of ten noisy ones.
           </p>
 
           <div

@@ -18,6 +18,7 @@ import { formatCompactUsd } from "./solana-format";
 import {
   computeBuyConviction,
   formatAlertActionLabel,
+  formatConfluenceHeadline,
   formatConfluenceLine,
   formatConvictionLine,
   formatFreshWalletLine,
@@ -62,6 +63,8 @@ export type FormattableActivity = {
   value_usd?: number | null;
   /** Reported market cap / FDV of the traded token, in USD. */
   token_market_cap_usd?: number | null;
+  /** Verified on-chain mint safety. Absent when the mint could not be read. */
+  token_safety?: FormattableTokenSafety | null;
   /** Distinct KOL wallets that bought this token in the recent window. */
   kol_buyer_count?: number | null;
   /** Distinct tracked wallets that bought this token in the window. */
@@ -90,6 +93,17 @@ export type FormattableActivity = {
   } | null;
 };
 
+export type FormattableTokenSafety = {
+  /** true = mint authority revoked (supply is fixed). */
+  mintAuthorityDisabled?: boolean | null;
+  /** true = freeze authority revoked (accounts cannot be frozen). */
+  freezeAuthorityDisabled?: boolean | null;
+  permanentDelegate?: boolean | null;
+  transferFee?: boolean | null;
+  transferHook?: boolean | null;
+  defaultFrozen?: boolean | null;
+};
+
 export type FormattableAmlRisk = {
   score?: number | null;
   level?: string | null;
@@ -113,7 +127,22 @@ export type FormattableAmlRisk = {
 export type FormatterOptions = {
   maxMessageLength?: number;
   shortAddress?: boolean;
+  /** Bot @username for the watermark; defaults to CADELYT's production bot. */
+  botUsername?: string | null;
 };
+
+/** The public bot handle used by the viral watermark when env is unavailable. */
+export const TELEGRAM_BOT_PUBLIC_USERNAME = "CADELYTbot";
+
+/**
+ * The viral watermark that closes every alert. Anyone who sees a screenshot
+ * can type the @handle and start the bot, so this line is the growth loop.
+ */
+export function formatTelegramWatermark(botUsername?: string | null): string {
+  const raw = typeof botUsername === "string" ? botUsername.trim().replace(/^@/, "") : "";
+  const handle = /^[A-Za-z0-9_]{3,32}$/.test(raw) ? raw : TELEGRAM_BOT_PUBLIC_USERNAME;
+  return `🛰 Powered by @${handle} | cadelyt.com`;
+}
 
 const BASE58_REGEX = /^[1-9A-HJ-NP-Za-km-z]{64,128}$/;
 const MAX_SAFE_LENGTH = 1000;
@@ -275,6 +304,30 @@ function formatUsdValue(value: number): string | null {
   }
   if (value >= 1) return `$${value.toFixed(2)}`;
   return `$${value.toPrecision(2)}`;
+}
+
+/**
+ * Evidence-gated token safety card line.
+ *
+ * Only facts decoded from the mint account are printed: a `null`/absent field
+ * means "not verified", never "safe". The line is omitted entirely when nothing
+ * is proven, so an alert can never claim a clean contract it did not inspect.
+ */
+export function formatTokenSafetyLine(
+  safety: FormattableTokenSafety | null | undefined,
+): string | null {
+  if (!safety || typeof safety !== "object") return null;
+  const flags: string[] = [];
+  if (safety.mintAuthorityDisabled === true) flags.push("✅ No Mint");
+  else if (safety.mintAuthorityDisabled === false) flags.push("⚠️ Mintable");
+  if (safety.freezeAuthorityDisabled === true) flags.push("✅ No Freeze");
+  else if (safety.freezeAuthorityDisabled === false) flags.push("⚠️ Freezable");
+  if (safety.defaultFrozen === true) flags.push("⚠️ Default frozen");
+  if (safety.permanentDelegate === true) flags.push("⚠️ Permanent delegate");
+  if (safety.transferFee === true) flags.push("⚠️ Transfer fee");
+  if (safety.transferHook === true) flags.push("⚠️ Transfer hook");
+  if (flags.length === 0) return null;
+  return `🛡 Safety: ${flags.slice(0, 4).join(" | ")}`;
 }
 
 const MONTH_LABELS = [
@@ -443,7 +496,12 @@ export function formatTelegramAlert(
           ? "Other"
           : "Unclassified";
 
-  const lines: string[] = ["🔔 CADELYT Alert"];
+  // A multi-wallet burst leads with the shareable card headline; every other
+  // alert keeps the compact product header. Only BUY contexts can claim
+  // confluence — a SELL must never imply that other wallets are accumulating.
+  const isBuyContext = rawClass === "swap" && activity.swap_direction !== "sell";
+  const confluenceHeadline = isBuyContext ? formatConfluenceHeadline(activity.confluence) : null;
+  const lines: string[] = [confluenceHeadline ?? "🔔 CADELYT Alert"];
 
   const aml = activity.intelligence?.aml;
   const amlSignals = aml?.signals ?? [];
@@ -606,6 +664,11 @@ export function formatTelegramAlert(
     lines.push([contractPart, capPart].filter(Boolean).join(" · "));
   }
 
+  const safetyLine = formatTokenSafetyLine(activity.token_safety ?? null);
+  if (safetyLine) {
+    lines.push(safetyLine);
+  }
+
   // Wallet behaviour intelligence (realized PnL / win rate, freshness + funding
   // venue). Both lines are evidence-gated upstream: nothing prints when the
   // data does not prove it.
@@ -649,7 +712,6 @@ export function formatTelegramAlert(
       : 24;
   const kolBuyers = boundedCount(activity.kol_buyer_count);
   const walletBuyers = boundedCount(activity.wallet_buyer_count);
-  const isBuyContext = rawClass === "swap" && activity.swap_direction !== "sell";
   if (isBuyContext && kolBuyers > 0) {
     const walletPart =
       walletBuyers > 0 ? ` · ${walletBuyers} tracked wallet${walletBuyers === 1 ? "" : "s"}` : "";
@@ -724,14 +786,19 @@ export function formatTelegramAlert(
     lines.push("Signature: [Invalid or unverified signature]");
   }
 
+  const watermark = formatTelegramWatermark(options.botUsername);
+  const maxLen = Math.max(1, options.maxMessageLength ?? MAX_SAFE_LENGTH);
   const message = lines.join("\n");
-  const maxLen = options.maxMessageLength ?? MAX_SAFE_LENGTH;
 
-  if (message.length > maxLen) {
-    return message.slice(0, maxLen - 1) + "…";
+  // The watermark closes every alert. Reserve its space before truncating so a
+  // very long message can never cut off the growth loop.
+  if (message.length + 1 + watermark.length <= maxLen) {
+    return `${message}\n${watermark}`;
   }
-
-  return message;
+  const bodyBudget = Math.max(0, maxLen - watermark.length - 2);
+  const truncated = message.slice(0, bodyBudget).trimEnd();
+  if (!truncated) return watermark.slice(0, maxLen);
+  return `${truncated}…\n${watermark}`;
 }
 
 /**
@@ -842,6 +909,12 @@ export function buildTelegramAlertKeyboard(
     buttons.push({
       text: "DexScreener",
       url: `https://dexscreener.com/solana/${mint}`,
+    });
+    // One tap from the alert into a live swap route. The bot never signs or
+    // executes anything; Jupiter's own UI owns the transaction.
+    buttons.push({
+      text: "⚡ Fast Buy",
+      url: `https://jup.ag/swap/SOL-${mint}`,
     });
   }
 

@@ -560,6 +560,88 @@ export async function scanTokenSecurityAndMarket(
   return output;
 }
 
+export interface TokenSafetySnapshot {
+  /** Mint authority revoked: supply can never be inflated. */
+  mintAuthorityDisabled: boolean;
+  /** Freeze authority revoked: accounts can never be frozen (honeypot vector). */
+  freezeAuthorityDisabled: boolean;
+  permanentDelegate: boolean;
+  transferFee: boolean;
+  transferHook: boolean;
+  defaultFrozen: boolean;
+}
+
+const SAFETY_CACHE_TTL_MS = 10 * 60 * 1000;
+const SAFETY_CACHE_MAX = 500;
+const safetyCache = new Map<string, { value: TokenSafetySnapshot; expiresAt: number }>();
+
+export function _resetTokenSafetyCache(): void {
+  safetyCache.clear();
+}
+
+/**
+ * On-chain-only token safety for alert cards. Unlike `scanTokenSecurityAndMarket`
+ * this never calls DexScreener: it only decodes the 82-byte mint account, so an
+ * alert can print "No Mint / No Freeze" when that is provably true and omit the
+ * line entirely when the account could not be read. Cached for 10 minutes.
+ */
+export async function resolveTokenSafetySnapshots(
+  rawMints: readonly string[],
+  options: {
+    rpcConfig?: RpcConfig | null | undefined;
+    fetchImpl?: typeof fetch | undefined;
+    env?: Record<string, string | undefined> | undefined;
+    now?: number | undefined;
+  } = {},
+): Promise<Record<string, TokenSafetySnapshot>> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const now = options.now ?? Date.now();
+  const uniqueMints = Array.from(
+    new Set(rawMints.map((m) => m.trim()).filter((m) => isValidSolanaAddress(m))),
+  ).slice(0, 20);
+  const output: Record<string, TokenSafetySnapshot> = {};
+  const toFetch: string[] = [];
+
+  for (const mint of uniqueMints) {
+    const cached = safetyCache.get(mint);
+    if (cached && cached.expiresAt > now) output[mint] = cached.value;
+    else toFetch.push(mint);
+  }
+  if (toFetch.length === 0) return output;
+
+  let rpcConfig: RpcConfig | null = options.rpcConfig ?? null;
+  if (options.rpcConfig === undefined) {
+    const isVitest = typeof process !== "undefined" && Boolean(process.env["VITEST"]);
+    if (!isVitest) {
+      try {
+        rpcConfig = readRpcConfig(options.env ?? process.env);
+      } catch {
+        rpcConfig = null;
+      }
+    }
+  }
+  if (!rpcConfig) return output;
+
+  const decoded = await fetchOnChainMintsBatch(toFetch, rpcConfig, fetchImpl);
+  for (const [mint, onChain] of decoded) {
+    const value: TokenSafetySnapshot = {
+      mintAuthorityDisabled: !onChain.isMintable,
+      freezeAuthorityDisabled: !onChain.isFreezable,
+      permanentDelegate: onChain.hasPermanentDelegate,
+      transferFee: onChain.hasTransferFee,
+      transferHook: onChain.hasTransferHook,
+      defaultFrozen: onChain.defaultFrozen,
+    };
+    if (safetyCache.size >= SAFETY_CACHE_MAX) {
+      const oldestKey = safetyCache.keys().next().value;
+      if (oldestKey) safetyCache.delete(oldestKey);
+    }
+    safetyCache.set(mint, { value, expiresAt: now + SAFETY_CACHE_TTL_MS });
+    output[mint] = value;
+  }
+  return output;
+}
+
 export interface TokenMarketSnapshot {
   symbol: string | null;
   priceUsd: number | null;

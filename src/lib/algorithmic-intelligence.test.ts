@@ -3,9 +3,11 @@ import type { ActivityRow } from "./activity.functions";
 import { buildAlgorithmicFundingGraph } from "./funding-graph.server";
 import {
   _resetTokenIntelligenceCache,
+  _resetTokenSafetyCache,
   decodeSplMintBinary,
   encodeBase58,
   evaluateTokenSecurityRisk,
+  resolveTokenSafetySnapshots,
   scanTokenSecurityAndMarket,
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
@@ -109,10 +111,73 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
     expect(decoded.hasTransferFee).toBe(true);
     expect(decoded.hasTransferHook).toBe(true);
 
-    const revoked = decodeSplMintBinary(buildMockSplMintBuffer({ decimals: 6 }).toString("base64"), TOKEN_PROGRAM_ID);
+    const revoked = decodeSplMintBinary(
+      buildMockSplMintBuffer({ decimals: 6 }).toString("base64"),
+      TOKEN_PROGRAM_ID,
+    );
     expect(revoked.program).toBe("spl-token");
     expect(revoked.isMintable).toBe(false);
     expect(revoked.isFreezable).toBe(false);
+  });
+
+  it("resolves alert safety only from verified mint accounts and caches it", async () => {
+    _resetTokenSafetyCache();
+    const revokedBuf = buildMockSplMintBuffer({ decimals: 6 });
+    const activeBuf = buildMockSplMintBuffer({
+      mintAuthority: new Uint8Array(32).fill(7),
+      freezeAuthority: null,
+      decimals: 6,
+    });
+    const mintRevoked = "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr";
+    const mintActive = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (body.method !== "getMultipleAccounts") {
+        return new Response("{}", { status: 404 });
+      }
+      const mints: string[] = body.params?.[0] ?? [];
+      const value = mints.map((mint) =>
+        mint === mintRevoked
+          ? { owner: TOKEN_PROGRAM_ID, data: [revokedBuf.toString("base64"), "base64"] }
+          : mint === mintActive
+            ? { owner: TOKEN_PROGRAM_ID, data: [activeBuf.toString("base64"), "base64"] }
+            : null,
+      );
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { value } }), {
+        status: 200,
+      });
+    }) as unknown as typeof fetch;
+    const rpcConfig = {
+      url: "https://rpc.example.com",
+      host: "rpc.example.com",
+      timeoutMs: 5000,
+      tier: "pro" as const,
+      isDedicated: true,
+    };
+
+    const snapshots = await resolveTokenSafetySnapshots([mintRevoked, mintActive, "not-a-mint"], {
+      rpcConfig,
+      fetchImpl: fetchMock,
+    });
+    expect(snapshots[mintRevoked]).toMatchObject({
+      mintAuthorityDisabled: true,
+      freezeAuthorityDisabled: true,
+    });
+    expect(snapshots[mintActive]).toMatchObject({
+      mintAuthorityDisabled: false,
+      freezeAuthorityDisabled: true,
+    });
+    expect(snapshots["not-a-mint"]).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // A second call is served from the 10-minute cache, not from the RPC.
+    const cached = await resolveTokenSafetySnapshots([mintRevoked], {
+      rpcConfig,
+      fetchImpl: vi.fn(async () => {
+        throw new Error("must not fetch");
+      }) as unknown as typeof fetch,
+    });
+    expect(cached[mintRevoked]?.mintAuthorityDisabled).toBe(true);
   });
 
   it("scores phishing metadata, active Freeze/PermanentDelegate rugs, and avoids false positives on USDC", async () => {
@@ -180,7 +245,13 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
     }) as unknown as typeof fetch;
 
     const results = await scanTokenSecurityAndMarket([TEST_MINT_A, USDC_MINT], {
-      rpcConfig: { url: "https://rpc.example.com", host: "rpc.example.com", timeoutMs: 5000, tier: "pro", isDedicated: true },
+      rpcConfig: {
+        url: "https://rpc.example.com",
+        host: "rpc.example.com",
+        timeoutMs: 5000,
+        tier: "pro",
+        isDedicated: true,
+      },
       fetchImpl: mockFetch,
     });
 
@@ -240,13 +311,17 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
         id: "f1",
         involvement: "SIGNER_FEE_PAYER",
         block_time: "2026-11-25T10:00:00.000Z",
-        token_deltas: [{ mint: TEST_MINT_A, amountDelta: "1000000", decimals: 6, uiAmountDelta: 1 }],
+        token_deltas: [
+          { mint: TEST_MINT_A, amountDelta: "1000000", decimals: 6, uiAmountDelta: 1 },
+        ],
       }),
       makeActivityRow({
         id: "f2",
         involvement: "SIGNER_FEE_PAYER",
         block_time: "2026-11-25T10:05:00.000Z",
-        token_deltas: [{ mint: TEST_MINT_A, amountDelta: "-950000", decimals: 6, uiAmountDelta: -0.95 }],
+        token_deltas: [
+          { mint: TEST_MINT_A, amountDelta: "-950000", decimals: 6, uiAmountDelta: -0.95 },
+        ],
       }),
       makeActivityRow({
         id: "f3",
@@ -258,7 +333,9 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
         id: "f4",
         involvement: "SIGNER_FEE_PAYER",
         block_time: "2026-11-25T10:20:00.000Z",
-        token_deltas: [{ mint: TEST_MINT_B, amountDelta: "-500000", decimals: 5, uiAmountDelta: -5 }],
+        token_deltas: [
+          { mint: TEST_MINT_B, amountDelta: "-500000", decimals: 5, uiAmountDelta: -5 },
+        ],
       }),
       // Passive observed-only MEV row must be isolated from totals
       makeActivityRow({
@@ -290,7 +367,12 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
               id: body.id,
               result: [
                 { signature: sigRootFromBurner, slot: 310000002, blockTime: 1730000100, err: null },
-                { signature: sigRootFromBinance, slot: 310000001, blockTime: 1730000050, err: null },
+                {
+                  signature: sigRootFromBinance,
+                  slot: 310000001,
+                  blockTime: 1730000050,
+                  err: null,
+                },
               ],
             }),
             { status: 200 },
@@ -301,7 +383,9 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
             JSON.stringify({
               jsonrpc: "2.0",
               id: body.id,
-              result: [{ signature: sigBurnerFromOfac, slot: 310000000, blockTime: 1730000000, err: null }],
+              result: [
+                { signature: sigBurnerFromOfac, slot: 310000000, blockTime: 1730000000, err: null },
+              ],
             }),
             { status: 200 },
           );
@@ -320,7 +404,12 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
               result: {
                 slot: 310000002,
                 blockTime: 1730000100,
-                meta: { err: null, fee: 5000, preBalances: [2e9, 0], postBalances: [95_000_000, 1_900_000_000] },
+                meta: {
+                  err: null,
+                  fee: 5000,
+                  preBalances: [2e9, 0],
+                  postBalances: [95_000_000, 1_900_000_000],
+                },
                 transaction: {
                   message: {
                     accountKeys: [BURNER_HOP1, CLEAN_ROOT],
@@ -329,7 +418,11 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
                         program: "system",
                         parsed: {
                           type: "transfer",
-                          info: { source: BURNER_HOP1, destination: CLEAN_ROOT, lamports: 1_900_000_000 },
+                          info: {
+                            source: BURNER_HOP1,
+                            destination: CLEAN_ROOT,
+                            lamports: 1_900_000_000,
+                          },
                         },
                       },
                     ],
@@ -348,7 +441,12 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
               result: {
                 slot: 310000001,
                 blockTime: 1730000050,
-                meta: { err: null, fee: 5000, preBalances: [5e9, 0], postBalances: [4_899_995_000, 100_000_000] },
+                meta: {
+                  err: null,
+                  fee: 5000,
+                  preBalances: [5e9, 0],
+                  postBalances: [4_899_995_000, 100_000_000],
+                },
                 transaction: {
                   message: {
                     accountKeys: [BINANCE_HOT, CLEAN_ROOT],
@@ -357,7 +455,11 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
                         program: "system",
                         parsed: {
                           type: "transfer",
-                          info: { source: BINANCE_HOT, destination: CLEAN_ROOT, lamports: 100_000_000 },
+                          info: {
+                            source: BINANCE_HOT,
+                            destination: CLEAN_ROOT,
+                            lamports: 100_000_000,
+                          },
                         },
                       },
                     ],
@@ -376,7 +478,12 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
               result: {
                 slot: 310000000,
                 blockTime: 1730000000,
-                meta: { err: null, fee: 5000, preBalances: [3e9, 0], postBalances: [999_995_000, 2_000_000_000] },
+                meta: {
+                  err: null,
+                  fee: 5000,
+                  preBalances: [3e9, 0],
+                  postBalances: [999_995_000, 2_000_000_000],
+                },
                 transaction: {
                   message: {
                     accountKeys: [OFAC_HOP2, BURNER_HOP1],
@@ -385,7 +492,11 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
                         program: "system",
                         parsed: {
                           type: "transfer",
-                          info: { source: OFAC_HOP2, destination: BURNER_HOP1, lamports: 2_000_000_000 },
+                          info: {
+                            source: OFAC_HOP2,
+                            destination: BURNER_HOP1,
+                            lamports: 2_000_000_000,
+                          },
                         },
                       },
                     ],
@@ -401,7 +512,13 @@ describe("Algorithmic Intelligence & 2-Hop Funding Graph Suite", () => {
     }) as unknown as typeof fetch;
 
     const graph = await buildAlgorithmicFundingGraph(CLEAN_ROOT, {
-      rpcConfig: { url: "https://rpc.example.com", host: "rpc.example.com", timeoutMs: 5000, tier: "pro", isDedicated: true },
+      rpcConfig: {
+        url: "https://rpc.example.com",
+        host: "rpc.example.com",
+        timeoutMs: 5000,
+        tier: "pro",
+        isDedicated: true,
+      },
       fetchImpl: mockFetch,
     });
 

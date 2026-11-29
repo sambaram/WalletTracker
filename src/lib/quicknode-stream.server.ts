@@ -36,6 +36,7 @@ import { FREE_PLAN_FEATURES } from "./plans";
 import {
   computeBuyConviction,
   formatAlertActionLabel,
+  formatConfluenceHeadline,
   formatConfluenceLine,
   formatConvictionLine,
   formatFreshWalletLine,
@@ -44,6 +45,12 @@ import {
   type AlertConfluenceBurst,
   type AlertWalletIntel,
 } from "./wallet-alert-intel";
+import {
+  formatTelegramWatermark,
+  formatTokenSafetyLine,
+  type FormattableTokenSafety,
+} from "./telegram-alert";
+import { mirrorTelegramAlertToGroups } from "./telegram-groups.server";
 import {
   alertCoalesceKey,
   CONFLUENCE_ONLY_WINDOW_SECONDS,
@@ -728,6 +735,10 @@ export type PureSwapAlertExtras = {
   walletIntel?: AlertWalletIntel | null;
   /** USD value of the quote leg; >= $1,000 escalates to the whale headline. */
   valueUsd?: number | null;
+  /** Bot @username for the viral watermark; defaults to the production bot. */
+  botUsername?: string | null;
+  /** Verified on-chain mint safety for the 🛡 line. */
+  tokenSafety?: FormattableTokenSafety | null;
 };
 
 export function formatPureSwapTelegramAlert(
@@ -755,6 +766,9 @@ export function formatPureSwapTelegramAlert(
   const groupTag = grouped.txCount > 1 ? ` <i>(${grouped.txCount} txs grouped)</i>` : "";
   const consensusLine = formatBuyerConsensusLine(grouped, buyerConsensus);
   const confluenceLine = isBuy ? formatConfluenceLine(extras.confluence ?? null) : null;
+  // The shareable card headline sits above the badge, only for BUY bursts.
+  const confluenceHeadline = isBuy ? formatConfluenceHeadline(extras.confluence ?? null) : null;
+  const safetyLine = formatTokenSafetyLine(extras.tokenSafety ?? null);
   const freshLine = formatFreshWalletLine(extras.walletIntel?.fresh ?? null);
   const intelLine = formatWalletIntelLine(extras.walletIntel ?? null);
   // Conviction is computed only for SOL-quoted buys; a USDC leg cannot be
@@ -771,6 +785,7 @@ export function formatPureSwapTelegramAlert(
       : null;
 
   return [
+    ...(confluenceHeadline ? [confluenceHeadline] : []),
     `${badge}${groupTag}`,
     ...(confluenceLine ? [confluenceLine] : []),
     "",
@@ -778,12 +793,15 @@ export function formatPureSwapTelegramAlert(
     `<b>Token:</b> <code>${grouped.tokenMint}</code>`,
     `<b>${grouped.quoteAsset} Delta:</b> <code>${quoteSign}${grouped.totalQuoteDelta.toFixed(quoteDecimals)} ${grouped.quoteAsset}</code>`,
     `<b>Token Delta:</b> <code>${tokenSign}${grouped.totalTokenDelta >= 0 ? formattedTokenAmount : `-${formattedTokenAmount}`}</code>`,
+    ...(safetyLine ? [safetyLine] : []),
     ...(consensusLine ? [consensusLine] : []),
     ...(freshLine ? [freshLine] : []),
     ...(intelLine ? [intelLine] : []),
     ...(convictionLine ? [convictionLine] : []),
     "",
     `<a href="https://solscan.io/tx/${grouped.latestSignature}">Solscan Tx</a> · <a href="https://dexscreener.com/solana/${grouped.tokenMint}">DexScreener</a>`,
+    "",
+    formatTelegramWatermark(extras.botUsername ?? null),
   ].join("\n");
 }
 
@@ -971,10 +989,23 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
   const buyerConsensus =
     grouped.side === "BUY" ? await getTokenBuyerConsensus(grouped.tokenMint) : null;
 
+  // Verified mint safety for the card. Cached by mint for 10 minutes; a failed
+  // RPC read omits the line instead of guessing.
+  let tokenSafety: FormattableTokenSafety | null = null;
+  try {
+    const { resolveTokenSafetySnapshots } = await import("./token-intelligence.server");
+    const snapshots = await resolveTokenSafetySnapshots([grouped.tokenMint]);
+    tokenSafety = snapshots[grouped.tokenMint] ?? null;
+  } catch {
+    tokenSafety = null;
+  }
+
   const message = formatPureSwapTelegramAlert(grouped, buyerConsensus, {
     confluence,
     walletIntel,
     valueUsd,
+    tokenSafety,
+    botUsername: process.env["TELEGRAM_BOT_USERNAME"]?.trim() || null,
   });
 
   const targetConfig = { botToken, chatId, timeoutMs: 8000 };
@@ -1027,6 +1058,23 @@ async function dispatchGroupedSwapToTelegram(grouped: GroupedSwapAlert): Promise
     await writeCoalescedAlert(supabaseAdmin, coalesceKey, sendResult.messageId, message).catch(
       () => {},
     );
+  }
+
+  // Group mode mirror for the live WSS path. Best-effort and only after the
+  // private alert succeeded, so a group failure can never duplicate or drop it.
+  if (sendResult.ok) {
+    try {
+      await mirrorTelegramAlertToGroups({
+        userId: grouped.userId,
+        text: message,
+        valueUsd,
+        replyMarkup,
+        parseMode: "HTML",
+        botToken,
+      });
+    } catch {
+      // Group mirroring is not part of the private delivery contract.
+    }
   }
 }
 

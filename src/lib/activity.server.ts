@@ -986,6 +986,19 @@ export async function runSync(
       ...(services.sendTelegramMessage
         ? { sendTelegramMessage: services.sendTelegramMessage }
         : {}),
+      // Group mode also applies to on-demand web syncs, not just cron/daemon.
+      // Dynamic import keeps this heavy server module out of unrelated paths.
+      mirrorAlertToGroups: async (input) => {
+        try {
+          const { mirrorTelegramAlertToGroups } = await import("./telegram-groups.server");
+          await mirrorTelegramAlertToGroups({
+            ...input,
+            botToken: operatorConfig?.botToken ?? process.env["TELEGRAM_BOT_TOKEN"] ?? null,
+          });
+        } catch {
+          // Best-effort: the private alert is already delivered.
+        }
+      },
     };
 
     // Prevent initial historical backfill spam when tracking a brand-new wallet:

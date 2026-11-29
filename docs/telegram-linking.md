@@ -1,8 +1,16 @@
 # Telegram account linking — status and durable storage proposal
 
-**Status: helper functions only. Linking does not work end to end.**
-No Telegram webhook route exists, no bot command handler exists, no token is ever
-minted from a server function, and no chat association is ever persisted.
+**Status: implemented end to end.**
+Two entry points share one handler (`handleTrustedTelegramUpdate` in
+`src/lib/telegram-webhook.server.ts`):
+
+- HTTP webhook: `src/routes/api/telegram-webhook.ts`.
+- Fly.io daemon: `scripts/telegram-bot-runner.ts` long-polls Telegram and calls
+  the same handler directly.
+
+Persistence: `public.telegram_links` (migration 0007), Telegram-native accounts
+and login tokens (0032), and group/checkout sessions (0033). The historical
+proposal sections below are kept for context and may be out of date.
 
 ## What actually exists
 

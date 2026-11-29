@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { safeAuthNextPath } from "@/routes/auth.callback";
 
 // Mock @tanstack/react-router
 const mockNavigate = vi.fn();
@@ -18,7 +19,9 @@ describe("Auth Callback Logic Unit Tests", () => {
   });
 
   it("decodes and detects error query parameters safely", () => {
-    const search = new URLSearchParams("error=access_denied&error_description=Email+link+is+invalid+or+has+expired");
+    const search = new URLSearchParams(
+      "error=access_denied&error_description=Email+link+is+invalid+or+has+expired",
+    );
     const errorDesc = search.get("error_description");
     expect(errorDesc).toBe("Email link is invalid or has expired");
   });
@@ -74,7 +77,7 @@ describe("Auth Callback Logic Unit Tests", () => {
       exchangeData: { session: any } | null,
       err: any | null,
       fallbackSession: any | null,
-      isRecovery: boolean
+      isRecovery: boolean,
     ): { route: string; error?: string } {
       if (!err && exchangeData?.session) {
         return { route: isRecovery ? "/auth?mode=reset" : "/dashboard" };
@@ -95,7 +98,11 @@ describe("Auth Callback Logic Unit Tests", () => {
 
   describe("TanStack Router parent-child unmasking contract", () => {
     it("does not intercept or redirect beforeLoad when pathname starts with /auth/callback", () => {
-      function shouldInterceptBeforeLoad(pathname: string, mode: string | undefined, hasSession: boolean): boolean {
+      function shouldInterceptBeforeLoad(
+        pathname: string,
+        mode: string | undefined,
+        hasSession: boolean,
+      ): boolean {
         if (pathname.startsWith("/auth/callback")) {
           return false;
         }
@@ -128,7 +135,10 @@ describe("Auth Callback Logic Unit Tests", () => {
 
   describe("Callback error display vs silent login fallback", () => {
     it("preserves error message rather than silently falling back to login form", () => {
-      function resolveErrorPresentation(errorDesc: string | null): { showsErrorUI: boolean; message: string | null } {
+      function resolveErrorPresentation(errorDesc: string | null): {
+        showsErrorUI: boolean;
+        message: string | null;
+      } {
         if (errorDesc) {
           return { showsErrorUI: true, message: decodeURIComponent(errorDesc.replace(/\+/g, " ")) };
         }
@@ -144,5 +154,15 @@ describe("Auth Callback Logic Unit Tests", () => {
       expect(codeError.message).toBe("invalid_grant: code already redeemed");
     });
   });
-});
 
+  describe("Telegram magic-login redirect safety", () => {
+    it("accepts only same-origin absolute paths", () => {
+      expect(safeAuthNextPath("/dashboard#billing-checkout")).toBe("/dashboard#billing-checkout");
+      expect(safeAuthNextPath("/pricing")).toBe("/pricing");
+      expect(safeAuthNextPath("https://evil.example/steal")).toBe("/dashboard");
+      expect(safeAuthNextPath("//evil.example/steal")).toBe("/dashboard");
+      expect(safeAuthNextPath("javascript:alert(1)")).toBe("/dashboard");
+      expect(safeAuthNextPath(null)).toBe("/dashboard");
+    });
+  });
+});

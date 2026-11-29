@@ -15,12 +15,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import {
-  createSupabaseTelegramDb,
-  consumeAndLinkTelegramChat,
-} from "../src/lib/telegram-link.server";
-import { parseTelegramActionUpdate } from "../src/lib/telegram-link-webhook";
-import { formatTelegramAirdropPoints } from "../src/lib/telegram-points";
+import { createSupabaseTelegramDb } from "../src/lib/telegram-link.server";
 import {
   formatTelegramAlert,
   buildTelegramAlertKeyboard,
@@ -28,7 +23,6 @@ import {
 } from "../src/lib/telegram-alert";
 import { unpackTokenDeltasAndIntelligence } from "../src/lib/activity.functions";
 import { getBuyerConsensusForActivity } from "../src/lib/token-buyer-consensus.server";
-import { formatWalletUuid, validateTrackableWallet } from "../src/lib/wallets.functions";
 import { createClient } from "@supabase/supabase-js";
 
 // --- 1. Environment & Config Loading ---
@@ -67,6 +61,9 @@ const SUPABASE_SERVICE_ROLE_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SECRET_KEY?.trim() || "";
 const POLLING_ENABLED = process.env.TELEGRAM_POLLING_MODE !== "false";
 const OUTBOX_POLL_INTERVAL_MS = 3000;
+// Native checkout watcher cadence. One treasury signature page is cheap; this
+// keeps the "unlock within seconds" promise without hammering the RPC.
+const CHECKOUT_POLL_INTERVAL_MS = 15000;
 
 // Stats tracking for /healthz endpoint
 const stats = {
@@ -140,51 +137,23 @@ async function sendTelegramMessage(
   }
 }
 
-// --- 3. Message Formatters ---
-function formatHelpMessage(): string {
-  return [
-    "<b>CADELYT Wallet Intelligence &amp; Security</b>",
-    "",
-    "Track Solana wallet activity with ultra-low latency (&lt;340ms), noise isolation, and AML risk screening.",
-    "",
-    "<b>Available Commands:</b>",
-    "/start - Launch guide &amp; check connection status",
-    "/wallets - View monitored addresses &amp; sync state",
-    "/link &lt;wallet_address&gt; - Directly link your wallet for alerts",
-    "/status - Live tracking, noise-filter &amp; AML shield status",
-    "/stats - Check your monitored activity statistics",
-    "/referral - Get your 35% commission referral link",
-    "/help - Show this guide",
-    "",
-    "🌐 <b>Web App:</b> https://cadelyt.com",
-    "🛡 <b>Monochrome Security Platform:</b> Active",
-  ].join("\n");
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-// --- 4. Update Processor ---
+// --- 3. Update Processor ---
 async function handleUpdate(update: any): Promise<void> {
   stats.updatesProcessed += 1;
 
-  // Handle callback queries (dismiss spinner immediately)
-  if (update.callback_query?.id) {
-    try {
-      await callTelegram("answerCallbackQuery", {
-        callback_query_id: update.callback_query.id,
-      });
-    } catch {
-      // ignore
-    }
-  }
-
+  // Callback spinners are answered by the shared handler itself, so each query
+  // receives exactly one answer (Telegram rejects a second one).
   // Handle user deleting chat, stopping bot, or blocking bot (my_chat_member status: "kicked" or "left")
   if (update.my_chat_member) {
     const status = update.my_chat_member.new_chat_member?.status;
     const targetChatId = String(update.my_chat_member.chat?.id || "");
-    if ((status === "kicked" || status === "left") && targetChatId) {
+    // Private chats: drop the stale link. Group chats fall through to the
+    // shared handler, which deactivates the group instead of a user row.
+    if (
+      (status === "kicked" || status === "left") &&
+      targetChatId &&
+      !targetChatId.startsWith("-")
+    ) {
       if (supabaseAdmin) {
         try {
           await supabaseAdmin.from("telegram_links").delete().eq("chat_id", targetChatId);
@@ -197,367 +166,14 @@ async function handleUpdate(update: any): Promise<void> {
     }
   }
 
-  const parsed = parseTelegramActionUpdate(update);
-
-  if (parsed.kind === "ignored" || parsed.kind === "invalid") {
-    return;
-  }
-
-  const chatId = parsed.chatId;
-
-  // 1. Referral Onboarding via /start ref_...
-  if (parsed.kind === "referral") {
-    const text = [
-      "🔥 <b>Welcome to CADELYT Wallet Intelligence &amp; Security</b>",
-      "",
-      `You joined via Referral Code: <code>${parsed.referrerCode}</code>`,
-      "",
-      "💰 <b>Earn 35% Lifetime Commission:</b>",
-      "Invite traders and receive 35% of all 1% platform swap fees in native SOL.",
-      "",
-      "🔗 <b>Your Referral Link:</b>",
-      `<code>https://t.me/${BOT_USERNAME}?start=ref_${chatId}</code>`,
-      "",
-      "Type /help for command list or visit https://cadelyt.com/dashboard",
-    ].join("\n");
-
-    await sendTelegramMessage(chatId, text);
-    return;
-  }
-
-  // 2. Direct Wallet Linking (/link <wallet_address>)
-  if (parsed.kind === "direct_link") {
-    if (!supabaseAdmin) {
-      await sendTelegramMessage(
-        chatId,
-        "⚠️ Database connection is not available. Please try again shortly.",
-      );
-      return;
-    }
-    try {
-      const check = validateTrackableWallet(parsed.walletAddress);
-      if (!check.ok) {
-        await sendTelegramMessage(chatId, "⚠️ <b>Cannot link address:</b> " + check.error);
-        return;
-      }
-      const userId = formatWalletUuid(parsed.walletAddress);
-      await supabaseAdmin.from("telegram_links").upsert(
-        {
-          user_id: userId,
-          chat_id: chatId,
-          linked_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id" },
-      );
-
-      const text = [
-        "✅ <b>Telegram Alerts Successfully Activated!</b>",
-        "",
-        `🎯 <b>Linked Account:</b> <code>${parsed.walletAddress}</code>`,
-        "⚡ <b>Real-Time Dispatch:</b> Wallet intelligence and security alerts enabled",
-        "🛡 <b>Zero-Noise &amp; AML screening:</b> Active",
-        "",
-        "You will receive instant alerts for all transactions on your monitored wallets.",
-        "Manage watchlist: https://cadelyt.com/dashboard",
-      ].join("\n");
-
-      await sendTelegramMessage(chatId, text);
-    } catch (err: any) {
-      await sendTelegramMessage(chatId, `❌ Failed to link wallet: ${err.message}`);
-    }
-    return;
-  }
-
-  // 3. Airdrop Season 1 Points (/points)
-  if (parsed.kind === "points_command") {
-    if (!supabaseAdmin) {
-      await sendTelegramMessage(chatId, "⚠️ Airdrop database is currently unavailable.");
-      return;
-    }
-    try {
-      const { data: linkRow } = await supabaseAdmin
-        .from("telegram_links")
-        .select("user_id")
-        .eq("chat_id", chatId)
-        .maybeSingle();
-
-      if (!linkRow?.user_id) {
-        const text = formatTelegramAirdropPoints(
-          { trackedWallets: 0, activityEvents: 0 },
-          { isLinked: false },
-        );
-        await sendTelegramMessage(chatId, text);
-        return;
-      }
-
-      const [wallets, activity] = await Promise.all([
-        supabaseAdmin
-          .from("tracked_wallets")
-          .select("id", { count: "exact", head: true })
-          .eq("user_id", linkRow.user_id),
-        supabaseAdmin
-          .from("wallet_activity")
-          .select("id", { count: "exact", head: true })
-          .eq("user_id", linkRow.user_id),
-      ]);
-
-      const text = formatTelegramAirdropPoints(
-        {
-          trackedWallets: wallets.count ?? 0,
-          activityEvents: activity.count ?? 0,
-        },
-        { isLinked: true },
-      );
-      await sendTelegramMessage(chatId, text);
-    } catch {
-      await sendTelegramMessage(chatId, "⚠️ Unable to load points right now. Please try again.");
-    }
-    return;
-  }
-
-  // 4. Commands (/wallets, /status, /referral, /help, /start)
-  if (parsed.kind === "command") {
-    if (parsed.command === "/referral" || parsed.command === "/ref") {
-      const text = [
-        "🎁 <b>CADELYT Viral Referral Program</b>",
-        "",
-        "Earn <b>35% of all platform fees</b> generated by traders you refer.",
-        "Commissions are settled directly to your wallet in native SOL.",
-        "",
-        "🔗 <b>Your Personal Invite Link:</b>",
-        `<code>https://t.me/${BOT_USERNAME}?start=ref_${chatId}</code>`,
-        "",
-        "🌐 <b>Web App:</b> https://cadelyt.com",
-      ].join("\n");
-      await sendTelegramMessage(chatId, text);
-      return;
-    }
-
-    if (parsed.command === "/wallets") {
-      if (!supabaseAdmin) {
-        await sendTelegramMessage(chatId, "⚠️ Database service unavailable.");
-        return;
-      }
-      try {
-        const { data: linkRow } = await supabaseAdmin
-          .from("telegram_links")
-          .select("user_id")
-          .eq("chat_id", chatId)
-          .maybeSingle();
-
-        if (!linkRow?.user_id) {
-          const text = [
-            "<b>Monitored Wallets</b>",
-            "",
-            "Your Telegram chat is not linked yet.",
-            "Open https://cadelyt.com/dashboard → Settings to link your account, or use /link &lt;wallet_address&gt;.",
-          ].join("\n");
-          await sendTelegramMessage(chatId, text);
-          return;
-        }
-
-        const { data: walletRows } = await supabaseAdmin
-          .from("tracked_wallets")
-          .select("address, label, is_paused")
-          .eq("user_id", linkRow.user_id)
-          .order("created_at", { ascending: false })
-          .limit(25);
-
-        const list = walletRows || [];
-        if (list.length === 0) {
-          const text = [
-            "<b>Monitored Wallets</b>",
-            "",
-            "No wallets in your watchlist yet.",
-            "Add a Solana address at https://cadelyt.com/dashboard.",
-          ].join("\n");
-          await sendTelegramMessage(chatId, text);
-          return;
-        }
-
-        const formatted = list.map((w: any, idx: number) => {
-          const name = w.label ? escapeHtml(w.label) : "Target Wallet";
-          const shortAddr = `${w.address.slice(0, 4)}…${w.address.slice(-4)}`;
-          const badge = w.is_paused ? "⏸ Paused" : "🟢 Active";
-          return `${idx + 1}. <b>${name}</b> (<code>${shortAddr}</code>) — ${badge}`;
-        });
-
-        const text = [
-          `<b>Monitored Wallets (${list.length})</b>`,
-          "",
-          ...formatted,
-          "",
-          "Manage targets: https://cadelyt.com/dashboard",
-        ].join("\n");
-        await sendTelegramMessage(chatId, text);
-      } catch (err: any) {
-        await sendTelegramMessage(chatId, `⚠️ Could not fetch wallets: ${err.message}`);
-      }
-      return;
-    }
-
-    if (parsed.command === "/status") {
-      let isLinked = false;
-      let activeCount = 0;
-      let pausedCount = 0;
-
-      if (supabaseAdmin) {
-        try {
-          const { data: linkRow } = await supabaseAdmin
-            .from("telegram_links")
-            .select("user_id")
-            .eq("chat_id", chatId)
-            .maybeSingle();
-
-          if (linkRow?.user_id) {
-            isLinked = true;
-            const { data: wallets } = await supabaseAdmin
-              .from("tracked_wallets")
-              .select("is_paused")
-              .eq("user_id", linkRow.user_id);
-
-            if (wallets) {
-              activeCount = wallets.filter((w: any) => !w.is_paused).length;
-              pausedCount = wallets.filter((w: any) => w.is_paused).length;
-            }
-          }
-        } catch {
-          // ignore
-        }
-      }
-
-      const text = [
-        "<b>CADELYT Wallet Intelligence &amp; Security</b>",
-        "",
-        "<b>System status:</b> 🟢 Operational (Fly.io 24/7 Daemon)",
-        `<b>Telegram tracking:</b> ${isLinked ? "Linked and receiving alerts" : "Not linked"}`,
-        isLinked ? `<b>Monitored wallets:</b> ${activeCount} active · ${pausedCount} paused` : "",
-        "<b>Zero-Noise filter:</b> Enabled",
-        "<b>AML / Scam screening:</b> Enabled",
-        "<b>Forensics controls:</b> Read-only",
-        "",
-        isLinked
-          ? "Your alerts are active. Use /wallets to list targets or /help to review commands."
-          : "Connect in Settings at https://cadelyt.com/dashboard or use /link &lt;wallet_address&gt;.",
-      ]
-        .filter(Boolean)
-        .join("\n");
-
-      await sendTelegramMessage(chatId, text);
-      return;
-    }
-
-    // Handle /start specifically when user is already linked
-    if (parsed.command === "/start") {
-      if (supabaseAdmin) {
-        try {
-          const { data: linkRow } = await supabaseAdmin
-            .from("telegram_links")
-            .select("user_id")
-            .eq("chat_id", chatId)
-            .maybeSingle();
-
-          if (linkRow?.user_id) {
-            const { data: walletRows } = await supabaseAdmin
-              .from("tracked_wallets")
-              .select("id, is_paused")
-              .eq("user_id", linkRow.user_id);
-
-            const activeCount = Array.isArray(walletRows)
-              ? walletRows.filter((w) => !w.is_paused).length
-              : 0;
-
-            const text = [
-              "✅ <b>CADELYT Telegram Alerts are Active & Connected!</b>",
-              "",
-              "Your Telegram account is permanently linked to your CADELYT dashboard. You do <b>NOT</b> need to reconnect or run /start again.",
-              "",
-              `⚡ <b>Monitored Wallets:</b> ${activeCount} active targets`,
-              "🛡 <b>Zero-Noise & AML Shield:</b> Active",
-              "",
-              "Instant push notifications stream here whenever your tracked wallets execute swaps or moves.",
-              "",
-              "<b>Commands:</b>",
-              "/wallets — View tracked wallets",
-              "/status — Live stream status & health",
-              "/stats — Monitored activity & statistics",
-              "/referral — Your 35% commission link",
-              "/help — Review all commands",
-              "",
-              "🌐 <b>Dashboard:</b> https://cadelyt.com/dashboard",
-            ].join("\n");
-            await sendTelegramMessage(chatId, text);
-            return;
-          }
-        } catch {
-          // Fall through to default help message
-        }
-      }
-    }
-
-    // Default /help or unlinked /start
-    await sendTelegramMessage(chatId, formatHelpMessage());
-    return;
-  }
-
-  // 5. Account Linking (/start <token>)
-  if (parsed.kind === "link") {
-    if (!supabaseAdmin) {
-      await sendTelegramMessage(chatId, "⚠️ Linking service is temporarily unavailable.");
-      return;
-    }
-    const db = createSupabaseTelegramDb(supabaseAdmin);
-    const result = await consumeAndLinkTelegramChat(parsed.token, chatId, db);
-
-    if (!result.ok) {
-      // Check if this Telegram chat is ALREADY linked permanently
-      try {
-        const { data: existingLink } = await supabaseAdmin
-          .from("telegram_links")
-          .select("user_id")
-          .eq("chat_id", chatId)
-          .maybeSingle();
-
-        if (existingLink?.user_id) {
-          const alreadyLinkedText = [
-            "✅ <b>CADELYT Telegram Alerts are already Connected & Active!</b>",
-            "",
-            "Your chat is permanently linked to your CADELYT account. You do <b>NOT</b> need to connect again.",
-            "",
-            "⚡ <b>Real-time push alerts are streaming</b> for all your monitored wallets.",
-            "🛡 Zero-Noise MEV filtering & AML risk screening are active.",
-            "",
-            "Commands: /wallets · /status · /help",
-            "Dashboard: https://cadelyt.com/dashboard",
-          ].join("\n");
-          await sendTelegramMessage(chatId, alreadyLinkedText);
-          return;
-        }
-      } catch {
-        // Fall back to standard error message
-      }
-
-      const errorText =
-        result.code === "chat_already_claimed"
-          ? "⚠️ This Telegram account is already linked to another CADELYT account. Disconnect it from your old account first."
-          : "⚠️ This connection link has expired or was already used. Open Settings at https://cadelyt.com/dashboard to generate a fresh link.";
-      await sendTelegramMessage(chatId, errorText);
-      return;
-    }
-
-    const confirmText = [
-      "✅ <b>CADELYT Telegram Alerts Connected!</b>",
-      "",
-      "🛡 <b>Zero-Spam &amp; AML Shield:</b> Active (signed transactions &amp; high-signal swaps only).",
-      "⚡ <b>Live Notifications:</b> You will receive instant alerts here whenever your monitored wallets execute moves.",
-      "",
-      "Commands: /wallets · /status · /help",
-      "Dashboard: https://cadelyt.com/dashboard",
-    ].join("\n");
-    await sendTelegramMessage(chatId, confirmText);
-    return;
-  }
+  // Every remaining update (commands, menus, filters, zero-friction onboarding,
+  // group mode, Telegram checkout) is handled by the shared server handler, so
+  // the polling daemon and the HTTP webhook can never drift apart.
+  const { handleTrustedTelegramUpdate } = await import("../src/lib/telegram-webhook.server");
+  await handleTrustedTelegramUpdate(
+    update,
+    supabaseAdmin ? createSupabaseTelegramDb(supabaseAdmin) : undefined,
+  );
 }
 
 // --- 5. Outbox Alert Dispatcher Loop ---
@@ -662,6 +278,19 @@ async function processOutboxBatch(): Promise<void> {
           ? tokenAmountUi * market.priceUsd
           : null;
 
+      // Verified mint safety for the 🛡 card line. Cached 10 minutes upstream.
+      let tokenSafety: import("../src/lib/telegram-alert").FormattableTokenSafety | null = null;
+      if (tokenMint) {
+        try {
+          const { resolveTokenSafetySnapshots } =
+            await import("../src/lib/token-intelligence.server");
+          const snapshots = await resolveTokenSafetySnapshots([tokenMint]);
+          tokenSafety = snapshots[tokenMint] ?? null;
+        } catch {
+          tokenSafety = null;
+        }
+      }
+
       const solDeltaLamports =
         intelligence?.sol_delta_lamports ?? intelligence?.wallet?.sol_delta_lamports ?? null;
 
@@ -679,6 +308,7 @@ async function processOutboxBatch(): Promise<void> {
         token_amount_ui: tokenAmountUi,
         value_usd: valueUsd,
         token_market_cap_usd: market?.marketCapUsd ?? null,
+        token_safety: tokenSafety,
         token_deltas,
         swap_direction: swapDirection,
         sol_delta_lamports: solDeltaLamports,
@@ -703,6 +333,8 @@ async function processOutboxBatch(): Promise<void> {
               buyer_window_hours: buyerConsensus.windowHours,
             }
           : formattable,
+        // The watermark must carry the bot's real @handle from getMe.
+        { botUsername: BOT_USERNAME },
       );
       if (!alertText) {
         await supabaseAdmin
@@ -740,6 +372,19 @@ async function processOutboxBatch(): Promise<void> {
           })
           .eq("id", record.id);
         stats.alertsDelivered += 1;
+        // Group mode: mirror the delivered card to the account's active groups.
+        try {
+          const { mirrorTelegramAlertToGroups } = await import("../src/lib/telegram-groups.server");
+          await mirrorTelegramAlertToGroups({
+            userId: record.user_id,
+            text: alertText,
+            valueUsd,
+            replyMarkup: keyboard,
+            botToken: TELEGRAM_BOT_TOKEN,
+          });
+        } catch {
+          // A group outage must never fail the private delivery.
+        }
       } else {
         const nextAttempts = (record.attempts || 0) + 1;
         await supabaseAdmin
@@ -758,6 +403,29 @@ async function processOutboxBatch(): Promise<void> {
     stats.lastError = `Outbox exception: ${err.message}`;
   } finally {
     outboxRunning = false;
+  }
+}
+
+// --- 5b. Native Telegram Checkout Watcher ---
+let checkoutRunning = false;
+async function processCheckoutBatch(): Promise<void> {
+  if (checkoutRunning || !supabaseAdmin || !TELEGRAM_BOT_TOKEN) return;
+  checkoutRunning = true;
+  try {
+    const { processPendingTelegramCheckouts } = await import("../src/lib/telegram-checkout.server");
+    const summary = await processPendingTelegramCheckouts({
+      client: supabaseAdmin,
+      botToken: TELEGRAM_BOT_TOKEN,
+    });
+    if (summary.settled > 0 || summary.expired > 0 || summary.errors > 0) {
+      console.log(
+        `[Bot Runner] Checkout poll: checked=${summary.checked} settled=${summary.settled} expired=${summary.expired} errors=${summary.errors}`,
+      );
+    }
+  } catch (err: any) {
+    stats.lastError = `Checkout poll: ${err.message}`;
+  } finally {
+    checkoutRunning = false;
   }
 }
 
@@ -785,6 +453,7 @@ async function startLongPolling(): Promise<void> {
             "• Zero-Noise filter (blocks spam tokens & dust transfers)",
             "• Automated AML compliance & scam risk screening",
             "• Forensics & ledger inspection (Solscan, DexScreener)",
+            "• Group mode: an admin can share one account's zero-noise feed with the whole group (/group)",
             "",
             "Dashboard: https://cadelyt.com",
           ].join("\n"),
@@ -796,6 +465,7 @@ async function startLongPolling(): Promise<void> {
         await callTelegram("setMyCommands", {
           commands: [
             { command: "start", description: "Open bot guide and check connection" },
+            { command: "menu", description: "Add wallets, filters and upgrade" },
             { command: "wallets", description: "List your monitored wallets" },
             { command: "link", description: "Directly link wallet (<wallet_address>)" },
             { command: "status", description: "Check tracking & AML shield status" },
@@ -836,7 +506,9 @@ async function startLongPolling(): Promise<void> {
       const updates = await callTelegram("getUpdates", {
         offset,
         timeout: 25,
-        allowed_updates: ["message", "callback_query"],
+        // my_chat_member is how the bot learns it was added to / removed from
+        // a group; without it, group mode never registers.
+        allowed_updates: ["message", "callback_query", "my_chat_member"],
       });
 
       if (Array.isArray(updates) && updates.length > 0) {
@@ -969,12 +641,20 @@ async function main(): Promise<void> {
     });
   }, OUTBOX_POLL_INTERVAL_MS);
 
+  // Native in-chat checkout watcher.
+  const checkoutTimer = setInterval(() => {
+    processCheckoutBatch().catch((err) => {
+      console.error("[Bot Runner] Checkout loop error:", err);
+    });
+  }, CHECKOUT_POLL_INTERVAL_MS);
+
   // Graceful shutdown handling
   const shutdown = async (signal: string) => {
     if (isShuttingDown) return;
     console.log(`\n[Bot Runner] Received ${signal}. Gracefully stopping...`);
     isShuttingDown = true;
     clearInterval(outboxTimer);
+    clearInterval(checkoutTimer);
 
     server.close(() => {
       console.log("[Bot Runner] HTTP server closed.");

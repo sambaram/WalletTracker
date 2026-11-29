@@ -14,6 +14,12 @@ export const Route = createFileRoute("/auth/callback")({
   component: AuthCallbackPage,
 });
 
+/** Only same-origin absolute paths are accepted after login. */
+export function safeAuthNextPath(value: string | null | undefined): string {
+  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/dashboard";
+  return value;
+}
+
 function AuthCallbackPage() {
   const navigate = useNavigate();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -26,17 +32,29 @@ function AuthCallbackPage() {
     async function handleAuthConfirmation(): Promise<void> {
       try {
         let isRecovery = false;
+        const nextPath =
+          typeof window !== "undefined"
+            ? safeAuthNextPath(new URLSearchParams(window.location.search).get("next"))
+            : "/dashboard";
+        const completeLogin = () => {
+          if (typeof window !== "undefined") {
+            window.location.replace(nextPath);
+          } else {
+            navigate({ to: "/dashboard" });
+          }
+        };
 
         // 1. Check for error parameters in URL search query or fragment hash
         if (typeof window !== "undefined") {
           const searchParams = new URLSearchParams(window.location.search);
           const hashParams = new URLSearchParams(
-            window.location.hash.startsWith("#") ? window.location.hash.slice(1) : window.location.hash
+            window.location.hash.startsWith("#")
+              ? window.location.hash.slice(1)
+              : window.location.hash,
           );
 
           isRecovery =
-            searchParams.get("type") === "recovery" ||
-            hashParams.get("type") === "recovery";
+            searchParams.get("type") === "recovery" || hashParams.get("type") === "recovery";
 
           const errorDesc =
             searchParams.get("error_description") ||
@@ -49,16 +67,35 @@ function AuthCallbackPage() {
             return;
           }
 
+          // 1b. Telegram one-tap login: the bot's route passes a Supabase
+          // magic-link hashed token here. verifyOtp works with PKCE clients.
+          const magicTokenHash = searchParams.get("token_hash");
+          if (magicTokenHash && !isRecovery) {
+            const { data, error } = await supabase.auth.verifyOtp({
+              type: "magiclink",
+              token_hash: magicTokenHash,
+            });
+            if (error) {
+              if (mounted) setErrorMsg(error.message);
+              return;
+            }
+            if (data?.session) {
+              if (mounted) completeLogin();
+              return;
+            }
+          }
+
           // 2. PKCE code exchange check (if code is in search query)
           const code = searchParams.get("code");
           if (code && typeof supabase.auth.exchangeCodeForSession === "function") {
-            const { data: exchangeData, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+            const { data: exchangeData, error: exchangeError } =
+              await supabase.auth.exchangeCodeForSession(code);
             if (!exchangeError && exchangeData?.session) {
               if (mounted) {
                 if (isRecovery) {
                   navigate({ to: "/auth", search: { mode: "reset" } });
                 } else {
-                  navigate({ to: "/dashboard" });
+                  completeLogin();
                 }
               }
               return;
@@ -71,7 +108,7 @@ function AuthCallbackPage() {
                 if (isRecovery) {
                   navigate({ to: "/auth", search: { mode: "reset" } });
                 } else {
-                  navigate({ to: "/dashboard" });
+                  completeLogin();
                 }
               }
               return;
@@ -96,7 +133,7 @@ function AuthCallbackPage() {
             if (isRecovery) {
               navigate({ to: "/auth", search: { mode: "reset" } });
             } else {
-              navigate({ to: "/dashboard" });
+              completeLogin();
             }
           }
           return;
@@ -110,9 +147,13 @@ function AuthCallbackPage() {
           if (event === "PASSWORD_RECOVERY" || (isRecovery && session?.user)) {
             subscription.unsubscribe();
             navigate({ to: "/auth", search: { mode: "reset" } });
-          } else if (event === "SIGNED_IN" || event === "USER_UPDATED" || (session && session.user)) {
+          } else if (
+            event === "SIGNED_IN" ||
+            event === "USER_UPDATED" ||
+            (session && session.user)
+          ) {
             subscription.unsubscribe();
-            navigate({ to: "/dashboard" });
+            completeLogin();
           }
         });
         cleanupSubscription = () => subscription.unsubscribe();
@@ -127,11 +168,11 @@ function AuthCallbackPage() {
                 if (isRecovery) {
                   navigate({ to: "/auth", search: { mode: "reset" } });
                 } else {
-                  navigate({ to: "/dashboard" });
+                  completeLogin();
                 }
               } else {
                 setErrorMsg(
-                  "No active confirmation token found or link has expired. Please sign in or request a new confirmation link."
+                  "No active confirmation token found or link has expired. Please sign in or request a new confirmation link.",
                 );
               }
             });

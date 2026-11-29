@@ -50,9 +50,9 @@ describe("formatTelegramAlert", () => {
     expect(out1).toBe(out2);
     expect(out1).toContain("🔔 CADELYT Alert");
     expect(out1).toContain("Swap");
-    // Compact: header + headline only. The explorer URL lives on the inline
-    // keyboard, never in the body.
-    expect(out1!.split("\n").length).toBeLessThanOrEqual(2);
+    // Compact: header + headline + the viral watermark footer. The explorer URL
+    // lives on the inline keyboard, never in the body.
+    expect(out1!.split("\n").length).toBeLessThanOrEqual(3);
     expect(out1).not.toContain("Classification:");
     expect(out1).not.toContain("https://solscan.io/tx/");
     // The link must still be one tap away.
@@ -142,7 +142,9 @@ describe("formatTelegramAlert", () => {
     const out = formatTelegramAlert(activity, { maxMessageLength: 120 });
     expect(out).not.toBeNull();
     expect(out!.length).toBeLessThanOrEqual(120);
-    expect(out!.endsWith("…")).toBe(true);
+    // The body is cut short, but the watermark still closes the message.
+    expect(out).toContain("…");
+    expect(out!.endsWith("🛰 Powered by @CADELYTbot | cadelyt.com")).toBe(true);
   });
 
   it("never fabricates buy/sell/whale/profit claims", () => {
@@ -170,8 +172,11 @@ describe("formatTelegramAlert", () => {
     };
 
     const out = formatTelegramAlert(activity);
-    expect(out).not.toContain("bot");
-    expect(out).not.toContain("token");
+    // The public @handle watermark is intentional; credentials and internal
+    // identifiers are what must never leak.
+    expect(out).toContain("@CADELYTbot");
+    expect(out).not.toContain("TELEGRAM_BOT_TOKEN");
+    expect(out).not.toContain("bot_token");
     expect(out).not.toContain("chat_id");
   });
 
@@ -430,13 +435,16 @@ describe("buildTelegramAlertKeyboard", () => {
         text: "DexScreener",
         url: `https://dexscreener.com/solana/${mint}`,
       },
+      {
+        text: "⚡ Fast Buy",
+        url: `https://jup.ag/swap/SOL-${mint}`,
+      },
     ]);
     expect(kb!.inline_keyboard[1]).toEqual([{ text: "📋 Copy CA", copy_text: { text: mint } }]);
     expect(kb!.inline_keyboard[2]).toEqual([
       { text: "🔕 Mute Token 24h", callback_data: `mute:${mint}` },
       { text: "💵 Min $500+", callback_data: `min:500:${wallet}` },
     ]);
-    expect(JSON.stringify(kb)).not.toContain("jup.ag");
     expect(JSON.stringify(kb)).not.toContain("Inspect Forensics");
   });
 

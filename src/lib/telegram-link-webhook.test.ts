@@ -189,6 +189,95 @@ describe("parseTelegramActionUpdate", () => {
     expect(res.kind).toBe("ignored");
   });
 
+  it("parses the settings-hub undo callbacks", () => {
+    const wallet = "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9";
+
+    expect(
+      parseTelegramActionUpdate({
+        update_id: 120,
+        callback_query: {
+          id: "cb_unmute_1",
+          data: `unmute:${mint}`,
+          message: { chat: { id: 778899 } },
+        },
+      }),
+    ).toEqual({
+      kind: "callback_unmute",
+      chatId: "778899",
+      callbackQueryId: "cb_unmute_1",
+      tokenMint: mint,
+    });
+
+    expect(
+      parseTelegramActionUpdate({
+        update_id: 121,
+        callback_query: {
+          id: "cb_reset_1",
+          data: `reset:${wallet}`,
+          message: { chat: { id: 778899 } },
+        },
+      }),
+    ).toEqual({
+      kind: "callback_reset_min",
+      chatId: "778899",
+      callbackQueryId: "cb_reset_1",
+      walletAddress: wallet,
+    });
+
+    // A malformed address must never reach a delete statement.
+    expect(
+      parseTelegramActionUpdate({
+        update_id: 122,
+        callback_query: {
+          id: "cb_unmute_bad",
+          data: "unmute:not-an-address",
+          message: { chat: { id: 778899 } },
+        },
+      }).kind,
+    ).toBe("ignored");
+  });
+
+  it("routes the settings hub callback and the /settings command", () => {
+    expect(
+      parseTelegramActionUpdate({
+        update_id: 123,
+        callback_query: {
+          id: "cb_settings_1",
+          data: "menu:settings",
+          message: { chat: { id: 778899 } },
+        },
+      }),
+    ).toEqual({
+      kind: "callback_menu",
+      chatId: "778899",
+      callbackQueryId: "cb_settings_1",
+      action: "settings",
+    });
+
+    expect(
+      parseTelegramActionUpdate({
+        update_id: 124,
+        message: {
+          text: "/settings",
+          chat: { id: 778899, type: "private" },
+          from: { id: 778899, is_bot: false },
+        },
+      }),
+    ).toEqual({ kind: "command", chatId: "778899", command: "/settings" });
+
+    // `/filters` is the short alias for the same hub.
+    expect(
+      parseTelegramActionUpdate({
+        update_id: 125,
+        message: {
+          text: "/filters@CADELYTbot",
+          chat: { id: 778899, type: "private" },
+          from: { id: 778899, is_bot: false },
+        },
+      }),
+    ).toEqual({ kind: "command", chatId: "778899", command: "/filters" });
+  });
+
   it("parses referral onboarding from /start ref_<code>", () => {
     const refPayload = {
       update_id: 100,
@@ -329,5 +418,113 @@ describe("parseTelegramActionUpdate", () => {
         message: { ...pointsPayload.message, text: "/points season-2" },
       }).kind,
     ).toBe("ignored");
+  });
+
+  it("parses the management menu callbacks", () => {
+    for (const action of ["add", "wallets", "filters", "upgrade", "web"] as const) {
+      expect(
+        parseTelegramActionUpdate({
+          update_id: 120,
+          callback_query: {
+            id: `cb_menu_${action}`,
+            data: `menu:${action}`,
+            message: { chat: { id: 778899 } },
+          },
+        }),
+      ).toEqual({
+        kind: "callback_menu",
+        chatId: "778899",
+        callbackQueryId: `cb_menu_${action}`,
+        action,
+      });
+    }
+  });
+
+  it("parses quick filter callbacks and rejects out-of-range values", () => {
+    expect(
+      parseTelegramActionUpdate({
+        update_id: 121,
+        callback_query: {
+          id: "cb_filter_min",
+          data: "fset:min:500",
+          message: { chat: { id: 778899 } },
+        },
+      }),
+    ).toEqual({
+      kind: "callback_filter",
+      chatId: "778899",
+      callbackQueryId: "cb_filter_min",
+      field: "min",
+      value: "500",
+    });
+
+    const rejected = parseTelegramActionUpdate({
+      update_id: 122,
+      callback_query: {
+        id: "cb_filter_bad",
+        data: "fset:min:999999",
+        message: { chat: { id: 778899 } },
+      },
+    });
+    expect(rejected.kind).toBe("ignored");
+  });
+
+  it("parses a pasted wallet address with an optional nickname", () => {
+    const wallet = "4vw54BmAogeRV3vPKWyFet5yf8DTLcREzdSzx4rw9Ud9";
+
+    expect(
+      parseTelegramActionUpdate({
+        update_id: 123,
+        message: {
+          text: `${wallet} Cá voi 1`,
+          chat: { id: 778899, type: "private" },
+          from: { id: 778899, is_bot: false },
+        },
+      }),
+    ).toEqual({
+      kind: "paste_wallet",
+      chatId: "778899",
+      walletAddress: wallet,
+      label: "Cá voi 1",
+    });
+
+    expect(
+      parseTelegramActionUpdate({
+        update_id: 124,
+        message: {
+          text: wallet,
+          chat: { id: 778899, type: "private" },
+          from: { id: 778899, is_bot: false },
+        },
+      }),
+    ).toEqual({
+      kind: "paste_wallet",
+      chatId: "778899",
+      walletAddress: wallet,
+      label: null,
+    });
+  });
+
+  it("never treats a long transaction signature or plain chatter as a wallet", () => {
+    const signature = "5".repeat(88);
+    const sigResult = parseTelegramActionUpdate({
+      update_id: 125,
+      message: {
+        text: signature,
+        chat: { id: 778899, type: "private" },
+        from: { id: 778899, is_bot: false },
+      },
+    });
+    expect(sigResult.kind).toBe("ignored");
+
+    const chatter = parseTelegramActionUpdate({
+      update_id: 126,
+      message: {
+        text: "hello there",
+        chat: { id: 778899, type: "private" },
+        from: { id: 778899, is_bot: false },
+      },
+    });
+    expect(chatter.kind).toBe("ignored");
   });
 });

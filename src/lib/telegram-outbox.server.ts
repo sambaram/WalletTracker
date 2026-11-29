@@ -18,6 +18,7 @@ import {
   deriveAlertTokenContext,
   shouldSkipTelegramAlert,
   type FormattableActivity,
+  type FormattableTokenSafety,
 } from "./telegram-alert";
 import { unpackTokenDeltasAndIntelligence } from "./activity.functions";
 import { getBuyerConsensusForActivity } from "./token-buyer-consensus.server";
@@ -482,6 +483,11 @@ export type OutboxDispatchServices = {
    */
   resolveTokenMarket?: TokenMarketResolver;
   /**
+   * On-chain mint safety (mint/freeze authority, Token-2022 hazards) for the
+   * alert's safety line. Optional/injectable: a null answer omits the line.
+   */
+  resolveTokenSafety?: (mint: string) => Promise<FormattableTokenSafety | null>;
+  /**
    * Wallet Intelligence enrichment (realized 7D PnL / win rate, freshness and
    * funding venue). Optional/injectable: a null answer simply omits the lines.
    */
@@ -524,6 +530,17 @@ export type OutboxDispatchServices = {
     fetchFn?: typeof fetch,
     options?: TelegramSendOptions,
   ) => Promise<TelegramSendResult>;
+  /**
+   * Mirrors a delivered alert into every active Telegram group owned by this
+   * user. Optional/injectable: a group failure must never turn a delivered
+   * private alert into a failed delivery.
+   */
+  mirrorAlertToGroups?: (input: {
+    userId: string;
+    text: string;
+    valueUsd: number | null;
+    replyMarkup?: unknown;
+  }) => Promise<unknown>;
 };
 
 export type TokenMarketResolver = (
@@ -545,6 +562,13 @@ async function defaultResolveTokenMarket(
 > {
   const { resolveTokenMarketSnapshots } = await import("./token-intelligence.server");
   return resolveTokenMarketSnapshots(mints);
+}
+
+async function defaultResolveTokenSafety(mint: string): Promise<FormattableTokenSafety | null> {
+  if (isVitestRuntime()) return null;
+  const { resolveTokenSafetySnapshots } = await import("./token-intelligence.server");
+  const snapshots = await resolveTokenSafetySnapshots([mint]);
+  return snapshots[mint] ?? null;
 }
 
 function isVitestRuntime(): boolean {
@@ -1122,6 +1146,17 @@ export async function processOutboxAlerts(
       tokenAmountUi !== null && typeof market?.priceUsd === "number"
         ? tokenAmountUi * market.priceUsd
         : null;
+    // Verified mint safety for the card's 🛡 line. The resolver is cached by
+    // mint for 10 minutes; a failed read simply omits the line.
+    const tokenSafety = act.token_mint
+      ? await resolveEnrichment(
+          services.resolveTokenSafety
+            ? (mint: string) => services.resolveTokenSafety!(mint)
+            : undefined,
+          defaultResolveTokenSafety,
+          act.token_mint,
+        )
+      : null;
 
     // The product-level noise gate: swaps only, minimum value, buy/sell
     // direction, market-cap band, token mute and confluence-only mode.
@@ -1193,6 +1228,7 @@ export async function processOutboxAlerts(
       token_amount_ui: tokenAmountUi,
       value_usd: valueUsd,
       token_market_cap_usd: market?.marketCapUsd ?? null,
+      token_safety: tokenSafety,
       token_deltas: act.token_deltas ?? null,
       swap_direction: act.swap_direction ?? null,
       sol_delta_lamports: act.sol_delta_lamports ?? null,
@@ -1210,7 +1246,9 @@ export async function processOutboxAlerts(
           }
         : {}),
     };
-    const message = formatTelegramAlert(alertPayload);
+    const message = formatTelegramAlert(alertPayload, {
+      botUsername: process.env["TELEGRAM_BOT_USERNAME"] ?? null,
+    });
 
     if (!message) {
       await db.markAlertFailed(
@@ -1321,6 +1359,21 @@ export async function processOutboxAlerts(
             await db.recordCoalescedAlert?.(coalesceKey, res.messageId, message);
           } catch {
             // Best-effort: the next DCA leg sends a new message.
+          }
+        }
+        // Group mode: the same card is mirrored to every group this account
+        // owns. Deliberately after the private delivery is final, so a group
+        // outage can never cause the private alert to be retried or lost.
+        if (success && services.mirrorAlertToGroups) {
+          try {
+            await services.mirrorAlertToGroups({
+              userId,
+              text: message,
+              valueUsd: typeof valueUsd === "number" && Number.isFinite(valueUsd) ? valueUsd : null,
+              ...(replyMarkup ? { replyMarkup } : {}),
+            });
+          } catch {
+            // Never surface a mirror failure as an alert failure.
           }
         }
       } else {
