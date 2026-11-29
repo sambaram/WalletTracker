@@ -914,12 +914,6 @@ export function buildTelegramAlertKeyboard(
       text: "DexScreener",
       url: `https://dexscreener.com/solana/${mint}`,
     });
-    // One tap from the alert into a live swap route. The bot never signs or
-    // executes anything; Jupiter's own UI owns the transaction.
-    buttons.push({
-      text: "⚡ Fast Buy",
-      url: `https://jup.ag/swap/SOL-${mint}`,
-    });
   }
 
   if (buttons.length > 0) {

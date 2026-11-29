@@ -435,10 +435,6 @@ describe("buildTelegramAlertKeyboard", () => {
         text: "DexScreener",
         url: `https://dexscreener.com/solana/${mint}`,
       },
-      {
-        text: "⚡ Fast Buy",
-        url: `https://jup.ag/swap/SOL-${mint}`,
-      },
     ]);
     expect(kb!.inline_keyboard[1]).toEqual([{ text: "📋 Copy CA", copy_text: { text: mint } }]);
     expect(kb!.inline_keyboard[2]).toEqual([

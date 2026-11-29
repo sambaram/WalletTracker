@@ -146,13 +146,14 @@ describe("verified safety line", () => {
 });
 
 describe("alert keyboard trade link", () => {
-  it("offers a one-tap Jupiter route next to the chart", () => {
+  it("keeps forensic links and copy only (no one-tap swap)", () => {
     const kb = buildTelegramAlertKeyboard({ tokenMint: MINT, signature: VALID_SIG });
     expect(kb?.inline_keyboard[0]).toEqual([
       { text: "Solscan Tx", url: `https://solscan.io/tx/${VALID_SIG}` },
       { text: "DexScreener", url: `https://dexscreener.com/solana/${MINT}` },
-      { text: "⚡ Fast Buy", url: `https://jup.ag/swap/SOL-${MINT}` },
     ]);
+    expect(JSON.stringify(kb)).not.toContain("jup.ag");
+    expect(JSON.stringify(kb)).not.toContain("Fast Buy");
   });
 
   it("never links a quote asset as a trade target", () => {

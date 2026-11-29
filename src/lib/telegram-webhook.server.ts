@@ -503,7 +503,7 @@ export function formatTelegramHelpMessage(): string {
     "/referral - View your referral link",
     "/help - Show this guide",
     "",
-    "Alert buttons: Solscan / DexScreener · Fast Buy · Mute Token 24h · Min $500+.",
+    "Alert buttons: Solscan / DexScreener · Copy CA · Mute Token 24h · Min $500+.",
     "Group mode: add the bot to a group and an admin can share this account's alert feed with everyone — /group shows the controls.",
   ].join("\n");
 }
