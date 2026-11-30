@@ -642,6 +642,13 @@ async function main(): Promise<void> {
   // Start HTTP health server for Fly.io monitoring
   const server = startHealthServer();
 
+  // Always-on sweep: the QuickNode WSS listener only exists while a web tab is
+  // open, so without this the outbox starves whenever nobody watches the
+  // dashboard. Two minutes keeps RPC cost bounded; the sweep itself dedupes.
+  const { startBotIngestLoop } = await import("../src/lib/bot-ingest.server");
+  const stopIngest = startBotIngestLoop(120_000);
+  console.log("[Bot Runner] Always-on wallet sweep enabled (every 120s).");
+
   // Start Outbox Worker Loop
   const outboxTimer = setInterval(() => {
     processOutboxBatch().catch((err) => {
