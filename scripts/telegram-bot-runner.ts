@@ -60,7 +60,11 @@ const SUPABASE_URL = process.env.SUPABASE_URL?.trim() || "";
 const SUPABASE_SERVICE_ROLE_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SECRET_KEY?.trim() || "";
 const POLLING_ENABLED = process.env.TELEGRAM_POLLING_MODE !== "false";
-const OUTBOX_POLL_INTERVAL_MS = 3000;
+// Alerts themselves are activity-driven: nothing is sent unless a tracked
+// wallet produced an activity row that the outbox queued. This interval only
+// controls how often we LOOK for queued rows; 3s hammered Postgres for nothing,
+// so it is 15s (still far below the ingest cadence, and a no-op query when idle).
+const OUTBOX_POLL_INTERVAL_MS = 15000;
 // Native checkout watcher cadence. One treasury signature page is cheap; this
 // keeps the "unlock within seconds" promise without hammering the RPC.
 const CHECKOUT_POLL_INTERVAL_MS = 15000;
