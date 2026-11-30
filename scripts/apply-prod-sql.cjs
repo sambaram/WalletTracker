@@ -15,7 +15,7 @@ async function main() {
     console.error("missing postgres url");
     process.exit(1);
   }
-  const sql = fs.readFileSync(file, "utf8");
+  const sql = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
   const client = new Client({
     connectionString: url,
     ssl: { rejectUnauthorized: false },
