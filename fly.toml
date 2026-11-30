@@ -21,10 +21,14 @@ primary_region = "sin"
   processes = ["app"]
 
   [[http_service.checks]]
-    grace_period = "15s"
+    # tsx cold start + Supabase warm-up regularly passes 15s on a shared CPU, and
+    # the outbox sweep can block the event loop for a few seconds. A too-tight
+    # check rebooted the machine mid-alert, so give it room instead of scaling up
+    # (scaling costs money; this does not).
+    grace_period = "60s"
     interval = "30s"
     method = "GET"
-    timeout = "5s"
+    timeout = "10s"
     path = "/healthz"
 
 [[vm]]
